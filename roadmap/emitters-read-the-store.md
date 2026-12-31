@@ -1918,8 +1918,12 @@ consider an sql query a private thing and each emitter should have its own").
       is left to the walk. The architect's advice (2026-12-31): split `KEY` by cause rather than
       answer it with one code. "'No key' is no row" went first and took the condition-only first hop
       off `stint` out of `KEY`. A path stepping through a routine under a parent with no primary
-      key the walk loads today, keyed by the routine's column-bound arguments; whether the store takes
-      it (a key with no constraint, a subtype at the source-key grain) or refuses it is Alf's. A handed
+      key is generated correctly inline, but split or as a connection it throws in
+      `ProjectionEmitter.emitEvery` (`CHILD_PRODUCER_COLUMNS`), a throw an author can reach (the
+      sidekick's run on trunk, 2026-12-31). The census (2026-12-31) finds it nowhere but the two
+      fact documents written as backstop examples: not in the example, the walk's tests or FS.
+      Whether the store takes it (a second subtype keyed on the routine's arguments) or refuses it
+      with a stored defect is Alf's, with the R1274 session recommending refusal. A handed
       record whose path finds no start and a source over several tables are censused first, each
       checked for a `@tenantFanOut` refusal under its own code, since `TENANT_FAN_OUT_NOT_LOADED` is
       gone.
