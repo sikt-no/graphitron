@@ -1,13 +1,13 @@
 ---
 id: R1309
 title: "Running generate again with nothing changed does not start over"
-status: Ready
+status: In Progress
 bucket: architecture
 priority: 6
 theme: model-cleanup
 depends-on: []
 created: 2026-12-30
-last-updated: 2026-12-30
+last-updated: 2026-12-31
 ---
 
 # Running generate again with nothing changed does not start over
