@@ -6,6 +6,9 @@
 # reads at most two rows and refuses a second. Query.occupantsByStore is a connection under a stated
 # order, store_id, which both tables carry: the order's column first, then the type name and the key.
 # None of them is filtered, so no participant has a condition method. Nothing here is refused.
+#
+# Address.occupants and Address.occupantsPage read the same participants under a parent, a list and a
+# connection loaded for every address of a batch at once, each address's occupants those living there.
 
 union Occupant = Customer | Staff
 
@@ -19,7 +22,13 @@ type Staff @table(name: "staff") {
   firstName: String @field(name: "first_name")
 }
 
+type Address @table(name: "address") {
+  occupants: [Occupant!]!
+  occupantsPage(first: Int, after: String): [Occupant!]! @asConnection
+}
+
 type Query {
+  addresses: [Address!]!
   occupants: [Occupant!]!
   occupantsPage(first: Int, last: Int, after: String, before: String): [Occupant!]! @asConnection
   occupant: Occupant
@@ -31,4 +40,11 @@ extend schema @expectEquals(relation: "graphitron_occurrence_participant", where
   coordinate,      participant_type, participant_rank
   Query.occupants, Customer,         1
   Query.occupants, Staff,            2
+  """)
+
+# Under a parent the participants are the same, in the same rank, as a root over them reads them.
+extend schema @expectEquals(relation: "graphitron_occurrence_participant", where: "coordinate = 'Address.occupants'", rows: """
+  coordinate,        participant_type, participant_rank
+  Address.occupants, Customer,         1
+  Address.occupants, Staff,            2
   """)

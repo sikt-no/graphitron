@@ -208,25 +208,23 @@ public final class RootQuery {
 
     /**
      * A root whose rows are several tables', each type's rows those of its own table: its occurrence
-     * and field, whether it reads a list, and each participant with its table and the condition method
-     * that table has, {@code null} where it has none, how its rows are ordered, {@code null} where
-     * they come in each table's key order, then by type, and for a connection the page it serves where
-     * the client asks for none, {@code null} for a list or a record.
+     * and field, whether it reads a list, its participants as a child over them reads them too, how its
+     * rows are ordered, {@code null} where they come in each table's key order, then by type, and for a
+     * connection the page it serves where the client asks for none, {@code null} for a list or a record.
      */
     public record MultiTable(String coordinate, String parentType, String fieldName, boolean list,
-                             List<Branch> branches, List<PageValues.Typed> typed, Ordered ordered, Integer pageSize,
-                             List<Dispatch> dispatches)
+                             ParticipantsQuery participants, Ordered ordered, Integer pageSize)
             implements Result {
         public MultiTable {
             Objects.requireNonNull(coordinate, "coordinate");
             Objects.requireNonNull(parentType, "parentType");
             Objects.requireNonNull(fieldName, "fieldName");
-            branches = List.copyOf(branches);
-            typed = List.copyOf(typed);
-            dispatches = List.copyOf(dispatches);
-            if (typed.size() != branches.size()) {
-                throw new IllegalArgumentException("a participant's selection for each branch of " + coordinate);
-            }
+            Objects.requireNonNull(participants, "participants");
+        }
+
+        /** Each participant with its table and the condition method that table has. */
+        public List<Branch> branches() {
+            return participants.branches();
         }
     }
 
@@ -585,7 +583,7 @@ public final class RootQuery {
                 }
                 Integer pageSize = !connection ? null
                     : row.value18() != null ? row.value18() : ConnectionDefaults.defaultPageSize(maxPageSize);
-                out.put(at.coordinate(), multiTable(store, at, pageSize, signatures, sessionTypes, row.value12(),
+                out.put(at.coordinate(), multiTable(store, at, pageSize, row.value12(),
                     row.value20()));
                 continue;
             }
@@ -860,9 +858,8 @@ public final class RootQuery {
      * id's type, and no participant's table carries the tenant column. {@code pageSize} is a
      * connection's page where the client asks for none, {@code null} for a list or a record.
      */
-    private static Result multiTable(StoreHandle store, Producer at, Integer pageSize,
-                                     Map<List<String>, Signature> signatures, java.util.Set<String> sessionTypes,
-                                     String scope, String outcome) {
+    private static Result multiTable(StoreHandle store, Producer at, Integer pageSize, String scope,
+                                     String outcome) {
         var graph = store.graphName();
         String coordinate = at.coordinate();
         boolean connection = pageSize != null;
@@ -879,13 +876,6 @@ public final class RootQuery {
                 + coordinate + " a read over participants on tables of their own shaped " + at.shape()
                 + ", where it yields records or a connection");
         }
-        var x = GRAPHITRON_OCCURRENCE_PARTICIPANT;
-        var participants = store.dsl()
-            .select(x.PARTICIPANT_TYPE, x.TABLE_SOURCE_NAME, x.TABLE_SCHEMA, x.TABLE_NAME)
-            .from(x)
-            .where(x.GRAPH_NAME.eq(graph), x.COORDINATE.eq(coordinate), x.RECOGNIZED_BY.eq("TABLE"))
-            .orderBy(x.PARTICIPANT_TYPE)
-            .fetch();
         var ok = GRAPHITRON_OCCURRENCE_ORDERING_KEY;
         var ch = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
         if (store.dsl().fetchExists(selectOne().from(ok)
@@ -901,30 +891,16 @@ public final class RootQuery {
             throw new IllegalStateException("Graphitron generator bug (root over participants): the store states "
                 + coordinate + " no connection, where it refuses a read no route reaches");
         }
-        var branches = new ArrayList<Branch>();
-        var byBound = new LinkedHashMap<String, Branch>();
-        for (var participant : participants) {
-            // A participant's table is a catalog table, by its row's foreign key.
-            var table = Objects.requireNonNull(tableRef(store, participant.value2(), participant.value3(),
-                participant.value4()), "participant table");
-            String bound = participant.value3() + "." + participant.value4();
-            var branch = new Branch(participant.value1(), table, signatures.get(List.of(coordinate, bound)));
-            branches.add(branch);
-            byBound.put(bound, branch);
-        }
+        var participants = ParticipantsQuery.read(store, coordinate);
         // A root over participants none of which is on a table of its own has no fetcher, which the store
         // refuses as FIELD_WITHOUT_FETCHER.
-        if (branches.isEmpty()) {
+        if (participants.branches().isEmpty()) {
             throw new IllegalStateException("Graphitron generator bug (root over participants): the store states "
                 + coordinate + " no participant on a table of its own, where it refuses such a root as having no fetcher");
         }
-        var dispatches = dispatches(store, coordinate, byBound.entrySet().stream()
-            .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, e -> e.getValue().typeName(),
-                (a, b) -> a, LinkedHashMap::new)));
         return new MultiTable(coordinate, at.parentType(), at.fieldName(),
-            connection || "RECORD_LIST".equals(at.shape()), branches,
-            branches.stream().map(b -> new PageValues.Typed(b.typeName(), sessionTypes.contains(b.typeName()))).toList(),
-            ordered(store, coordinate, byBound, connection), pageSize, dispatches);
+            connection || "RECORD_LIST".equals(at.shape()), participants,
+            ordered(store, coordinate, participants.byBound(), connection), pageSize);
     }
 
     /**

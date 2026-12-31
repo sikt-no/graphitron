@@ -92,17 +92,17 @@ public record PageValues(String coordinate, String parentType, String fieldName,
 
     /**
      * The rows are participants', each on a table of its own and read by a query of its own
-     * ({@link ChildLoadQuery.OnTables}), each selected as {@link Typed} states it; the participants in
-     * rank order, the order a key reaching rows of several tables answers them in.
+     * ({@link ChildLoadQuery.OnTables}), each selected as {@link ParticipantsQuery.Member#typed} states it,
+     * the participants as a root over them reads them, in rank order.
      */
-    public record OnTables(List<Typed> participants) implements Selection {
+    public record OnTables(ParticipantsQuery participants) implements Selection {
         public OnTables {
-            participants = List.copyOf(participants);
+            java.util.Objects.requireNonNull(participants, "participants");
         }
 
         @Override
         public List<String> projectedTypes() {
-            return participants.stream().flatMap(p -> p.projectedTypes().stream()).toList();
+            return participants.typed().stream().flatMap(p -> p.projectedTypes().stream()).toList();
         }
     }
 

@@ -118,23 +118,20 @@ public final class ChildLoadQuery {
     }
 
     /**
-     * Participants' rows, each on a table of its own, read by a query of its own in the participants'
-     * rank order ({@code graphitron_occurrence_participant.participant_rank}): each a participant as a
-     * root over several tables states it, with its table and that table's condition method, and the path
-     * its lift reaches that table along. Every lift of an occurrence binds its one source key, so every
-     * query reads its keys off the same columns. {@code dispatches} are the node-id arguments the
-     * participants decode as more than one node type, each checked before the first statement as a root
-     * over several tables checks it.
+     * Participants' rows, each on a table of its own, read by a query of its own: each participant's
+     * path, the way its lift reaches its table from the parents' keys, by participant type. The
+     * participants themselves are the page's ({@link PageValues.OnTables}), as a root over them reads
+     * them. Every lift of an occurrence binds its one source key, so every query reads its keys off the
+     * same columns.
      */
-    public record OnTables(List<Participant> participants, List<RootQuery.Dispatch> dispatches) implements Reads {
+    public record OnTables(Map<String, Path> paths) implements Reads {
         public OnTables {
-            participants = List.copyOf(participants);
-            dispatches = List.copyOf(dispatches);
-            if (participants.isEmpty()) {
+            paths = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(paths));
+            if (paths.isEmpty()) {
                 throw new IllegalArgumentException("A read over participants on tables of their own has a participant");
             }
-            var key = participants.getFirst().path().key();
-            if (participants.stream().anyMatch(p -> !p.path().key().equals(key))) {
+            var key = paths.values().iterator().next().key();
+            if (paths.values().stream().anyMatch(p -> !p.key().equals(key))) {
                 throw new IllegalArgumentException("The queries over participants on tables of their own read their"
                     + " keys off different columns, where every lift of an occurrence binds its one source key");
             }
@@ -142,15 +139,12 @@ public final class ChildLoadQuery {
 
         @Override
         public List<ColumnRef> key() {
-            return participants.getFirst().path().key();
+            return paths.values().iterator().next().key();
         }
-    }
 
-    /** One participant of a read over tables of their own: its type, table and condition, and its path there. */
-    public record Participant(RootQuery.Branch branch, Path path) {
-        public Participant {
-            Objects.requireNonNull(branch, "branch");
-            Objects.requireNonNull(path, "path");
+        /** The path {@code participant}'s lift reaches its table along. */
+        public Path pathOf(String participant) {
+            return Objects.requireNonNull(paths.get(participant), () -> "no path for participant " + participant);
         }
     }
 
@@ -162,8 +156,8 @@ public final class ChildLoadQuery {
      * {@code graphitron_occurrence_lift_slot} states it), so that a list over several keys answers one
      * slot per key, null where a key reaches no row or a record was null, and otherwise every row the
      * keys reach in their order. A list's page has no page size and surfaces no facets: each parent
-     * reads every row its keys reach. A load over participants on tables of their own selects them as
-     * {@link PageValues.OnTables} does, the same participants in the same order. A {@link Shape#KEYED_LIST}
+     * reads every row its keys reach. A load over participants on tables of their own reads a path for
+     * each participant its page selects ({@link PageValues.OnTables}). A {@link Shape#KEYED_LIST}
      * is looked up by {@code keys} ({@link LookupKeyset#read}), read over one table off a parent handing
      * one key; any other load has none.
      */
@@ -186,12 +180,12 @@ public final class ChildLoadQuery {
             boolean agree = switch (reads) {
                 case OneTable ignored -> !(page.selection() instanceof PageValues.OnTables);
                 case OnTables over -> page.selection() instanceof PageValues.OnTables selected
-                    && selected.participants().stream().map(PageValues.Typed::typeName).toList()
-                        .equals(over.participants().stream().map(p -> p.branch().typeName()).toList());
+                    && selected.participants().members().stream().map(ParticipantsQuery.Member::typeName)
+                        .collect(java.util.stream.Collectors.toSet()).equals(over.paths().keySet());
             };
             if (!agree) {
                 throw new IllegalArgumentException(page.coordinate() + ": a load reads participants on tables of"
-                    + " their own exactly where its page selects them, the same participants in the same order");
+                    + " their own exactly where its page selects them, a path for each participant it selects");
             }
         }
 
@@ -432,24 +426,10 @@ public final class ChildLoadQuery {
         return out;
     }
 
-    /**
-     * The participants on tables of their own of the occurrence at {@code coordinate}, each by its table,
-     * {@code schema.table}, in rank order.
-     */
-    private static Map<String, String> participantsByTable(StoreHandle store, String coordinate) {
-        var x = GRAPHITRON_OCCURRENCE_PARTICIPANT;
-        var out = new java.util.LinkedHashMap<String, String>();
-        store.dsl().select(x.TABLE_SCHEMA, x.TABLE_NAME, x.PARTICIPANT_TYPE).from(x)
-            .where(x.GRAPH_NAME.eq(store.graphName()), x.COORDINATE.eq(coordinate), x.RECOGNIZED_BY.eq("TABLE"))
-            .orderBy(x.PARTICIPANT_RANK)
-            .forEach(r -> out.put(r.value1() + "." + r.value2(), r.value3()));
-        return out;
-    }
-
     /** One participant's lift of a read over participants on tables of their own, before its load is gathered. */
     private record Part(Shape shape, String parentType, String fieldName, String returnType,
-                        OrderDispatchQuery.Dispatch order, Integer pageSize, TableRef parent, Participant participant,
-                        PageValues.Typed typed, Optional<FrameQuery.Row> frame,
+                        OrderDispatchQuery.Dispatch order, Integer pageSize, TableRef parent, String participant,
+                        TableRef table, Path path, Optional<FrameQuery.Row> frame,
                         Optional<ConnectionQuery.Row> connection, boolean manyKeys, boolean slotted) {}
 
     /**
@@ -628,11 +608,9 @@ public final class ChildLoadQuery {
                 if (participant != null) {
                     // One participant's query of a load over participants on tables of their own,
                     // gathered with the others by coordinate below.
-                    var typed = new PageValues.Typed(participant, takesSession);
-                    var over = new Participant(new RootQuery.Branch(participant, table, condition),
-                        new Path(anchor, row.value12(), hops));
                     overTables.computeIfAbsent(coordinate, k -> new ArrayList<>()).add(new Part(shape, row.value2(),
-                        row.value3(), row.value4(), order, pageSize, parent, over, typed, frame, connection, manyKeys, slotted));
+                        row.value3(), row.value4(), order, pageSize, parent, participant, table,
+                        new Path(anchor, row.value12(), hops), frame, connection, manyKeys, slotted));
                     return;
                 }
                 // Participants where the admission reads the occurrence's as told apart by a discriminator.
@@ -667,13 +645,28 @@ public final class ChildLoadQuery {
             }
             // A key answers one slot only where every participant's lift reaches at most one row by it.
             boolean slotted = parts.stream().allMatch(Part::slotted);
+            // The participants as a root over them reads them, each with its lift's path to its table.
+            var participants = ParticipantsQuery.read(store, coordinate);
+            var paths = new LinkedHashMap<String, Path>();
+            for (var branch : participants.branches()) {
+                var part = parts.stream().filter(p -> p.participant().equals(branch.typeName())).findFirst();
+                if (part.isEmpty() || !part.get().table().equals(branch.table())) {
+                    throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
+                        + coordinate + " over participants on tables of their own and states no lift reaching "
+                        + branch.typeName() + "'s table; every participant's lift from the source key is one query");
+                }
+                paths.put(branch.typeName(), part.get().path());
+            }
+            if (parts.size() != paths.size()) {
+                throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
+                    + coordinate + " with a lift landing as a type that is no participant on a table of its own");
+            }
             out.add(new Load(first.shape(), new PageValues(coordinate, first.parentType(), first.fieldName(),
                     first.returnType(), null, first.order(), first.pageSize(),
-                    new PageValues.OnTables(parts.stream().map(Part::typed).toList()),
+                    new PageValues.OnTables(participants),
                     first.connection().map(ConnectionQuery.Row::outcome).orElse(null), null,
                     facets.getOrDefault(coordinate, List.of())),
-                first.parent(), new OnTables(parts.stream().map(Part::participant).toList(),
-                    RootQuery.dispatches(store, coordinate, participantsByTable(store, coordinate))), first.frame(),
+                first.parent(), new OnTables(paths), first.frame(),
                 first.connection(), first.manyKeys(), slotted, List.of()));
         });
         return List.copyOf(out);

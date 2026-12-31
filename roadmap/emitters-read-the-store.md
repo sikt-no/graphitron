@@ -1696,7 +1696,20 @@ consider an sql query a private thing and each emitter should have its own").
         is told apart by its type is the stored `graphitron_occurrence_node_id_several_types`, which
         the root counted again in Java; root and child read it through one `RootQuery.dispatches`,
         and the walk's decode coverage leaves every field the store owns whole to the store.
-        Next the one query for root and child.
+        Root and child over participants on tables of their own now read the same facts and render
+        through one renderer. `ParticipantsQuery` is the one store read of a field's participants,
+        one `Member` each in rank order (type, table, condition method, selection, bound) with the
+        node-id dispatches; `RootQuery.MultiTable` and the child's page (`PageValues.OnTables`) both
+        hold it, and the child's `OnTables` adds only each participant's lift path, by participant.
+        `ParticipantsPage` builds every participant's statement, the order and cursor columns and the
+        page request once, a sealed `Scope` (`Root` with its order slots, `Child` with the paths)
+        telling where rows are read from; `root` and `child` keep only their framing.
+        `ChildLoadEmitter`'s own participant renderer is gone. `ParticipantsPageExecutionTest`
+        compiles and calls both scopes over `scenarios/participants-page`. Left for the deletion
+        landing: the child still joins its lift rows to the participants in Java
+        (`ChildLoadQuery.query` reads participants off its lift query and reconciles them with
+        `ParticipantsQuery` by type); reading each participant's lift path keyed by participant from
+        the store removes that, and `RootQuery.Branch` moves beside `ParticipantsQuery`.
         Split in two landings by the R1274 session (2026-12-29). The first is the list and the
         single child over participants: one load with a branch per lift in `ChildLoadQuery`, a
         narrow `UNION ALL` of rank, type name, key and index per branch and a typed lookup per

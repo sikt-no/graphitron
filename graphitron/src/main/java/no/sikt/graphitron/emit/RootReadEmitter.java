@@ -391,23 +391,16 @@ public final class RootReadEmitter {
     }
 
     /**
-     * The condition method {@code participant}'s table has, of a read over participants on tables of
-     * their own, called on {@code table} as {@link #conditionCall} calls a read's own.
-     */
-    static CodeBlock participantConditionCall(PageValues page, String participant, RootQuery.Signature condition,
-                                              Names names, String table) {
-        return conditionsCall(page, condition, names, ConditionNames.participant(page.fieldName(), participant), table,
-            true);
-    }
-
-    /**
-     * The call to a root's condition method on one participant's table, of a root over participants on
-     * tables of their own, which has no parent's keys to hand it.
+     * The call to the condition method one participant's table has, of a field over participants on
+     * tables of their own: under a parent ({@code keyed}) handed the batch's keys where it takes them, a
+     * root having no parent's keys to hand it.
      */
     static CodeBlock participantConditionCall(String parentType, String fieldName, String participant,
-                                              RootQuery.Signature condition, Names names, String table) {
+                                              RootQuery.Signature condition, Names names, String table,
+                                              boolean keyed) {
         return ConditionNames.call(names.outputPackage(), parentType, ConditionNames.participant(fieldName, participant),
-            condition, CodeBlock.of("env.getArguments()"), table, null);
+            condition, CodeBlock.of("env.getArguments()"), table,
+            keyed && condition.takesKeys() ? CodeBlock.of("$L", KEY_ROWS) : null);
     }
 
     private static CodeBlock conditionsCall(PageValues page, RootQuery.Signature condition, Names names, String method,
