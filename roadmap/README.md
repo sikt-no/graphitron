@@ -59,7 +59,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1107` | Two foreign keys to a node type resolve to the one whose referenced columns are the node key | In Progress | 2026-12-10 <sub>created 2026-10-27</sub> | [plan](fk-ambiguity-resolved-by-node-key-columns.md) |
 | `R1113` | @outbox: emit a transactional outbox message in the mutation field transaction | In Review | 2026-11-19 <sub>created 2026-10-27</sub> | [plan](transactional-outbox-directive.md) |
 | `R534` | An explicit null for a NOT NULL column survives a later plain value in a service's jOOQ record | In Review | 2026-11-23 <sub>created 2026-07-25</sub> | [plan](record-key-decode-null-write-erasure.md) |
-| `R1303` | Whether a capture finished is stated, not worked out from two timestamps | In Review | 2026-12-31 <sub>created 2026-12-26</sub> | [plan](unfinished-capture-is-stated-not-inferred.md) |
 | `R730` | The javadoc reference gate reaches test sources, and the capture-API residue it missed | Spec | 2026-12-31 <sub>created 2026-08-19</sub> | [plan](capture-api-residue-after-nodehood-move.md) |
 | `R1308` | A session asks who writes and reads a relation or a column of the fact store, instead of grepping for its name | Ready | 2026-12-31 <sub>created 2026-12-29</sub> | [plan](relation-lookup-for-agents.md) |
 | `R92` | Surface database CHECK constraints as Jakarta validation rules | Spec | 2026-08-06 | [plan](catalog-check-constraint-validation.md) |
@@ -664,7 +663,6 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R359` [**Guard ColumnRef.sqlName() comparisons against case-sensitivity drift**](column-sqlname-comparison-case-guard.md) — Backlog, cleanup
 - `R898` [**The argMapping candidate tree stops one level above the key column**](candidate-tree-reaches-the-key-column.md) — Backlog, architecture, blocked by [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)
 - `R900` [**The argMapping relations spell their own subject three different ways**](argmapping-relation-names-standardise.md) — Backlog, cleanup
-- `R1303` [**Whether a capture finished is stated, not worked out from two timestamps**](unfinished-capture-is-stated-not-inferred.md) — In Review, bug
 - `R1276` [**Which member a name reaches on a class is decided once, for every reader**](name-to-member-decided-once.md) — Backlog, architecture
 - `R729` [**findColumn picks silently where two columns answer one spelled name**](findcolumn-picks-silently-on-a-colliding-table.md) — Backlog, cleanup
 - `R239` [**Lift ColumnBackedField.parentTable from emitter parameter to record component**](column-field-parent-table-record-component.md) — Backlog, architecture
