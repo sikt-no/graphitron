@@ -113,7 +113,7 @@ class GraphitronMcpServerTest {
         // tool is advertised at all is asserted where the whole advertised surface is named, in
         // ServerInstructionsTest.
         try (var server = new GraphitronMcpServer(loopback(0), null, null, null, null,
-                 "never-captured", catalog().handleReader(), catalog().reader(), null);
+                 "never-captured", catalog().handleReader(), catalog().reader(), null, null);
              var client = connect(server.port())) {
             client.initialize();
 
@@ -153,6 +153,60 @@ class GraphitronMcpServerTest {
                 .startsWith(resource("/mcp/instructions.txt").strip())
                 .endsWith(tail);
         }
+    }
+
+    // ---- store.query ----
+
+    @Test
+    void storeQueryAnswersAnAgentsSqlWithRowsAndItsRefusalsWithReasons(@TempDir Path tmp) throws Exception {
+        try (var store = no.sikt.graphitron.model.test.FactStores.fileBacked(tmp);
+             var queries = store.queryReader(new no.sikt.graphitron.model.boot.ReadBudget.Unbounded());
+             var server = new GraphitronMcpServer(loopback(0), null, null, null, null,
+                 "a", null, null, queries, null);
+             var client = connect(server.port())) {
+            client.initialize();
+            for (String graph : List.of("a", "b", "c")) {
+                no.sikt.graphitron.model.test.SeededStore.seedGraph(store.dsl(), graph);
+            }
+
+            var rows = storeQuery(client, Map.of("sql", "SELECT graph_name FROM store_graph ORDER BY 1", "limit", 2));
+            assertThat(rows)
+                .containsEntry("status", "ok")
+                .containsEntry("rows", List.of(List.of("a"), List.of("b")))
+                .containsEntry("rowCount", 2)
+                .containsEntry("truncated", true)
+                .containsKey("unfinishedGraphs");
+            assertThat((List<?>) rows.get("columns")).singleElement().asString().contains("GRAPH_NAME");
+
+            assertThat(storeQuery(client, Map.of("sql", "SELECT x FROM SYSTEM_RANGE(1, 2000)")))
+                .as("the default limit").containsEntry("rowCount", 100).containsEntry("truncated", true);
+            assertThat(storeQuery(client, Map.of("sql", "SELECT x FROM SYSTEM_RANGE(1, 2000)", "limit", 5000)))
+                .as("the limit's cap").containsEntry("rowCount", 1000).containsEntry("truncated", true);
+            assertThat(storeQuery(client, Map.of("sql",
+                    "SELECT RPAD('', 30000, 'x') FROM SYSTEM_RANGE(1, 10)")))
+                .as("the character limit").containsEntry("rowCount", 3).containsEntry("truncated", true);
+
+            assertThat(storeQuery(client, Map.of("sql", "DELETE FROM store_graph")))
+                .containsEntry("status", "invalid");
+            assertThat(storeQuery(client, Map.of("sql", "SELECT 1; SELECT 2")).get("message"))
+                .asString().contains("more than one statement");
+            assertThat(storeQuery(client, Map.of("sql", "SELECT nonsense FROM store_graph")).get("message"))
+                .asString().contains("NONSENSE");
+            assertThat(StoreQueryTool.queryResult(queries, Map.of()).isError()).isTrue();
+        }
+    }
+
+    @Test
+    void storeQueryWithoutAStoreRefusesRatherThanAnsweringNoRows() {
+        var result = StoreQueryTool.queryResult(null, Map.of("sql", "SELECT 1"));
+        assertThat(result.isError()).isTrue();
+        assertThat(((McpSchema.TextContent) result.content().getFirst()).text()).contains("store handle");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> storeQuery(McpSyncClient client, Map<String, Object> arguments) {
+        return (Map<String, Object>) client.callTool(
+            McpSchema.CallToolRequest.builder("store.query").arguments(arguments).build()).structuredContent();
     }
 
     // ---- store.console ----
@@ -233,7 +287,7 @@ class GraphitronMcpServerTest {
         // partition, and that emptiness is the freshness axis. The relations are written on every
         // pass, so it is "read clean" rather than "nothing looked yet".
         try (var server = new GraphitronMcpServer(loopback(0), null, null, null, null,
-                 catalog().graphName(), catalog().handleReader(), catalog().reader(), null);
+                 catalog().graphName(), catalog().handleReader(), catalog().reader(), null, null);
              var client = connect(server.port())) {
             client.initialize();
 
@@ -1681,7 +1735,7 @@ class GraphitronMcpServerTest {
         var embedderWarm = startedAwaited(new AsyncWarm<Embedder>("e", () -> new FakeEmbedder(384)));
         try (var server = new GraphitronMcpServer(
                 loopback(0), embedderWarm, null, RagConfig.temporary(),
-                null, catalog().graphName(), catalog().handleReader(), catalog().reader(), null);
+                null, catalog().graphName(), catalog().handleReader(), catalog().reader(), null, null);
              var client = connect(server.port())) {
             client.initialize();
             server.awaitRagWarm();
@@ -1714,7 +1768,7 @@ class GraphitronMcpServerTest {
         var embedderWarm = startedAwaited(new AsyncWarm<Embedder>("e", () -> new BlockingEmbedder(384)));
         try (var server = new GraphitronMcpServer(
                 loopback(0), embedderWarm, null, RagConfig.temporary(),
-                null, catalog().graphName(), catalog().handleReader(), catalog().reader(), null);
+                null, catalog().graphName(), catalog().handleReader(), catalog().reader(), null, null);
              var client = connect(server.port())) {
             client.initialize();
 

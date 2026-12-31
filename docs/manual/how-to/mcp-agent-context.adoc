@@ -68,8 +68,11 @@ A set of **tools** the agent calls to answer questions:
 | `status`
 | Whether the dev-loop tools are answering, plus how the facts behind them stand: whether anything has captured this module yet, and whether the newest read of your schema refused a file. When it did, the other tools go on answering from the last clean read rather than falling silent, and this is where you see that they are.
 
+| `store.query`
+| The rows of one SQL statement of the agent's own against the fact store, for a question none of the tools above asks. Nothing to turn on, and it cannot change the store. See xref:#store-console[Query the fact store from an agent] below.
+
 | `store.console`
-| The connection coordinates of this session's read-only SQL console onto its own fact store, for a question none of the tools above asks. Fields, not prose, plus a ready-to-run command. Always present: without a console it answers `disabled` and names the command that starts one. See xref:#store-console[Query the fact store from an agent] below.
+| The connection coordinates of this session's read-only SQL console onto its own fact store, for a result too large for an answer from `store.query`, or to query it yourself. Fields, not prose, plus a ready-to-run command. Always present: without a console it answers `disabled` and names the command that starts one. See xref:#store-console[Query the fact store from an agent] below.
 
 | `execute`
 | Runs a GraphQL query or mutation against your generated resolvers in-process, on the dev database you configure, and returns exactly what the query returns. Mutations always roll back. Appears only when a dev database is configured; see xref:#execute-tool[Run a query without an app server] below.
@@ -110,9 +113,15 @@ Two current limits: writes cannot be persisted (rollback is unconditional by des
 [#store-console]
 == Query the fact store from an agent
 
-The tools above are the questions somebody wrote in advance. When an agent has one they do not cover, the fact store behind them holds a couple of hundred relations that do, and `store.console` is the door: with the console enabled it returns the connection as fields (`host`, `port`, `user`, `passwordFile`, `database`) plus a ready `connectCommand`. Read the fields; there is nothing to parse. The password is never one of them: the MCP endpoint answers whoever reaches its port, so it names the password file instead, which only the account running the session can read and which `connectCommand` already passes as `PGPASSFILE`.
+**Ask the fact store a question nobody anticipated.** `store.query` takes one SQL statement that reads, and answers with `columns` and `rows`, from the same facts every other tool uses. There is nothing to turn on. It cannot change the store: a statement that writes, changes the session or locks rows is refused with the reason.
 
-The tool is always present. Without a console it answers `{"status": "disabled"}` and names the command that starts one, so an agent can tell you what to restart with rather than guessing why `psql` refuses. The port and the password file are fresh per session, so re-read the coordinates after a restart instead of caching them.
+To find a relation, ask the store: `SELECT table_name, remarks FROM information_schema.tables WHERE remarks LIKE '%@service%'`.
+
+An answer holds 100 rows unless you pass `limit`, and 1000 at most. Check `truncated` before concluding that something is not there, and `unfinishedGraphs` before trusting rows of a graph that is being captured. For a larger result, use the console.
+
+`store.console` hands out a connection to that console: with the console enabled it returns the connection as fields (`host`, `port`, `user`, `passwordFile`, `database`) plus a ready `connectCommand`. Read the fields; there is nothing to parse. The password is never one of them: the MCP endpoint answers whoever reaches its port, so it names the password file instead, which only the account running the session can read and which `connectCommand` already passes as `PGPASSFILE`.
+
+`store.console` is always present. Without a console it answers `{"status": "disabled"}` and names the command that starts one, so an agent can tell you what to restart with rather than guessing why `psql` refuses. The port and the password file are fresh per session, so re-read the coordinates after a restart instead of caching them.
 
 The client is `psql`: the server speaks the PostgreSQL wire protocol, but a JDBC driver cannot connect to it, and the backslash commands are unimplemented, so introspect through `information_schema` (its identifiers are upper-case). The client may `SELECT` and nothing else: writes, DDL, file functions and `CREATE ALIAS` are refused, so a statement an agent proposes to run there cannot change the store or leave the database. Turning the console on, and what it does and does not guarantee, is in xref:dev-loop.adoc#store-console[Query the fact store while the session runs].
 

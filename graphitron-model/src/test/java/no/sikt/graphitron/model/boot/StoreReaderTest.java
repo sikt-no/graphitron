@@ -233,6 +233,27 @@ class StoreReaderTest {
             .fetch(STORE_GRAPH.GRAPH_NAME);
     }
 
+    /** SQL from outside is answered beside such a graph instead, since no one can tell it is about it. */
+    @Test
+    void sqlFromOutsideIsAnsweredNamingEveryGraphWhoseCaptureIsUnfinished() {
+        try (var store = FactStores.inMemory(); var reader = store.queryReader(UNBOUNDED)) {
+            for (String graph : List.of("running", "failed", "whole")) {
+                seedRound(store.dsl(), graph);
+                Progress.started(store.dsl(), graph, Progress.CAPTURE);
+                Progress.completed(store.dsl(), graph, Progress.CAPTURE);
+            }
+            Progress.started(store.dsl(), "running", Progress.CAPTURE);
+            Progress.started(store.dsl(), "failed", Progress.CAPTURE);
+            Progress.failed(store.dsl(), "failed", "jooq", new IllegalStateException("stopped"));
+
+            assertThat(answered(reader.query("SELECT graph_name FROM store_graph", 10)))
+                .isInstanceOfSatisfying(StoreQueryReader.Rows.class, rows -> {
+                    assertThat(rows.unfinishedGraphs()).containsExactly("failed", "running");
+                    assertThat(rows.rows()).as("beside the rows, not in their place").hasSize(3);
+                });
+        }
+    }
+
     /**
      * Several rows and one commit, which is all a reader can tell about a capture round from its
      * own side: rows that are not there, and then all of them at once.

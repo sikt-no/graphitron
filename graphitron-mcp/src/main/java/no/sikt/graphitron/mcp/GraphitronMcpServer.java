@@ -14,6 +14,7 @@ import no.sikt.graphitron.mcp.rag.WarmState;
 import no.sikt.graphitron.mcp.rag.docs.DocsIndex;
 import no.sikt.graphitron.model.boot.StoreAnswer;
 import no.sikt.graphitron.model.boot.StoreConsole;
+import no.sikt.graphitron.model.boot.StoreQueryReader;
 import no.sikt.graphitron.model.boot.StoreReader;
 import no.sikt.graphitron.model.derive.EntryDefectVerdict;
 import no.sikt.graphitron.model.read.StoreHandle;
@@ -209,7 +210,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
         StoreConsole.Coordinates consoleCoordinates
     ) throws IOException {
         this(address, embedderWarm, docsWarm, ragConfig, executeConfig, Handles.fixed(storeHandle),
-            storeHandle == null ? null : storeHandle.graphName(), storeReader, consoleCoordinates);
+            storeHandle == null ? null : storeHandle.graphName(), storeReader, null, consoleCoordinates);
     }
 
     /**
@@ -218,24 +219,25 @@ public final class GraphitronMcpServer implements AutoCloseable {
      * transaction per call. A tool sharing the writer's connection would share its transaction,
      * seeing a round's uncommitted rows, and use one JDBC connection from two threads at once.
      * {@code handleReader} and {@code storeReader} are separate readers so a tool that reads
-     * through both never nests one read inside another on one connection. Both are the caller's to
-     * close.
+     * through both never nests one read inside another on one connection. {@code queryReader} is a
+     * third, which {@code store.query} alone runs an agent's SQL on, so a slow query holds up no
+     * other tool. All three are the caller's to close.
      */
     public GraphitronMcpServer(
         InetSocketAddress address,
         AsyncWarm<Embedder> embedderWarm, AsyncWarm<DocsIndex> docsWarm, RagConfig ragConfig,
         ExecuteTool.Config executeConfig, String graphName, StoreReader handleReader,
-        StoreReader storeReader, StoreConsole.Coordinates consoleCoordinates
+        StoreReader storeReader, StoreQueryReader queryReader, StoreConsole.Coordinates consoleCoordinates
     ) throws IOException {
         this(address, embedderWarm, docsWarm, ragConfig, executeConfig,
-            Handles.reading(handleReader, graphName), graphName, storeReader, consoleCoordinates);
+            Handles.reading(handleReader, graphName), graphName, storeReader, queryReader, consoleCoordinates);
     }
 
     private GraphitronMcpServer(
         InetSocketAddress address,
         AsyncWarm<Embedder> embedderWarm, AsyncWarm<DocsIndex> docsWarm, RagConfig ragConfig,
         ExecuteTool.Config executeConfig, Handles handles, String graphName, StoreReader storeReader,
-        StoreConsole.Coordinates consoleCoordinates
+        StoreQueryReader queryReader, StoreConsole.Coordinates consoleCoordinates
     ) throws IOException {
         this.docsSearchTool = new DocsSearchTool(embedderWarm, docsWarm);
         // The index reads the census itself, through the reader the host minted: the store is where a
@@ -275,7 +277,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
             schemaTool(handles, storeReader), diagnosticsTool(handles),
             diagnosticsAggregateTool(handles),
             docsSearchTool.specification(), catalogSearchTool(handles, storeReader),
-            storeConsoleTool(consoleCoordinates)));
+            StoreQueryTool.specification(queryReader), storeConsoleTool(consoleCoordinates)));
         if (executeConfig != null) {
             tools.add(new ExecuteTool(executeConfig).specification());
         }

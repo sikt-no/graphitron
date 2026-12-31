@@ -46,7 +46,18 @@ class StoreWideReadCensusTest {
         "graphitron-mcp/src/main/java/no/sikt/graphitron/mcp/GraphitronMcpServer.java#slowestAcrossGraphs",
         "status names the slowest statements across every graph the store holds");
 
+    /**
+     * Every main-source call that runs SQL from outside through {@link StoreQueryReader}, which
+     * asks no graph's progress either and names the unfinished graphs beside its rows instead.
+     */
+    private static final Map<String, String> SQL_FROM_OUTSIDE = Map.of(
+        "graphitron-mcp/src/main/java/no/sikt/graphitron/mcp/StoreQueryTool.java#queryResult",
+        "store.query runs an agent's SQL, and the store cannot tell which graphs it is about");
+
     private static final Pattern CALL = Pattern.compile("\\.readStoreWide\\(");
+
+    /** A query reader's call, looked for in the files that name the type. */
+    private static final Pattern OUTSIDE_CALL = Pattern.compile("\\.query\\(");
 
     /**
      * A method or constructor declaration's head, nearest above a call: modifiers and a return type
@@ -73,6 +84,18 @@ class StoreWideReadCensusTest {
     }
 
     @Test
+    void everyCallThatRunsSqlFromOutsideIsListedWithItsReason() {
+        var found = new TreeSet<String>();
+        for (var call : calls(OUTSIDE_CALL, "StoreQueryReader")) {
+            found.add(call.key());
+        }
+        assertThat(found)
+            .as("main-source calls of StoreQueryReader.query, which reads a graph's rows with its "
+                + "capture unfinished; a query written here goes through StoreReader")
+            .containsExactlyInAnyOrderElementsOf(SQL_FROM_OUTSIDE.keySet());
+    }
+
+    @Test
     void noStoreWideReadBuildsAGraphsHandle() {
         var offenders = new TreeMap<String, String>();
         for (var call : calls()) {
@@ -96,12 +119,20 @@ class StoreWideReadCensusTest {
     private record Call(String key, String argument) {}
 
     private static List<Call> calls() {
+        return calls(CALL, "");
+    }
+
+    /** The calls {@code pattern} finds in the main sources that contain {@code naming}. */
+    private static List<Call> calls(Pattern pattern, String naming) {
         var root = repositoryRoot();
         var calls = new ArrayList<Call>();
         for (Path file : sources()) {
             String text = read(file);
+            if (!text.contains(naming)) {
+                continue;
+            }
             String relative = root.relativize(file).toString().replace('\\', '/');
-            Matcher matcher = CALL.matcher(text);
+            Matcher matcher = pattern.matcher(text);
             while (matcher.find()) {
                 calls.add(new Call(relative + "#" + enclosingMethod(text, matcher.start()),
                     argument(text, matcher.end())));

@@ -1,6 +1,9 @@
 package no.sikt.graphitron.mcp;
 
 import no.sikt.graphitron.model.boot.ReadBudget;
+import no.sikt.graphitron.model.test.FactStores;
+import no.sikt.graphitron.model.test.RunawayRelation;
+import no.sikt.graphitron.model.test.SeededStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -86,6 +89,22 @@ class StoreOutOfBudgetTest {
                 .contains("500 ms")
                 .as("the statement that overran, which is what a bug report needs")
                 .containsIgnoringCase("sql_table");
+        }
+    }
+
+    /** No rows would read as a store that holds none. */
+    @Test
+    void theQueryToolFailsRatherThanAnsweringNoRows() {
+        try (var store = FactStores.fileBacked(tmp);
+             var reader = store.queryReader(BOUNDED)) {
+            SeededStore.seedGraph(store.dsl(), "a");
+            RunawayRelation.install(store.dsl(), "store_graph");
+
+            var result = assertTimeoutPreemptively(HANG_GUARD, () ->
+                StoreQueryTool.queryResult(reader, Map.of("sql", "SELECT COUNT(*) FROM store_graph")));
+
+            assertThat(result.isError()).isTrue();
+            assertThat(text(result)).contains("500 ms").containsIgnoringCase("store_graph");
         }
     }
 

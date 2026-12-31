@@ -547,6 +547,18 @@ public final class GraphitronModelStore implements AutoCloseable {
     }
 
     /**
+     * Mints a reader that runs SQL written outside this code base, an agent's, on a connection of
+     * its own. Everything {@link #reader(ReadBudget)} says of the connection, the budget and the
+     * order of closing holds for this one too; what differs is what it will run, which
+     * {@link StoreQueryReader} states.
+     *
+     * @throws IllegalStateException if the second connection cannot be opened
+     */
+    public StoreQueryReader queryReader(ReadBudget budget) {
+        return new StoreQueryReader(connectAsReader(url), budget);
+    }
+
+    /**
      * A connection to the database {@code url} names as {@link #READER_USER}, on the URL with its
      * settings cut off: they are database-level, need admin rights, and the open database already
      * carries them, so a second connection that restated them would be refused for rights it

@@ -13,6 +13,7 @@ import no.sikt.graphitron.model.diagnostics.SchemaParseException;
 import no.sikt.graphitron.model.boot.GraphitronModelStore;
 import no.sikt.graphitron.model.boot.ReadBudget;
 import no.sikt.graphitron.model.boot.StoreConsole;
+import no.sikt.graphitron.model.boot.StoreQueryReader;
 import no.sikt.graphitron.model.boot.StoreReader;
 import no.sikt.graphitron.model.boot.StoreUse;
 import no.sikt.graphitron.model.boot.UserCacheRoot;
@@ -388,6 +389,9 @@ public class DevMojo extends AbstractRewriteMojo {
     // transaction from another thread. Apart from mcpStore so a tool reading through both never
     // nests one read in another on one connection. Minted and closed beside it.
     StoreReader mcpHandles;
+
+    // What store.query runs an agent's SQL on, apart from the others so a slow query holds up no tool.
+    StoreQueryReader mcpQueries;
     // The session's fact-store SQL console, or null when it is off (the default) or could not open.
     // A debug affordance, so it degrades: a console that will not open costs the developer a tool
     // and never the session. Closed ahead of the store in cleanup(), the link connection it holds
@@ -567,6 +571,7 @@ public class DevMojo extends AbstractRewriteMojo {
         // serialize behind each other for no better cause than sharing a socket.
         this.mcpStore = sessionStore.reader(MCP_READ_BUDGET);
         this.mcpHandles = sessionStore.reader(MCP_READ_BUDGET);
+        this.mcpQueries = sessionStore.queryReader(MCP_READ_BUDGET);
         if (initial.classified()) {
             // The round classified, so it has findings worth replaying. The facts go in before the
             // enqueue: a recalculation replays what this round wrote about each open file.
@@ -587,7 +592,7 @@ public class DevMojo extends AbstractRewriteMojo {
             bindServer(workspace, saveListener,
                 new RagConfig(resolveRagCacheDirectory(initialCtx.basedir())),
                 buildExecuteToolConfig(initialCtx),
-                initialCtx.graphName(), mcpHandles, mcpStore,
+                initialCtx.graphName(), mcpHandles, mcpStore, mcpQueries,
                 coordinatesOf(storeConsoleHandle));
         } catch (MojoExecutionException e) {
             // A bind failure is the one path out of this method that never reaches cleanup(), so the
@@ -672,7 +677,7 @@ public class DevMojo extends AbstractRewriteMojo {
 
     private void bindServer(Workspace workspace, Consumer<String> saveListener, RagConfig ragConfig,
         ExecuteTool.Config executeConfig, String graphName, StoreReader handleReader, StoreReader storeReader,
-        StoreConsole.Coordinates consoleCoordinates)
+        StoreQueryReader queryReader, StoreConsole.Coordinates consoleCoordinates)
         throws MojoExecutionException {
         try {
             this.server = new DevServer(new InetSocketAddress(LOOPBACK_HOST, port), workspace, saveListener);
@@ -710,7 +715,7 @@ public class DevMojo extends AbstractRewriteMojo {
         try {
             this.mcpServer = new GraphitronMcpServer(
                 new InetSocketAddress(LOOPBACK_HOST, mcpPort), embedderWarm, docsWarm, ragConfig,
-                executeConfig, graphName, handleReader, storeReader, consoleCoordinates);
+                executeConfig, graphName, handleReader, storeReader, queryReader, consoleCoordinates);
         } catch (IOException e) {
             // The partial-startup unwind must reach the warms too, not just the LSP socket: warm
             // cleanup otherwise lives only in cleanup() (the normal Ctrl+C stop), which this exception
@@ -1573,6 +1578,9 @@ public class DevMojo extends AbstractRewriteMojo {
         }
         if (mcpHandles != null) {
             mcpHandles.close();
+        }
+        if (mcpQueries != null) {
+            mcpQueries.close();
         }
         // Before the store, and after the servers: the capture port. Ordinarily this gives back
         // nothing, the port having been lent the store below rather than opening one. It has
