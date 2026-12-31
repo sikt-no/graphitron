@@ -31,3 +31,13 @@ extend schema @expectEquals(relation: "graphitron_defect_detail",
   code,                          detail
   KEY_TABLE_WITHOUT_PRIMARY_KEY, role_assignment
   """)
+
+# Each is a subject taking its keys off the selected row, the table they would be a key of named,
+# and no key is stated for either.
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key_subject", rows: """
+  coordinate,                       key_table
+  RoleAssignment.byCondition,       role_assignment
+  RoleAssignment.byKeyAndCondition, role_assignment
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_occurrence_source_key")

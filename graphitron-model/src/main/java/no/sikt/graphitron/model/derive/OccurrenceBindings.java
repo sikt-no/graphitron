@@ -115,7 +115,7 @@ public final class OccurrenceBindings {
         EntryDefects.derive(dsl, graph, EntryDefects.OCCURRENCE_BINDING_PARTS, EntryDefects.BINDINGS,
             EntryDefects.METHOD_BINDINGS, EntryDefects.GETTERS, EntryDefects.GETTER_MEMBERS, EntryDefects.FIELD_READS, EntryDefects.FILTER_CONDITIONS,
             EntryDefects.NESTINGS, EntryDefects.FOREIGN_NODE_IDS, EntryDefects.HANDED_IDS,
-            EntryDefects.PIVOT_COLUMNS);
+            EntryDefects.PIVOT_COLUMNS, EntryDefects.SOURCE_KEYS);
         EntryDefectTables.derivePivotColumns(dsl, graph, EntryDefects.PIVOT_COLUMNS.stage());
     }
 

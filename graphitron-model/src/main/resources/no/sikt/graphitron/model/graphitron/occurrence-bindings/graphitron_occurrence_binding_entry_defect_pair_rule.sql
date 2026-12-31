@@ -56,7 +56,7 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, 
                       WHERE cp.graph_name = o.graph_name AND cp.coordinate = o.coordinate
                         AND cp.call_kind = 'CONDITION' AND cp.fill = 'SOURCE'
                         AND dp.parameter_name = u.target_name)
-     AND (l.coordinate IS NULL OR l.read <> 'COLUMNS' OR l.key_constraint IS NULL
+     AND (l.coordinate IS NULL OR l.read <> 'COLUMNS'
       OR NOT EXISTS (SELECT 1 FROM sql_primary_key pk
                       WHERE pk.source_name = l.key_source_name AND pk.table_schema = l.key_schema
                         AND pk.table_name = l.key_table AND pk.constraint_name = l.key_constraint)

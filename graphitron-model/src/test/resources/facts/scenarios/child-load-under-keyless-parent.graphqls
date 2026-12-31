@@ -22,6 +22,13 @@ extend schema @expectEquals(relation: "graphitron_occurrence_source_key",
   RoleAssignment.peers, COLUMNS, ONE,   role_holder, role_holder_pkey,  TARGET
   """)
 
+# A subject whose key table has the key: the subject and its keyed row name one table.
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key_subject",
+    where: "coordinate = 'RoleAssignment.peers'", rows: """
+  coordinate,           key_table
+  RoleAssignment.peers, role_holder
+  """)
+
 extend schema @expectEquals(relation: "graphitron_occurrence_read",
     where: "coordinate = 'RoleAssignment.peers'", rows: """
   coordinate

@@ -13112,6 +13112,27 @@ COMMENT ON COLUMN graphitron_occurrence_source_key_candidate.table_schema IS 'th
 COMMENT ON COLUMN graphitron_occurrence_source_key_candidate.table_name IS 'the table whose records the member returns';
 COMMENT ON COLUMN graphitron_occurrence_source_key_candidate.key_of IS 'whose key the member''s records hold, should the producer take its source key through it: TARGET, the target''s own, where they are of the field''s table; SOURCE, another table''s, where the field returns a union or an interface reached from them or a service takes them as its keys';
 
+CREATE TABLE graphitron_occurrence_source_key_subject (
+  graph_name      VARCHAR   NOT NULL,
+  coordinate      VARCHAR   NOT NULL,
+  key_source_name VARCHAR   NOT NULL,
+  key_schema      VARCHAR   NOT NULL,
+  key_table       VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  -- What the source key references, so its key is on the table the subject names.
+  UNIQUE (graph_name, coordinate, key_source_name, key_schema, key_table),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence_producer (graph_name, coordinate) ON DELETE CASCADE,
+  FOREIGN KEY (key_source_name, key_schema, key_table)
+    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_source_key_subject IS 'A child producer taking keys off its parent''s value: one row per such producer, the table its keys would be a key of, whether or not that table has the key, save a path stepping through a routine under a source with no primary key, which is no subject until it is taken or refused. For example Film.language, under a selected film row, takes its keys off language''s table, and Crew.members, read at Stint.crew.members off stint, a table with no primary key, takes them off stint''s, where it finds none.';
+COMMENT ON COLUMN graphitron_occurrence_source_key_subject.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_source_key_subject.coordinate IS 'the child producer, the whole key';
+COMMENT ON COLUMN graphitron_occurrence_source_key_subject.key_source_name IS 'the catalog entry of the table the keys would be a key of, with the schema and the table a sql_table key';
+COMMENT ON COLUMN graphitron_occurrence_source_key_subject.key_schema IS 'the key table''s schema';
+COMMENT ON COLUMN graphitron_occurrence_source_key_subject.key_table IS 'the table the keys would be a key of, named as the detail where it has none';
+
 CREATE TABLE graphitron_occurrence_source_key (
   graph_name      VARCHAR   NOT NULL,
   coordinate      VARCHAR   NOT NULL,
@@ -13120,24 +13141,23 @@ CREATE TABLE graphitron_occurrence_source_key (
   key_source_name VARCHAR   NOT NULL,
   key_schema      VARCHAR   NOT NULL,
   key_table       VARCHAR   NOT NULL,
-  key_constraint  VARCHAR,
+  key_constraint  VARCHAR   NOT NULL,
   key_of          VARCHAR   NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   -- What the accessor subtype and the columns reference, so they hang under a source key read the
   -- way they detail.
   UNIQUE (graph_name, coordinate, read),
-  FOREIGN KEY (graph_name, coordinate)
-    REFERENCES graphitron_occurrence_producer (graph_name, coordinate) ON DELETE CASCADE,
-  FOREIGN KEY (key_source_name, key_schema, key_table)
-    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
-  -- The key, where the key table has one.
+  -- The subject whose key this is, on the table it names.
+  FOREIGN KEY (graph_name, coordinate, key_source_name, key_schema, key_table)
+    REFERENCES graphitron_occurrence_source_key_subject (graph_name, coordinate, key_source_name, key_schema,
+                                                         key_table) ON DELETE CASCADE,
   FOREIGN KEY (key_source_name, key_schema, key_table, key_constraint)
     REFERENCES sql_constraint (source_name, table_schema, table_name, constraint_name) ON DELETE CASCADE,
   CHECK (read IN ('COLUMNS', 'ACCESSOR')),
   CHECK (arity IN ('ONE', 'MANY')),
   CHECK (key_of IN ('SOURCE', 'TARGET'))
 );
-COMMENT ON TABLE graphitron_occurrence_source_key IS 'The keys a child producer takes off its source''s value: one row per child producer taking keys off its parent''s value, the key constraint whose values they are, whose key that is, how they are read and how many per parent. For example Film.language takes language''s primary key off the film row, and CreateFilmsPayload.films film''s through the films() member.';
+COMMENT ON TABLE graphitron_occurrence_source_key IS 'The keys a child producer takes off its source''s value: one row per child producer taking keys off its parent''s value whose key table has the key, the key constraint whose values they are, whose key that is, how they are read and how many per parent. For example Film.language takes language''s primary key off the film row, and CreateFilmsPayload.films film''s through the films() member.';
 COMMENT ON COLUMN graphitron_occurrence_source_key.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_source_key.coordinate IS 'the child producer, the whole key: one source key per producer, which its call hands over or its lifts start from, one per need where it has several';
 COMMENT ON COLUMN graphitron_occurrence_source_key.read IS 'how the key''s values are read off the source, and nothing else: COLUMNS, its columns off the row or record, or ACCESSOR, the columns of the records the member graphitron_occurrence_source_key_accessor names returns; either way graphitron_occurrence_source_key_column states the columns read';
@@ -13145,7 +13165,7 @@ COMMENT ON COLUMN graphitron_occurrence_source_key.arity IS 'ONE or MANY keys pe
 COMMENT ON COLUMN graphitron_occurrence_source_key.key_source_name IS 'the catalog entry of the key constraint, with the schema, the table and the name a sql_constraint key: the source''s primary key, the key of the target the source holds, or the primary key of the records a member hands over';
 COMMENT ON COLUMN graphitron_occurrence_source_key.key_schema IS 'the key constraint''s table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_source_key.key_table IS 'the table the key constraint is on, whose columns the batch is keyed on';
-COMMENT ON COLUMN graphitron_occurrence_source_key.key_constraint IS 'the key constraint, its columns in key order in sql_constraint_column; NULL where the key table has no primary key, which KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field';
+COMMENT ON COLUMN graphitron_occurrence_source_key.key_constraint IS 'the key constraint, its columns in key order in sql_constraint_column; a subject whose key table has none has no row here, which KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field';
 COMMENT ON COLUMN graphitron_occurrence_source_key.key_of IS 'whose key the values are: TARGET, the target''s own, as where the source hands over the target''s records or holds the foreign key its path''s first hop references, however many hops follow; or SOURCE, the source''s, as for a path of several hops whose first hop the source holds no foreign key of, a hop carrying a condition, a list whose target''s foreign key references the source''s key, and a service''s call on its source''s key';
 
 CREATE TABLE graphitron_occurrence_source_key_accessor (
@@ -16656,6 +16676,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_binding_parameter'),
   ('occurrence-bindings', 'graphitron_occurrence_call_parameter_defect'),
   ('occurrence-producers', 'graphitron_occurrence_producer'),
+  ('occurrence-bindings', 'graphitron_occurrence_source_key_subject'),
   ('occurrence-bindings', 'graphitron_occurrence_source_key'),
   ('occurrence-bindings', 'graphitron_occurrence_source_key_accessor'),
   ('occurrence-bindings', 'graphitron_occurrence_source_key_column'),
@@ -18862,8 +18883,6 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A @tenantFanOut marks a field a @routine answers or a path through one reaches: a routine read runs on the tenant its author names, and running it once on each tenant the request may see is not generated yet. Name the tenant with @tenant, or fan out a field graphitron reads from tables.'),
   ('TENANT_FAN_OUT_ON_LOOKUP', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_FAN_OUT_ON_LOOKUP',
    'A @tenantFanOut marks a field with a @lookupKey argument: a lookup answers one row per key it is given, and read once per tenant the request may see it answers up to one row per tenant per key. Remove the marker, or drop @lookupKey and filter the rows by the argument instead.'),
-  ('TENANT_FAN_OUT_NOT_LOADED', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_NOT_LOADED',
-   'A @tenantFanOut marks a read graphitron does not yet load the way it runs a read once per tenant the request may see, for the reason the detail names: read without the marker on one tenant''s connection, or fan out a field graphitron loads.'),
   ('TENANT_FAN_OUT_ON_CONNECTION', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_ON_CONNECTION',
    'A @tenantFanOut marks a connection: every tenant the request may see is read by a statement of its own on its own database, and a page across them needs one order over every tenant''s rows, a cursor placed in each and an answer for a tenant that fails, which is not generated. Return a plain list.'),
   ('TENANT_FAN_OUT_ON_POLYMORPHIC', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_ON_POLYMORPHIC',
@@ -19504,8 +19523,12 @@ INSERT INTO meta_relation VALUES
    'One call an occurrence makes: one row per occurrence and call, of whatever kind.',
    'For example Query.filmsByPath''s service call is its producer call, and each parameter of FilmService#filmsByIds is filled under it.',
    'The supertype every call''s own relation hangs under, keyed the way graphitron_occurrence_binding is, so the parameter fills have one foreign key to whichever call they fill and a fill only some calls take is a check on the kind they carry. Written with the producers, before the call subtypes that reference it, by the stage owning the call''s kind.'),
+  ('graphitron_occurrence_source_key_subject', 'graph-occurrence', 'graphitron',
+   'A child producer taking keys off its parent''s value: one row per such producer, the table its keys would be a key of, whether or not that table has the key, save a path stepping through a routine under a source with no primary key, which is no subject until it is taken or refused.',
+   'For example Film.language, under a selected film row, takes its keys off language''s table, and Crew.members, read at Stint.crew.members off stint, a table with no primary key, takes them off stint''s, where it finds none.',
+   'The supertype of graphitron_occurrence_source_key, so a producer whose key table has no key is a subject with no keyed row rather than a key with no constraint: KEY_TABLE_WITHOUT_PRIMARY_KEY is raised at that absence, and no reader branches on a missing constraint. Written by occurrence-bindings from one wide stage the four rule files, one per way of taking the keys, fill once, the subject and its keyed subtype both derived from it, so the first-hop key a selected producer takes is chosen once. A producer the rules state no subject for, such as a path stepping through a routine under a source with no primary key, a source over several tables or a re-read whose path finds no start, is no subject.'),
   ('graphitron_occurrence_source_key', 'graph-occurrence', 'graphitron',
-   'The keys a child producer takes off its source''s value: one row per child producer taking keys off its parent''s value, the key constraint whose values they are, whose key that is, how they are read and how many per parent.',
+   'The keys a child producer takes off its source''s value: one row per child producer taking keys off its parent''s value whose key table has the key, the key constraint whose values they are, whose key that is, how they are read and how many per parent.',
    'For example Film.language takes language''s primary key off the film row, and CreateFilmsPayload.films film''s through the films() member.',
    'What a child takes off its parent is a projection of the parent''s value, the source key, whatever it is used for: a call hands it its Sources parameter and a query starts its derived table from it, the two told apart by graphitron_occurrence_producer.kind, and the rules writing the rows are arms of this one owner, whose rows say nothing of which arm wrote them. Stated per occurrence rather than per declared field, since a field reached under two parents can be filled differently under each, so a selection''s batch key and a service''s parameter are read one way: the frame, a routine''s re-reads, the outbox and the key defects all read it. Written by occurrence-bindings once the depths have resolved every source, one row per producer from the rule file for each way of taking the keys, staged on the producer so two rule files stating one collide; a producer over several tables, with several needs, is keyed on its source''s primary key, the one key every need''s path leaves from. The lifts starting from it are stated apart, over the stored row, one per need.'),
   ('graphitron_occurrence_source_key_accessor', 'graph-occurrence', 'graphitron',

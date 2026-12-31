@@ -1887,15 +1887,24 @@ consider an sql query a private thing and each emitter should have its own").
       the tenant slot names the parent column the tenant is read from, the load groups its parents
       by that column's value and runs once per tenant present, and `TENANT_SLOT` goes, with the
       walk's tenant-slot child reads.
-    * **"No key" is no row.** `open`. The tail of R1274's landing 7i: the four source-key rules
-      (selected, handed, member, service) write a row only for a key that exists, so
-      `graphitron_occurrence_source_key.key_constraint` becomes `NOT NULL` and its readers lose
-      their empty-constraint branches, and `KEY_TABLE_WITHOUT_PRIMARY_KEY` is raised where the
-      relation lacks a row for a producer that takes keys off its parent, which needs that subject
-      set stated first, as each rule now derives it inside its own query. A child `@lookupKey` under
-      a table with no primary key, which today counts as a read only because the empty row exists,
-      is refused there by the same code rather than falling out of the store's reads; and the other
-      defects joining the relation stop firing beside the refusal for such a field.
+    * **"No key" is no row.** `in progress` (the R1274 session, 2026-12-31). A producer taking keys
+      off its parent's value is a row of `graphitron_occurrence_source_key_subject`, the supertype,
+      with its basis (selected, handed, member, service) and the table its keys would be a key of;
+      `graphitron_occurrence_source_key` is the keyed subtype, `key_constraint NOT NULL`, its table
+      its subject's by a composite foreign key. The four rule files fill one wide stage, the subject
+      and the keyed rows both derived from it, so the key is chosen once.
+      `KEY_TABLE_WITHOUT_PRIMARY_KEY` moved to occurrence-bindings as a subject with no keyed row, and
+      the readers lost their empty-constraint branches. `KEY` now means "not a subject", so a
+      condition-only first hop off `stint` is refused at the field and no longer held back. Of the
+      backstops over the exclusions, `CHILD_READ_PARTLY_LOADED` and `VOUCHER_GUARD_TARGET_UNSUPPORTED`
+      still reach a path through a routine under `stint` and keep it as their example;
+      `TENANT_FAN_OUT_NOT_LOADED` is deleted, since every remaining `KEY` class is refused for fan-out
+      already as far as a fact document can show: the fan-out rule excludes routine paths and
+      `TENANT_FAN_OUT_ON_ROUTINE` refuses them. The architect's handover (2026-12-31) found no fan-out
+      refusal proven for a source over several tables or a handed record whose path finds no start,
+      and no valid schema reaching the arm through either was found; the census of those two classes
+      below checks their fan-out too. Also from the handover: the subject's identity holds its key
+      table, pruned leaf to root and merged root to leaf, and its grain names the routine exception.
     * **The exclusions `LOOKUP`, `ROUTINE` and `KEY` hold nothing.** `in progress` (the R1274
       session, 2026-12-31). `LOOKUP` is gone. `ROUTINE` is gone: it was mis-scoped, firing on any
       write or call producer over participants a discriminator tells apart, which the read rule
@@ -1907,12 +1916,13 @@ consider an sql query a private thing and each emitter should have its own").
       through a routine under a parent with no primary key, a handed record whose path finds no
       start, or a source over several tables. Each is taken or refused by a stored defect, so none
       is left to the walk. The architect's advice (2026-12-31): split `KEY` by cause rather than
-      answer it with one code. Its four documents (a condition-only first hop off `stint`, which has
-      no primary key) are already refused as `KEY_TABLE_WITHOUT_PRIMARY_KEY`, so "'No key' is no row"
-      goes first and empties them. A path stepping through a routine under a parent with no primary
+      answer it with one code. "'No key' is no row" went first and took the condition-only first hop
+      off `stint` out of `KEY`. A path stepping through a routine under a parent with no primary
       key the walk loads today, keyed by the routine's column-bound arguments; whether the store takes
       it (a key with no constraint, a subtype at the source-key grain) or refuses it is Alf's. A handed
-      record whose path finds no start and a source over several tables are censused first.
+      record whose path finds no start and a source over several tables are censused first, each
+      checked for a `@tenantFanOut` refusal under its own code, since `TENANT_FAN_OUT_NOT_LOADED` is
+      gone.
     * **The walk's joined-table route is deleted.** `open` (audit 2026-12-30: its blockers are done; still live are `JoinedTableReprojection`, `JoinedTableBound`, `resolveJoinedTableParticipant` and the joined branches of `DiscriminatedTableFragments`), on every node above and on "A child
       read inline is emitted from the store", which flips split and inline single children together
       (R1274's ruling AJ). R1274's landings 8 and 9. The re-read after a DML write is a child load

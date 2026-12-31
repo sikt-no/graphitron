@@ -159,21 +159,6 @@ SELECT c.graph_name, d.source_name, d.source_line, d.source_column,
                     WHERE cf.graph_name = c.graph_name AND cf.type_name = c.type_name
                       AND cf.field_name = c.field_name)
 UNION ALL
--- A fill keyed on no constraint, at the field's definition: a batch is keyed by the table's
--- primary key, or under a selected row of a table with none by its path's first step where that
--- step rides a key and carries no condition, so there is nothing to key it by. The detail is the
--- table.
--- One row per field however many occurrences fill it, the detail the first such table by name.
-SELECT l.graph_name, d.source_name, d.source_line, d.source_column,
-       'KEY_TABLE_WITHOUT_PRIMARY_KEY', MIN(l.key_table), 'occurrence-depth-defects'
-  FROM graphitron_occurrence_source_key l
-  JOIN graphitron_occurrence o ON o.graph_name = l.graph_name AND o.coordinate = l.coordinate
-  JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
-  JOIN graphql_ast_field_definition_entry d
-    ON d.graph_name = f.graph_name AND d.type_name = f.type_name AND d.name = f.field_name
- WHERE l.graph_name = ?1 AND l.key_constraint IS NULL
- GROUP BY d.graph_name, d.source_name, d.source_line, d.source_column
-UNION ALL
 -- A service under a table's row or an object of a known class whose method has no parameter the
 -- batch's keys reach, at the field's definition: it is fetched for many parents at once, and its keys
 -- have nowhere to go. The detail is the method.

@@ -11,6 +11,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY_SUBJECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY_ACCESSOR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY_CANDIDATE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY_COLUMN;
@@ -70,13 +71,31 @@ public final class OccurrenceLifts {
             k.KEY_TABLE, k.KEY_CONSTRAINT, k.KEY_OF);
         var keyIdentity = List.of(k.GRAPH_NAME, k.COORDINATE, k.READ);
         // A rule file per way of taking the keys: through a member, off rows handed over, by a
-        // service, or off a row graphitron selected.
+        // service, or off a row graphitron selected. Each states its subjects into one wide stage, with
+        // the key constraint where the key table has it, so the subject and its keyed subtype are both
+        // derived from the one choice of key.
+        var sub = GRAPHITRON_OCCURRENCE_SOURCE_KEY_SUBJECT;
+        var subKey = List.of(sub.GRAPH_NAME, sub.COORDINATE);
+        var subColumns = List.of(sub.GRAPH_NAME, sub.COORDINATE, sub.KEY_SOURCE_NAME, sub.KEY_SCHEMA, sub.KEY_TABLE);
+        var wide = List.of(sub.GRAPH_NAME, sub.COORDINATE, k.READ, k.ARITY, sub.KEY_SOURCE_NAME, sub.KEY_SCHEMA,
+            sub.KEY_TABLE, k.KEY_CONSTRAINT, k.KEY_OF);
         var rules = List.of("graphitron_occurrence_source_key_member_rule",
             "graphitron_occurrence_source_key_handed_rule", "graphitron_occurrence_source_key_service_rule",
             "graphitron_occurrence_source_key_selected_rule");
-        RuleText.fill(dsl, k, keyKey, keyColumns, "graphitron", "occurrence-bindings", rules,
+        RuleText.fill(dsl, sub, subKey, wide, "graphitron", "occurrence-bindings", rules,
             Collections.nCopies(rules.size(), new Object[] {graph}));
+        // The keyed subtype: each subject whose key table has the key. Both levels are staged before
+        // either is written, pruned leaf to root and merged root to leaf; the subject's identity holds
+        // the key table, which the keyed row references, so a subject whose table changed is deleted,
+        // its keyed row with it, and inserted anew rather than changed under that reference.
+        var staged = RuleText.staged(sub);
+        RuleText.fill(dsl, k, keyKey, keyColumns, dsl.select(keyColumns.stream()
+                .map(c -> org.jooq.impl.DSL.field(org.jooq.impl.DSL.name(c.getName()), c.getDataType())).toList())
+            .from(staged)
+            .where(org.jooq.impl.DSL.field(org.jooq.impl.DSL.name(k.KEY_CONSTRAINT.getName())).isNotNull()));
         RuleText.prune(dsl, k, keyIdentity, noCondition(), graph);
+        RuleText.prune(dsl, sub, subColumns, noCondition(), graph);
+        RuleText.merge(dsl, sub, subKey, subColumns, subColumns, graph);
         RuleText.merge(dsl, k, keyKey, keyIdentity, keyColumns, graph);
         var a = GRAPHITRON_OCCURRENCE_SOURCE_KEY_ACCESSOR;
         RuleText.stage(dsl, a, List.of(a.GRAPH_NAME, a.COORDINATE),

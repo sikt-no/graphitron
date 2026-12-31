@@ -1,5 +1,6 @@
--- Source key selected rule: the rows the occurrence-bindings stage writes into
--- graphitron_occurrence_source_key
+-- Source key selected rule: the rows the occurrence-bindings stage stages for
+-- graphitron_occurrence_source_key_subject, and for graphitron_occurrence_source_key where the key
+-- table has the key,
 -- for a child producer under a row graphitron selected, its declaring type's own or the one a
 -- nesting field above it reads off. Where its one need's first hop's columns are exactly a key on its
 -- arrival, keyed on that key, the target's, however many hops follow: the parent holds the foreign
@@ -8,8 +9,8 @@
 -- rows each its own key's; the step states either, by the columns, so a hop from a table to itself is
 -- read the right way round. A load states a primary or unique key, never the foreign key. Every other
 -- is keyed on the source's primary key; under a source with none, a path of several hops is keyed on
--- its first hop as a single hop is, and one whose first hop rides no key is stated with no key
--- constraint, which KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field: nothing tells its parents
+-- its first hop as a single hop is, and one whose first hop rides no key is a subject with no key,
+-- which KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field: nothing tells its parents
 -- apart. A path stepping through a routine is the exception, keyed by the routine's arguments. A
 -- producer with several needs, a union or an interface over several tables, has no one need to read a
 -- key off and is keyed on the source's primary key, the one key every need's path leaves from. One

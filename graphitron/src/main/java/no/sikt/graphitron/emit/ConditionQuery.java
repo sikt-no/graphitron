@@ -734,7 +734,7 @@ public final class ConditionQuery {
             .join(t).on(t.SOURCE_NAME.eq(l.KEY_SOURCE_NAME), t.TABLE_SCHEMA.eq(l.KEY_SCHEMA),
                 t.TABLE_NAME.eq(l.KEY_TABLE))
             .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
-            .where(l.GRAPH_NAME.eq(store.graphName()), l.READ.eq("COLUMNS"), l.KEY_CONSTRAINT.isNotNull())
+            .where(l.GRAPH_NAME.eq(store.graphName()), l.READ.eq("COLUMNS"))
             .forEach(r -> out.put(r.value1(), new Keys(
                 new KeyedTables.Table(r.value2(), r.value3(), r.value4(), r.value5(), r.value6()), r.value7())));
         return out;

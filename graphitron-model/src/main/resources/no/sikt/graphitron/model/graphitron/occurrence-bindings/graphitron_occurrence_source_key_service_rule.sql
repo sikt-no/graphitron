@@ -1,5 +1,6 @@
--- Source key service rule: the rows the occurrence-bindings stage writes into
--- graphitron_occurrence_source_key
+-- Source key service rule: the rows the occurrence-bindings stage stages for
+-- graphitron_occurrence_source_key_subject, and for graphitron_occurrence_source_key where the key
+-- table has the key,
 -- for a service under a row or a record, keyed on the primary key of the table the row or record is
 -- of. Under a row graphitron selected that is the declaring type's own table or the one a nesting
 -- field above it reads off, never the table the service's own result is of; under a record handed
@@ -7,7 +8,7 @@
 -- selected, its key columns. The batch holds the parent's keys, so the key is the source's even
 -- where the service returns rows of the same table; a service hands its source key to its call and
 -- starts no query, so no lift starts from it.
--- A key table with no primary key gives a row with no constraint, which
+-- A key table with no primary key leaves a subject with no key, which
 -- KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field.
 SELECT p.graph_name,
        p.coordinate,

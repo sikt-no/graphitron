@@ -1,8 +1,9 @@
--- Source key member rule: the rows the occurrence-bindings stage writes into
--- graphitron_occurrence_source_key
+-- Source key member rule: the rows the occurrence-bindings stage stages for
+-- graphitron_occurrence_source_key_subject, and for graphitron_occurrence_source_key where the key
+-- table has the key,
 -- for a child producer taking its keys through a member of its source's class. The one candidate
 -- hands over the key's records, keyed on their table's primary key, by whose key the candidate
--- states. A key table with no primary key gives a row with no constraint, which
+-- states. A key table with no primary key leaves a subject with no key, which
 -- KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field; no reader takes a key off it.
 -- One row per producer, whatever its needs: the lifts its query starts from the key, one per need,
 -- are graphitron_occurrence_lift_source_rule's, and a service starts none.

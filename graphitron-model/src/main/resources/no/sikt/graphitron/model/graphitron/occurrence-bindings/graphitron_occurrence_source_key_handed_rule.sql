@@ -1,10 +1,11 @@
--- Source key handed rule: the rows the occurrence-bindings stage writes into
--- graphitron_occurrence_source_key
+-- Source key handed rule: the rows the occurrence-bindings stage stages for
+-- graphitron_occurrence_source_key_subject, and for graphitron_occurrence_source_key where the key
+-- table has the key,
 -- for a child selection under rows its parent handed over rather than selected: a re-fetch of the
 -- source's own rows, a selection whose path takes any step off the handed record, and a re-read of
 -- the target's rows out of a routine's result. A handed table record is sure to hold its primary key
 -- and nothing else, so a path off it is reached as one off a selected row is and keyed on that key.
--- Each is keyed on a primary key; a key table with no primary key gives a row with no constraint,
+-- Each is keyed on a primary key; a key table with no primary key leaves a subject with no key,
 -- which KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field. One row per producer, whatever its
 -- needs: the lifts its query starts from the key, one per need, are
 -- graphitron_occurrence_lift_source_rule's. A re-read under a routine is keyed on the target's

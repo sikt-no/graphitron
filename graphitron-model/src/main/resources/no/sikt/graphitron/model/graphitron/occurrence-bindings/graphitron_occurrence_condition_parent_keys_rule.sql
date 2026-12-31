@@ -32,7 +32,7 @@ SELECT DISTINCT m.graph_name,
   -- Its batch keyed on the parent's primary key, read off the parent's row.
   JOIN graphitron_occurrence_source_key l
     ON l.graph_name = p.graph_name AND l.coordinate = p.coordinate
-   AND l.read = 'COLUMNS' AND l.key_constraint IS NOT NULL
+   AND l.read = 'COLUMNS'
   JOIN graphitron_occurrence_source_table st
     ON st.graph_name = l.graph_name AND st.coordinate = l.coordinate
    AND st.table_source_name = l.key_source_name AND st.table_schema = l.key_schema

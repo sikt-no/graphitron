@@ -573,6 +573,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_node_id_shape", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer", Arm.DERIVED);
         registrations.put("graphitron_occurrence_source_key", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_source_key_subject", Arm.DERIVED);
         registrations.put("graphitron_occurrence_source_key_accessor", Arm.DERIVED);
         registrations.put("graphitron_occurrence_source_key_column", Arm.DERIVED);
         registrations.put("graphitron_occurrence_lift", Arm.DERIVED);

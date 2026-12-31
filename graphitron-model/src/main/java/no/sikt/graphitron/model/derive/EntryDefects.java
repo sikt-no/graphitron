@@ -242,6 +242,10 @@ public final class EntryDefects {
     public static final Rule FOREIGN_NODE_IDS =
         Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_foreign_node_id_entry_defect_rule");
 
+    /** A child producer taking keys off its parent's value whose key table has no key. */
+    public static final Rule SOURCE_KEYS =
+        Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_source_key_entry_defect_rule");
+
     /** An id a write hands that is not the written row's own: over a path, or of another table's node. */
     public static final Rule HANDED_IDS =
         Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_handed_id_entry_defect_rule");
