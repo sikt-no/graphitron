@@ -2332,6 +2332,36 @@ generated Java or SQL as text.
   compile or execution coverage ahead of the conversion of the emitter it reads, and
   `testing.adoc`'s renderer-test guidance is rewritten to match. Per emitter, not one sweep: a ratchet
   test counts the readers and only falls, and a test of a walk renderer is deleted with the renderer.
+* **The walk's tests are sorted, moved or deleted** `open`, held by no session, its first landing
+  after the R1228 session's swap so the swap is not rebased over it. Mapped on 2026-12-31 by two
+  readers over the 373 test classes of `rewrite`, `plan` and `render`, by header, method name and
+  topic, not case by case, and not run: 133 classes (1080 methods) test no walk and stay, 118 (425)
+  test only the walk's own records and commands and die with it, 88 (665) are covered by a fact
+  document, an `emit` test or an execution test on the same subject, 21 (98) pin what nothing else
+  pins, and 13 (174) are unsorted. Only some 15 of the covered are certain, their own header naming
+  the store's defect, so coverage by subject is no licence to delete. In four steps. (1) What stays
+  is moved: the tests of classes that live in `graphitron-model` (`JooqCatalog`, `ArgMappingSigil`,
+  `model.schema`, config, lint, diagnostics) go there, and the tier annotations,
+  `EmittedCodeHarness`, `TestDatabase` and `GenerateTestSchemas` leave `rewrite`, so that what is
+  left in the walk's packages is the walk's. (2) The certain are deleted, with the walk's own tests
+  whose subject is already gone. (3) `GraphitronSchemaBuilderTest`, some 258 cases, is read case by
+  case against the documents, a case with no document becoming one; the sidekick's, with "Each group
+  of gaps gets its stored defect", whose groups it follows. `TenantBindingClassificationTest` and
+  the node id tests go the same way. (4) The rest of the covered are deleted group by group with the
+  refusals they test, never ahead of them. To carry over before their test goes: the warnings and
+  fixes (`@table` on an input, an ignored `@record`, `@asConnection` over the same table, the lint
+  fix that deletes), which the documents cover least; refusals with no defect document (a declared
+  connection whose `totalCount` is not `Int`, an array column as a key, an accessor of the wrong
+  return type); the three tests of the dev loop's recompile graph, under "The recompile graph is
+  read from the store"; and the 51 documents of the old corpus, each needing a scenario, under "The
+  corpus goes". A generator that stays and takes the walk's `GraphitronSchema`
+  (`GraphitronFacadeGenerator`, `GraphitronDevExecutorGenerator`,
+  `NestingCoordinatesClassGenerator`, `QueryViewRenderer`) keeps its tests and is fed anew. Above
+  the store, R1160 owns the rest and this node adds nothing to it: some 280 of the 315 generated
+  scenarios are never executed, a document cannot state what generated code does, and no test runs
+  the generator over `defects/` to hold that it refuses with the stored defect, which is the closing
+  proof of "Each group of gaps gets its stored defect". `FactExpectationTest`'s run time waits until
+  the walk is gone (Alf, 2026-12-31).
 * **The recompile graph is read from the store** `open`. The dev loop learns which file to rebuild
   from the store, and `PlanCompileGraph` and `FetcherEdgeRelation` go.
 * **`emit` imports no `render` class** `open`. The shared one-spelling helpers move into `emit`, the
