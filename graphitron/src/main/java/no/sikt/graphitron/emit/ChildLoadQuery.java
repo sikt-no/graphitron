@@ -31,6 +31,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RES
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT_SLOT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE_SESSION;
@@ -449,7 +450,6 @@ public final class ChildLoadQuery {
         var f = GRAPHITRON_FIELD;
         var res = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
         var ft = GRAPHITRON_FIELD_TARGET;
-        var te = GRAPHITRON_TABLETYPE;
         var cc = GRAPHITRON_CONNECTION_CARRIER;
         var kr = GRAPHITRON_OCCURRENCE_LIFT;
         var sk = GRAPHITRON_OCCURRENCE_SOURCE_KEY;
@@ -503,8 +503,10 @@ public final class ChildLoadQuery {
         // The participant a lift from the source key lands as, where the occurrence's participants are
         // told apart by their tables: each lift is then one query of the load, its participant's.
         var pt = GRAPHITRON_OCCURRENCE_PARTICIPANT;
-        // The condition method the shared table has, where the field filters it: the one table the
-        // admission lets a loaded child's condition be stated on.
+        // The table the lift's rows are read off, as the store states it, and that binding's condition
+        // method, where the field filters it: the one table the admission lets a loaded child's
+        // condition be stated on.
+        var lt = GRAPHITRON_OCCURRENCE_LIFT_TABLE;
         var bt = GRAPHITRON_OCCURRENCE_BINDING_TABLE;
         // Whether the lift answers each key in a slot of its own, as the store decides it.
         var slot = GRAPHITRON_OCCURRENCE_LIFT_SLOT;
@@ -513,8 +515,8 @@ public final class ChildLoadQuery {
         var out = new ArrayList<Load>();
         var overTables = new LinkedHashMap<String, List<Part>>();
         store.dsl()
-            .select(o.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, item, te.TABLE_SOURCE_NAME, te.TABLE_SCHEMA,
-                te.TABLE_NAME, cc.DEFAULT_FIRST_VALUE, lb0.READ_SOURCE_NAME, lb0.READ_SCHEMA, lb0.READ_TABLE, correlation,
+            .select(o.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, item, lt.TABLE_SOURCE_NAME, lt.TABLE_SCHEMA,
+                lt.TABLE_NAME, cc.DEFAULT_FIRST_VALUE, lb0.READ_SOURCE_NAME, lb0.READ_SCHEMA, lb0.READ_TABLE, correlation,
                 m.MAX_PAGE_SIZE, session, cs.TAKES_CONTEXT, cs.TAKES_SESSION, cs.TAKES_PARENT_KEYS,
                 org.jooq.impl.DSL.row(lb0.BOUND_SOURCE_NAME, lb0.BOUND_SCHEMA, lb0.BOUND_TABLE, pt.PARTICIPANT_TYPE),
                     steps, res.SHAPE,
@@ -527,8 +529,9 @@ public final class ChildLoadQuery {
             .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME), ft.FIELD_NAME.eq(f.FIELD_NAME))
             .join(kr).on(kr.GRAPH_NAME.eq(o.GRAPH_NAME), kr.COORDINATE.eq(o.COORDINATE),
                 kr.ORIGIN.eq(target ? "TARGET" : "SOURCE"))
-            // The table the lift's rows are read off: its landing type's.
-            .join(te).on(te.GRAPH_NAME.eq(o.GRAPH_NAME), te.TYPE_NAME.eq(kr.LANDING_TYPE))
+            // The table the lift's rows are read off, as the store states it.
+            .join(lt).on(lt.GRAPH_NAME.eq(kr.GRAPH_NAME), lt.COORDINATE.eq(kr.COORDINATE),
+                lt.LANDING_TYPE.eq(kr.LANDING_TYPE))
             .leftJoin(pt).on(pt.GRAPH_NAME.eq(kr.GRAPH_NAME), pt.COORDINATE.eq(kr.COORDINATE),
                 pt.PARTICIPANT_TYPE.eq(kr.LANDING_TYPE), pt.RECOGNIZED_BY.eq("TABLE"),
                 org.jooq.impl.DSL.inline(target).isFalse())
@@ -539,8 +542,8 @@ public final class ChildLoadQuery {
             .leftJoin(cc).on(cc.GRAPH_NAME.eq(f.GRAPH_NAME), cc.COORDINATE.eq(f.COORDINATE))
             .leftJoin(m).on(m.GRAPH_NAME.eq(o.GRAPH_NAME))
             .leftJoin(bt).on(bt.GRAPH_NAME.eq(o.GRAPH_NAME), bt.COORDINATE.eq(o.COORDINATE),
-                bt.TABLE_SOURCE_NAME.eq(te.TABLE_SOURCE_NAME), bt.TABLE_SCHEMA.eq(te.TABLE_SCHEMA),
-                bt.TABLE_NAME.eq(te.TABLE_NAME))
+                bt.TABLE_SOURCE_NAME.eq(lt.TABLE_SOURCE_NAME), bt.TABLE_SCHEMA.eq(lt.TABLE_SCHEMA),
+                bt.TABLE_NAME.eq(lt.TABLE_NAME))
             .leftJoin(cs).on(cs.GRAPH_NAME.eq(bt.GRAPH_NAME), cs.COORDINATE.eq(bt.COORDINATE), cs.BOUND.eq(bt.BOUND))
             .where(o.GRAPH_NAME.eq(store.graphName()), o.COORDINATE.in(coordinates),
                 !target ? org.jooq.impl.DSL.noCondition() : asField ? kr.LANDING_TYPE.eq(ft.TARGET_TYPE_NAME)

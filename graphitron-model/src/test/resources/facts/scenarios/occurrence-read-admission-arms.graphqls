@@ -1,9 +1,9 @@
 # Which split child reads the store loads and which it holds back, by the arms of the admission that
 # turn on what a producer hands and where a path ends. Each field is paired with the near miss beside it.
 #
-# A path stepping through a table-valued routine is joined as any step where it ends on a table type:
-# Actor.recentFilms, stepping on to film, is loaded; Actor.filmCards, the routine's own rows read as
-# ActorFilm, a type bound to no table, is held back (ROUTINE_STEP). A child lookup is loaded where it
+# A path stepping through a table-valued routine is joined as any step: Actor.recentFilms, stepping on
+# to film, is loaded, and so is Actor.filmCards, the routine's own rows read as ActorFilm, a type bound
+# to no table, read off the routine's result (graphitron_occurrence_lift_table). A child lookup is loaded where it
 # lifts off what its parent holds: Payload.films, off the records its service's object hands through its
 # accessor, one key per record, and Language.filmsByKey, keyed by its argument besides, its keys read
 # beside its parents' (scenarios/lookup-read-admission shows what LOOKUP still holds back). A list a
@@ -58,9 +58,13 @@ extend schema @expectEquals(relation: "graphitron_occurrence_read",
   Query.payloads.films
   """)
 
-extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", rows: """
-  coordinate,                       exclusion
-  Actor.filmCards,                  ROUTINE_STEP
+extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion")
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lift_table",
+    where: "coordinate IN ('Actor.filmCards', 'Actor.recentFilms')", rows: """
+  coordinate,        landing_type, table_name
+  Actor.filmCards,   ActorFilm,    films_for_actor
+  Actor.recentFilms, Film,         film
   """)
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

@@ -577,6 +577,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_source_key_column", Arm.DERIVED);
         registrations.put("graphitron_occurrence_lift", Arm.DERIVED);
         registrations.put("graphitron_occurrence_lift_slot", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_lift_table", Arm.DERIVED);
         registrations.put("graphitron_occurrence_lift_column", Arm.DERIVED);
         registrations.put("graphitron_occurrence_read", Arm.DERIVED);
         registrations.put("graphitron_occurrence_read_exclusion", Arm.DERIVED);

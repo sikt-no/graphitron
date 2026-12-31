@@ -554,7 +554,8 @@ class EmissionCensusTest {
         assertThat(childLoads.coordinates()).as("the child connections, lists and records the store loads")
             .containsExactlyInAnyOrder(
                 "Actor.categoryCounts.counts", "Actor.categoryFilmCounts", "Actor.categoryFilmCountsConnection",
-                "Actor.filmCountsByCategory", "Actor.recentFilmsConnection", "Actor.recentFilmsSplit",
+                "Actor.filmCardsSplit", "Actor.filmCountsByCategory", "Actor.filmsConnection",
+                "Actor.filmsConnectionSplit", "Actor.filmsSplit", "Actor.recentFilmsConnection", "Actor.recentFilmsSplit",
                 "ActorMember.films", "Address.occupantsConnection", "Film.membersViaJunctionConnection",
                 "PagedGroup.items", "Project.items", "Query.occupantsRecordWithErrors.occupantsConnection",
                 "ConverterCampus.organisation", "ConverterOrg.campuses", "Customer.addressSplit",
@@ -664,11 +665,7 @@ class EmissionCensusTest {
             // below.
             // A @pivot's row, which the walk's batched pivot reads, nullable or not.
             .containsEntry("PIVOT", List.of("ConstructFilm.titlesSplit", "Film.pricesSplit", "Film.titleTranslationsSplit"))
-            // A path ending in a table-valued routine's rows, read as a type bound to no table; one stepping
-            // on to a table, Actor.recentFilmsConnection and Actor.recentFilmsSplit, is loaded.
-            .containsEntry("ROUTINE_STEP", List.of(
-                "Actor.filmCardsSplit", "Actor.filmsConnection", "Actor.filmsConnectionSplit", "Actor.filmsSplit"))
-            .containsOnlyKeys("PIVOT", "ROUTINE_STEP");
+            .containsOnlyKeys("PIVOT");
     }
 
     /**

@@ -1,48 +1,43 @@
 # A @tenantFanOut read the store does not load is refused at the marker, the detail naming why: only
-# the store's load runs a read once per tenant. FilmCast.castFilms steps through film_actor and then
-# the table-valued routine films_for_actor, whose rows it answers as they are, a type no table binds,
-# which the store holds back as ROUTINE_STEP. The near miss, Actor.filmsFanned, starts at the routine,
-# so it is no fanned read. Both are refused at the marker as TENANT_FAN_OUT_ON_ROUTINE too, as
-# defects/tenant-fan-out-on-routine states; this backstop would catch such a read were that lifted.
+# the store's load runs a read once per tenant. Film.pricesFanned is a @splitQuery @pivot, one record
+# per film aggregated over its film_price rows, which the store holds back as PIVOT. The near miss,
+# Film.languagesFanned, a list off a path to a table, is loaded and so not refused. A pivot is one
+# record, not a list, so the marker is refused there as TENANT_FAN_OUT_NOT_A_LIST too; this backstop
+# would catch such a read were that lifted.
 
 extend schema @withConfiguration(tenantColumn: "film_id")
 
-type ActorFilm { filmId: Int @field(name: "film_id"), title: String }
+type Prices { NOK: Float, USD: Float }
 
-type FilmCast @table(name: "film") {
-  castFilms(minLength: Int!): [ActorFilm!] @tenantFanOut
-    @reference(path: [{table: "film_actor"}])
-    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
-    @defaultOrder(fields: [{name: "film_id"}])
+type Language @table(name: "language") { name: String }
+
+type Film @table(name: "film") {
+  pricesFanned: Prices @splitQuery @tenantFanOut
+    @reference(path: [{table: "film_price"}]) @pivot(on: "currency_code", value: "amount")
+  languagesFanned: [Language!]! @tenantFanOut @reference(path: [{table: "language"}])
 }
 
-type Actor @table(name: "actor") {
-  filmsFanned(minLength: Int!): [ActorFilm!] @tenantFanOut
-    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
-    @defaultOrder(fields: [{name: "film_id"}])
-}
-
-type Query { casts: [FilmCast!]!, actors: [Actor!]! }
+type Query { films: [Film!]! }
 
 extend schema @expectEquals(relation: "graphitron_occurrence_fan_out", rows: """
   coordinate
-  FilmCast.castFilms
+  Film.languagesFanned
+  Film.pricesFanned
   """)
 
-extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion",
-    where: "coordinate = 'FilmCast.castFilms'", rows: """
-  coordinate,         exclusion
-  FilmCast.castFilms, ROUTINE_STEP
+extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", rows: """
+  coordinate,        exclusion
+  Film.pricesFanned, PIVOT
   """)
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'TENANT_FAN_OUT_NOT_LOADED'", rows: """
   code,                      coordinate
-  TENANT_FAN_OUT_NOT_LOADED, FilmCast.castFilms
+  TENANT_FAN_OUT_NOT_LOADED, Film.pricesFanned
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail",
     where: "code = 'TENANT_FAN_OUT_NOT_LOADED'", rows: """
   code,                      detail
-  TENANT_FAN_OUT_NOT_LOADED, ROUTINE_STEP
+  TENANT_FAN_OUT_NOT_LOADED, PIVOT
   """)

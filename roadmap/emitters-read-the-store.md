@@ -1492,8 +1492,21 @@ consider an sql query a private thing and each emitter should have its own").
     is answered twice (AA); a tenant fan-out on a field a routine answers is deferred as
     `TENANT_FAN_OUT_ON_ROUTINE` (AO), two questions on it still open in R1274's text; every list `CONDITION` and `KEY` held back is taken, for every list (AM); `$parentKeys` means the parents' primary keys and nothing else (AN). `batchedRow` and `LaunchSource.CorrelatedChain` outlive these
     nodes while `@lookupKey` children and the `@splitQuery` pivot read them (R1228's nodes).
-    * **A child whose path ends in a routine's rows is loaded.** `open`. R1274's landing 7j2, ruling
-      AF. A path stepping on from the routine to a table is loaded already, the routine called per
+    * **A child whose path ends in a routine's rows is loaded.** `open`, the load landed: the store
+      states the table each lift reads off, `graphitron_occurrence_lift_table`, its landing type's
+      table or, where that type is bound to no table, the routine result its field's rows are,
+      written with the lifts (the architect: state it once rather than resolve it in each reader;
+      Alf, 2026-12-31: the stage order is ours to move where that helps; a reference to the
+      occurrence's table binding was tried and dropped, since a re-read of a call's records lands
+      as each participant, whose table the call's occurrence is not bound to);
+      the keyed page reads it, `ROUTINE_STEP` is gone, and `Actor.filmsSplit`, `filmsConnection`,
+      `filmsConnectionSplit` and `filmCardsSplit` are the store's, `RoutineFieldExecutionTest`
+      green across the flip. `defects/tenant-fan-out-not-loaded` now pins the backstop on a fanned
+      `@splitQuery @pivot` (PIVOT). The walk's batched routine child read
+      (`FieldBuilder.classifyChildRoutineChain`'s `BatchedTableField` arm) still loads a routine
+      child `KEY` holds back, a path through a routine under a parent with no primary key, so it
+      goes with `KEY`, not here. R1274's
+      landing 7j2, ruling AF. A path stepping on from the routine to a table is loaded already, the routine called per
       row it departs; `ROUTINE_STEP` holds a path ending in a table-valued routine's rows, read as a
       type bound to no table, whose projection the keyed page does not select. As planned: Children
       stepping through a table-valued routine (AF), connection and list: each parent's page calls

@@ -13964,6 +13964,29 @@ COMMENT ON COLUMN graphitron_occurrence_binding_table.table_source_name IS 'the 
 COMMENT ON COLUMN graphitron_occurrence_binding_table.table_schema IS 'the table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_binding_table.table_name IS 'the table';
 
+CREATE TABLE graphitron_occurrence_lift_table (
+  graph_name        VARCHAR   NOT NULL,
+  coordinate        VARCHAR   NOT NULL,
+  landing_type      VARCHAR   NOT NULL,
+  table_source_name VARCHAR   NOT NULL,
+  table_schema      VARCHAR   NOT NULL,
+  table_name        VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, landing_type),
+  -- The lift it describes, so a lift that stops being stated takes it with it.
+  FOREIGN KEY (graph_name, coordinate, landing_type)
+    REFERENCES graphitron_occurrence_lift (graph_name, coordinate, landing_type) ON DELETE CASCADE,
+  -- The catalog's table, a table's own or a routine's result.
+  FOREIGN KEY (table_source_name, table_schema, table_name)
+    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_lift_table IS 'The table a lift''s rows are read off: one row per lift, an occurrence''s landing as one type, naming the table of the type its rows land as, or the result of the routine its field calls where that type is bound to no table. For example Film.actorsConnection reads off actor, the table its type Actor is bound to, and Actor.filmsSplit off the result of films_for_actor, whose rows its type ActorFilm, bound to no table, is read as.';
+COMMENT ON COLUMN graphitron_occurrence_lift_table.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_lift_table.coordinate IS 'the lifting occurrence; with the graph and the landing type the key, one row per lift';
+COMMENT ON COLUMN graphitron_occurrence_lift_table.landing_type IS 'the type the lift''s rows land as, the lift''s own';
+COMMENT ON COLUMN graphitron_occurrence_lift_table.table_source_name IS 'the catalog source of the table the rows are read off';
+COMMENT ON COLUMN graphitron_occurrence_lift_table.table_schema IS 'the schema of the table the rows are read off';
+COMMENT ON COLUMN graphitron_occurrence_lift_table.table_name IS 'the table the rows are read off: its landing type''s table, or the routine result its rows are';
+
 CREATE TABLE graphitron_occurrence_binding_detail_table (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
@@ -14108,12 +14131,12 @@ CREATE TABLE graphitron_occurrence_read_exclusion (
   PRIMARY KEY (graph_name, coordinate, exclusion),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence_read (graph_name, coordinate) ON DELETE CASCADE,
-  CHECK (exclusion IN ('ROUTINE', 'PIVOT', 'ROUTINE_STEP', 'KEY'))
+  CHECK (exclusion IN ('ROUTINE', 'PIVOT', 'KEY'))
 );
-COMMENT ON TABLE graphitron_occurrence_read_exclusion IS 'Why the store does not load a read it decides on: one row per read and exclusion that holds. For example Actor.filmsConnection is ROUTINE_STEP, a path ending in a table-valued routine''s rows, and a @splitQuery @pivot Film.titles is PIVOT.';
+COMMENT ON TABLE graphitron_occurrence_read_exclusion IS 'Why the store does not load a read it decides on: one row per read and exclusion that holds. For example a @splitQuery @pivot Film.titles is PIVOT.';
 COMMENT ON COLUMN graphitron_occurrence_read_exclusion.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_read_exclusion.coordinate IS 'the read''s producer, a graphitron_occurrence_read key; with the exclusion, the key';
-COMMENT ON COLUMN graphitron_occurrence_read_exclusion.exclusion IS 'ROUTINE, a routine''s rows; PIVOT, a @pivot''s row, one record per parent aggregated over the rows its path reaches, which no page the store loads reads; ROUTINE_STEP, a path ending in a table-valued routine''s rows, read as a type bound to no table; KEY, no key read off the parent''s value';
+COMMENT ON COLUMN graphitron_occurrence_read_exclusion.exclusion IS 'ROUTINE, a routine''s rows; PIVOT, a @pivot''s row, one record per parent aggregated over the rows its path reaches, which no page the store loads reads; KEY, no key read off the parent''s value';
 
 CREATE TABLE graphitron_occurrence_condition (
   graph_name       VARCHAR   NOT NULL,
@@ -16639,6 +16662,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_lift'),
   ('occurrence-bindings', 'graphitron_occurrence_lift_column'),
   ('occurrence-bindings', 'graphitron_occurrence_lift_slot'),
+  ('occurrence-bindings', 'graphitron_occurrence_lift_table'),
   ('occurrence-bindings', 'graphitron_entry_defect_key_column'),
   ('occurrence-depths', 'graphitron_occurrence_source_key_candidate'),
   ('occurrence-producers', 'graphitron_occurrence_producer_connection'),
@@ -19490,7 +19514,7 @@ INSERT INTO meta_relation VALUES
    'The reads whose loading the store decides, stated once so every site deciding one reads the same rows: the root read, the keyed child page, the launchers stepping aside for both, the projection flip and the voucher refusal. A read is loaded where no exclusion names it. Written by occurrence-read-admissions.'),
   ('graphitron_occurrence_read_exclusion', 'graph-occurrence-read-exclusion', 'graphitron',
    'Why the store does not load a read it decides on: one row per read and exclusion that holds.',
-   'For example Actor.filmsConnection is ROUTINE_STEP, a path ending in a table-valued routine''s rows, and a @splitQuery @pivot Film.titles is PIVOT.',
+   'For example a @splitQuery @pivot Film.titles is PIVOT.',
    'One row per exclusion that holds rather than the first by some order, so each is a fact of its own and a landing that takes a shape deletes its arm and nothing else. A subtype of graphitron_occurrence_read, so only a read the store decides on is excluded. Written with it.'),
   ('graphitron_occurrence_source_key_column', 'graph-occurrence-key-position', 'graphitron',
    'Where a source key''s value is read: one row per source key and position in its key, whichever way it is read.',
@@ -19504,6 +19528,10 @@ INSERT INTO meta_relation VALUES
    'Where a lift''s derived table is bound: one row per lift, an occurrence''s landing as one type, and position in its key.',
    'For example Film.actorsConnection binds film_id at film_actor.film_id, Film.language the language_id it reads off the film at language.language_id, and Query.search, landing as Actor, actor_id at actor.actor_id.',
    'Stated once so the keyed page correlates each value of its derived table with the column the query starts at, the arrival of the first hop where it starts there, else the key''s own column; a lift starting from the source key binds the source key''s column at the same position, which its foreign key holds. The column each value is read off is stated for both origins, the source key''s own for SOURCE, so a reader takes a derived table''s cells from one place without forking on where they come from. A subtype of the lift. Written after the source key''s columns: a source lift''s columns over the stored lift and the source key''s column at each position, a re-read''s over the stored lift.'),
+  ('graphitron_occurrence_lift_table', 'graph-occurrence-landing', 'graphitron',
+   'The table a lift''s rows are read off: one row per lift, an occurrence''s landing as one type, naming the table of the type its rows land as, or the result of the routine its field calls where that type is bound to no table.',
+   'For example Film.actorsConnection reads off actor, the table its type Actor is bound to, and Actor.filmsSplit off the result of films_for_actor, whose rows its type ActorFilm, bound to no table, is read as.',
+   'Decided once from the landing type''s table (graphitron_tabletype) or the routine result its field''s rows are (graphitron_routine_result), so the keyed page and the re-read of records a call handed over read the table a lift reads off rather than resolving it again. Not a reference to the occurrence''s table binding: a re-read lands its rows as each participant, whose table the call''s own occurrence is not bound to. A subtype of the lift. Written with the lifts.'),
   ('graphitron_occurrence_lift_slot', 'graph-occurrence-landing', 'graphitron',
    'A lift whose query answers each key in a slot of its own: one row per lift, an occurrence''s landing as one type, whose query reaches at most one row per key and holds none back, so a key whose row is missing answers null in its place.',
    'For example Mutation.retitleFilms.originalLanguages reaches the one language each written film''s foreign key names; Mutation.retitleFilms.actors, several actors per film, has no row; the re-read of the films an insert wrote, by film''s primary key, has one.',

@@ -61,13 +61,7 @@ public final class ReadAdmission {
          * source-key rule states, such as a path stepping through a routine under such a parent, a handed
          * record whose path finds no start, or a source over several tables.
          */
-        KEY,
-        /**
-         * A path ending in a table-valued routine's rows, read as a type bound to no table, whose
-         * projection the keyed page does not select. A path stepping on from the routine to a table is
-         * loaded, the routine called per row it departs.
-         */
-        ROUTINE_STEP
+        KEY
     }
 
     /**
