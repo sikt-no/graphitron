@@ -5,7 +5,6 @@ import com.palantir.javapoet.TypeName;
 
 import java.util.Objects;
 import no.sikt.graphitron.render.CatalogRefs;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.model.jooq.TableRef;
 
 /**
@@ -25,10 +24,8 @@ import no.sikt.graphitron.model.jooq.TableRef;
  *
  * <p>The builder groups the classified field registry by SDL return type and compares the
  * {@code domainReturnType()} claims by sealed-arm record equality. Producers of the same SDL
- * return type with disagreeing claims are recorded as a
- * {@link Rejection.AuthorError.MultiProducerDomainTypeDisagreement} on the
- * {@link no.sikt.graphitron.rewrite.GraphitronSchema}, which the schema validator surfaces as a
- * build error.
+ * return type with disagreeing claims are refused by the store, as {@code TYPE_BACKING_CONTESTED} or
+ * {@code RESULT_SHAPES_CONFLICT}, before the walk.
  */
 public sealed interface DomainReturnType
     permits DomainReturnType.Claim, DomainReturnType.NoClaim {

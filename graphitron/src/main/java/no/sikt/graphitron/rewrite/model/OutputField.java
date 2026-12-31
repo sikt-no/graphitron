@@ -3,7 +3,6 @@ package no.sikt.graphitron.rewrite.model;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 
 /**
  * A classified field that emits a Java value (i.e. has a runtime resolver) and is therefore a
@@ -17,10 +16,8 @@ import no.sikt.graphitron.model.diagnostics.Rejection;
  * {@link #domainReturnType()} with the Java domain type its emitted resolver puts at
  * {@code env.getSource()} for the return type's child datafetchers. The builder's group-by step
  * over the classified field registry compares the answers across producers reaching the same SDL
- * return type; disagreement on the {@link DomainReturnType.Claim} sealed arm is recorded on the
- * {@link no.sikt.graphitron.rewrite.GraphitronSchema} as a
- * {@link Rejection.AuthorError.MultiProducerDomainTypeDisagreement}, which
- * {@link no.sikt.graphitron.rewrite.GraphitronSchemaValidator} surfaces as a build error.
+ * return type; the store refuses a disagreement on the {@link DomainReturnType.Claim} sealed arm
+ * before the walk.
  */
 public sealed interface OutputField extends GraphitronField permits RootField, ChildField {
 

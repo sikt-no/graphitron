@@ -185,7 +185,8 @@ final class RoutineDirectiveResolver {
             .map(a -> a.getValue()).map(Object::toString).orElse(null);
         var parsedMapping = ArgBindingMap.parseArgMapping(rawArgMapping, ArgMappingSigil.Site.ROUTINE);
         if (parsedMapping instanceof ArgBindingMap.ParsedArgMapping.ParseError pe) {
-            return new NodeResolved.Rejected(Rejection.structural("@routine " + pe.message()));
+            throw new IllegalStateException("@routine on '" + parentTypeName + "." + fieldDef.getName() + "': "
+                + pe.message() + ", which the store refuses as ARGMAPPING_UNPARSEABLE before the walk reads it");
         }
         var parsedOk = (ArgBindingMap.ParsedArgMapping.Ok) parsedMapping;
         Map<String, List<String>> overrides = parsedOk.overrides();
@@ -200,8 +201,7 @@ final class RoutineDirectiveResolver {
                 "@routine " + ntv.detail()
                 + "; the non-table-valued call surface (procedures, scalar and void routines) does not emit yet"));
             case JooqCatalog.RoutineResolution.NotATableValuedFunction ignored -> throw unresolved(parentTypeName, fieldDef, routineName);
-            case JooqCatalog.RoutineResolution.NoConvenienceMethod nc -> new NodeResolved.Rejected(Rejection.structural(
-                "@routine could not be resolved — " + nc.detail()));
+            case JooqCatalog.RoutineResolution.NoConvenienceMethod ignored -> throw unresolved(parentTypeName, fieldDef, routineName);
             case JooqCatalog.RoutineResolution.Resolved fn ->
                 bindArgs(parentTypeName, fieldDef, fn, overrides, sigils, isRoot, standingTableSqlName);
         };
@@ -397,13 +397,11 @@ final class RoutineDirectiveResolver {
             Map<String, graphql.schema.GraphQLInputType> slotTypes, boolean isRoot) {
         var segments = path.segments();
         for (int i = 0; i < segments.size() - 1; i++) {
-            // At a root the store refuses it: PARAMETER_MISMATCH, or ROUTINE_ARGUMENT_PATH_UNSUPPORTED
-            // at an array parameter.
-            if (segments.get(i).liftsList() && !isRoot) {
-                return Rejection.deferred(
-                    "@routine parameter '" + param.name() + "' binds to '" + path.asString()
-                    + "', which walks through the list-shaped field '" + segments.get(i).name()
-                    + "'; element-wise traversal does not emit for routine bindings yet");
+            if (segments.get(i).liftsList()) {
+                throw new IllegalStateException("@routine parameter '" + param.name() + "' binds to '"
+                    + path.asString() + "', which walks through the list-shaped field '"
+                    + segments.get(i).name() + "', which the store refuses as PARAMETER_MISMATCH, or"
+                    + " ROUTINE_ARGUMENT_PATH_UNSUPPORTED at an array parameter, before the walk reads it");
             }
         }
         if (ServiceCatalog.pathLeafDeclaresNodeId(path, fieldDef, slotTypes)) {

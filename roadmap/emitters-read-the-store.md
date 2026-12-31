@@ -2202,29 +2202,65 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       table ignored. Not looked at in generated code: an unknown collation, a doubled argMapping at
       a root `@routine` and in a `@service`, a scalar `@reference` along a to-many key, an interface
       with an implementer without `@table`.
-    * **Each group of gaps gets its stored defect** `open`, held by the sidekick from 2026-12-30 after its reads off the parent (the gate on the classifier, see the audit at the head of the graph; the line numbers below have drifted), a node per group as
-      it is taken; (p) marks a site partly covered. A primary key step is allowed only as the whole
-      path, single-valued, with no condition (FB:1408(p), 1469(p), 1755(p), 5930(p), 2332; one rule
-      likely closes all). `@referenceFor` (FB:2105(p), 6401, 6496; NL:551). Paths (FB:1478, 4781(p),
-      4824; NL:703(p); TB:859). `@nodeId` (FB:698, 2579, 834, 2295, 4943, 6134(p), 6021(p);
-      NL:299(p); V:703, 725; InputBean:615; NodeIdDecodeCoverage:70). More than 22 columns (FB:3087;
-      NL:351; V:616, 693, 712). An array column as a node key (V:523). Enums (EnumMapping:182,
-      FB:2354, 2394; InputBean:525). Methods (SC:544(p), 555, 657, 739; ConsumerClassLoad:103;
-      ExternalField:65(p), 71; ConditionResolver:71(p), 124(p); TB:1016). A child `@routine`, the
-      root's being covered (RD:148, 188, 237, 272, 363, 408, 427, 445; WireCoercion:91; FB:3656(p),
-      3895(p)). A mutation's `@routine` (FB:3793, 3804, 3813(p)). `@lookupKey` (FB:2457(p), 2609(p);
-      V:651). `@asFacet` (SB:1312, 1332, 1350). Tenants (TI:212(p), 696; FB:916; V:287).
-      `@splitQuery` on a type with no table (FB:1639). `@pivot` (FB:1747(p), 4626(p), the latter
-      Alf's to rule). Polymorphic children (FB:5696, 5703, 5727, 5773, whose refusal looks needless,
-      5786, 5791(p), 6569; V:120, 94; TB:948). A shared nested type (V:994, 1076, 1091, 1163, 1189,
-      1220, 800, 917, 179). Name collisions (SB:1170(p); V:146, 216). Types (SB:839, 1054, 1058;
-      FB:1705(p), 4482(p); TB:1080, 1135; V:572). Scalars (TB:1255, 1322, 1329, 1334). `@error`
-      (TB:1600(p), 13 causes run and only a blank `@field(name:)` covered; FB:4111(p)). Classes
-      (FB:4982(p), 5388(p), 4647). Sorting (OrderBy:277(p), 691(p)). Advisories the store has none
-      of (FB:531, 4226, 4867; SB:1220; TB:659, 676, 684). Assembly, before the store is asked
-      (SB:1381, 1384, a federation directive without `@link`), which needs a home when the walk
-      goes. Follow-on lines of another refusal only: FB:1241, 2630, 3685, 6590, 6591;
-      BuildContext:3239; InputFieldResolver:115; TB:1070, 1658.
+    * **Each group of gaps gets its stored defect** `open`, held by the sidekick from 2026-12-30
+      after its reads off the parent (the gate on the classifier, see the audit at the head of the
+      graph), a node per group as it is taken. Recounted at `e75f52ba07`, one line per refusal,
+      methods, enums and tenants left out: 151, of them 47 the store seemed to refuse already, 78
+      needing a stored defect, 6 dead and 20 looking needless or accepted by the store. Methods (the
+      service and condition catalogs, `ExternalField`, TB:1016), enums (`EnumMappingResolver` and
+      its readers) and tenants (`TenantIndex`, FB:916, V:287) are R876 C's. Landing order: (1) the
+      covered and the dead sites, done; (2) `@asFacet`, `@error`, scalars, types, `@splitQuery`,
+      array keys; (3) a child's and a mutation's `@routine`, `@lookupKey`; (4) `@nodeId`, paths,
+      polymorphic children; (5) the shared nested type. Name collisions, classes, advisories and
+      assembly go in landing 2 where a SQL rule with no new mechanism says them. The cap of 22
+      columns is ruled gone by Alf: each site goes once the code it guards bears more.
+      Landing 1 tried each covered and dead site on small schemas through the whole pipeline. 24 are
+      gone, each a throw naming the stored code where there is one, or, for a query root nothing
+      fetches and a `typeId:` with no stored id, the field left to the store: the return type and
+      list checks of a primary key step, tables no catalog holds, a condition method taking other
+      tables, `@referenceFor` naming no participant and its collected route errors, a `typeId:` with
+      no stored id, a `typeName:` that is no node, the three child `@routine` refusals and the root
+      routine's parameters, a keyless record parent, a type handed over two ways, a root nothing
+      fetches, an untabled member of a discriminated interface, `@scalarType` on a built-in, the two
+      handler checks, and `@defaultOrder` that resolves to nothing. 29 stay. Four are covered and
+      stay with their arm or by ruling. The other 25 were reached on graphs the store accepts, so
+      they need a defect or an answer in the walk; one is kept in doubt, unreached.
+      Three causes stand behind most of those. A path written under a class-backed parent is judged
+      by nothing in the store. A field inherits the path of the same-named field of an interface its
+      type implements in the store and not in the walk, so the walk refuses a field the store has a
+      path for; that one wants the walk's reader gone rather than a defect. Two minted names
+      differing only in case, `FooConnection` and `fooConnection`, draw no
+      `TYPE_NAME_CASE_COLLISION`, which reports at an authored declaration. Under the first two
+      causes some earlier throws are reached as well, an `IllegalStateException` on an accepted
+      graph: an ambiguous key, a key not leaving the table stood on, a primary key column missing in
+      one of the tables, and a participant with no route to infer.
+      Left, 120, by line at `e75f52ba07` (FB `FieldBuilder`, BC `BuildContext`, NL
+      `NodeIdLeafResolver`, V `GraphitronSchemaValidator`, TB `TypeBuilder`, SB
+      `GraphitronSchemaBuilder`, RD `RoutineDirectiveResolver`, OB `OrderByResolver`, IB
+      `InputBeanResolver`): PK step in a path, 7 (BC:2212, BC:2251, BC:2472, BC:2477, BC
+      primaryKeyColumnsHop; accepted by the store or needless: BC:2239, FB:606). Paths, 13
+      (BC:1601-1667, BC:2035-2058, BC:2261, BC:2347, BC:2226, 2298, 2328, 2366, 2398, BC:2404,
+      V:580, NL:534, FB:617, FB:3718, TB:859, NL:583, BC:2321). `@referenceFor`, 2 (accepted by the
+      store or needless: FB:2523-2538, FB:1127-1135). `@nodeId`, 16 (FB:4893, FB:4908, NL:550,
+      FB:1315, FB:5021, FB:3882, FB:3541, FB:3572, NL:304, V:602, V:89, NodeIdDecodeCoverage:70;
+      accepted by the store or needless: NL:274, IB:615; covered, staying: FB:3877). More than 22
+      columns, 4 (accepted by the store or needless: FB:2068, NL:325, V:570, V:589). Array column as
+      key, 2 (V:376, V:466). Child `@routine`, 11 (RD:148, RD:199, RD:237, RD:267, RD:325/358,
+      RD:422, RD:434, RD:440, FB:2617, FB:2856, FB:2871). Mutation's `@routine`, 5 (FB:2754
+      (BC:1185), FB:2754 (BC:1205), FB:2765, FB:2774; covered, staying: FB:2754 (BC:1220)).
+      `@lookupKey`, 5 (FB:1472, FB:1599, EM:231, EM:287, V:553). `@asFacet`, 7 (SB:1299, SB:1319,
+      SB:1337 (1), SB:1337 (2), SB:1337 (3), SB:1337 (4), SB:1337 (5)). `@splitQuery` on a type with
+      no table, 1 (FB:778). `@pivot`, 1 (accepted by the store or needless: FB:875). Polymorphic
+      children, 4 (V:146; accepted by the store or needless: TB:936, TB:948, TB:972); seven more went
+      with the walk's children over participants, `e45f50c6f6`. Shared nested type, 9 (V:669, V:753, V:985,
+      V:1042; accepted by the store or needless: V:831, V:909, V:913, V:924, V:1011). Name
+      collisions, 3 (SB:1157, V:113; accepted by the store or needless: V:183). Types, 5 (SB:839,
+      FB:844, TB:1080, TB:1135, V:513). Scalars, 4 (TB:1255, TB:1322, TB:1329, TB:1334). `@error`
+      types, 9 (TB:1591 (path), TB:1591 (message), TB:1591 (@field), TB:1591 (blank), TB:1591
+      (GENERIC, class), TB:1591 (GENERIC, sql), TB:1591 (DATABASE, both), TB:1591 (DATABASE, class),
+      TB:1591 (VALIDATION)). Classes, 3 (FB:4282, V:1182; covered, staying: FB:3876). Sorting, 1
+      (covered, staying: OB:668). Advisories, 7 (FB:476, FB:3143, FB:3761, SB:1207, TB:659, TB:676,
+      TB:684). Assembly, 1 (SB:1367, 1370). Follow-on lines of another refusal are not counted.
     * **The walk's dead refusals are deleted** `done`, held by R876 C (Alf, 2026-12-29: "C kan ta de
       døde avvisningene"), which deleted 37 of the walk's 44 duplicated refusals in `e9178027ec` and
       `91ebcbcb46` and keeps seven with grounds. Weakest grounds first:

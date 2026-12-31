@@ -561,17 +561,6 @@ class GraphitronSchemaBuilderTest {
                     .encodeMethod().methodName()).isEqualTo("encodeCountry");
             }),
 
-        UNRESOLVED_TYPE_HAS_NO_NODE(
-            "typeName pointing to a type that exists but lacks @node → UnclassifiedField",
-            """
-            type Language @table(name: "language") { name: String }
-            type Film @table(name: "film") {
-              languageId: ID! @nodeId(typeName: "Language")
-            }
-            type Query { film: Film }
-            """,
-            schema -> assertThat(schema.field("Film", "languageId")).isInstanceOf(UnclassifiedField.class)),
-
         WITH_REFERENCE_PATH(
             "@reference(path:) on a @nodeId field with FK-mirror collapse → ColumnBackedField with NodeIdEncodeKeys",
             """
@@ -4479,20 +4468,6 @@ class GraphitronSchemaBuilderTest {
                     .isEqualTo("no.sikt.graphitron.rewrite.scalarfixture.Money");
             }),
 
-        DIRECTIVE_ON_SPEC_BUILT_IN_DIRECTIVE_CONFLICT(
-            "@scalarType on a spec built-in name → UnclassifiedType with DirectiveConflict",
-            """
-            scalar String @scalarType(scalar: "no.sikt.graphitron.rewrite.scalarfixture.ScalarConstants.MONEY")
-            type Query { x: String }
-            """,
-            schema -> {
-                var t = (UnclassifiedType) schema.type("String");
-                assertThat(t.rejection()).isInstanceOf(Rejection.InvalidSchema.DirectiveConflict.class);
-                assertThat(t.reason()).contains("not allowed on the GraphQL spec built-in 'String'");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(); }
-        },
-
         DIRECTIVE_COERCING_ERASED_REJECTS(
             "@scalarType pointing at a raw Coercing → UnclassifiedType with CoercingErased reason",
             """
@@ -5409,14 +5384,15 @@ class GraphitronSchemaBuilderTest {
         // under Query Fields on the code-generation-triggers page.
 
         ENTITY_QUERY_FIELD(
-            "field named '_entities' has no special handling; classifies as UnclassifiedField (underscore-prefixed return type not in ctx.types)",
+            "field named '_entities' has no special handling; the store's whole, as any root over no one table",
             """
             scalar _Any
             union _Entity = Film
             type Film @table(name: "film") { title: String }
             type Query { _entities(representations: [_Any!]!): [_Entity]! }
             """,
-            schema -> assertThat(schema.field("Query", "_entities")).isInstanceOf(UnclassifiedField.class)) {
+            schema -> assertThat(schema.field("Query", "_entities"))
+                .isInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronField.StoreOwnedField.class)) {
             @Override public Set<Class<?>> variants() { return Set.of(); }
         };
 
@@ -6158,11 +6134,11 @@ class GraphitronSchemaBuilderTest {
     }
 
     @Test
-    void mutationRepeatedReferenceChainLandsMutationFallbackNotRootHeadRejection() {
-        // D1 — a Mutation multi-node chain with no routine node (repeated @reference) falls
-        // through to classifyMutationField, landing the Mutation "both absent" fallback rather than
-        // the Query-oriented "move @routine first" root-head rejection.
-        var schema = build("""
+    void mutationRepeatedReferenceChainIsRefusedAsAFieldNothingFetches() {
+        // A Mutation multi-node chain with no routine node (repeated @reference) falls through to
+        // classifyMutationField rather than the Query-oriented "move @routine first" rejection, and
+        // the store refuses it before the walk.
+        assertThatThrownBy(() -> build("""
             type Actor @table(name: "actor") { firstName: String }
             type Query { actor: Actor }
             type Mutation {
@@ -6170,12 +6146,9 @@ class GraphitronSchemaBuilderTest {
                 @reference(path: [{table: "actor"}])
                 @reference(path: [{table: "actor"}])
             }
-            """);
-        var f = (UnclassifiedField) schema.field("Mutation", "actors");
-        assertThat(f.rejection()).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(f.reason())
-            .contains("both absent")
-            .doesNotContain("move @routine first");
+            """))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("FIELD_WITHOUT_FETCHER");
     }
 
     // The @service x @routine conflicts (child, root single-node, root chain), the @routine x
@@ -6239,23 +6212,6 @@ class GraphitronSchemaBuilderTest {
 
     enum UnclassifiedFieldCase implements ClassificationCase {
 
-        QUERY_FIELD_RETURNING_UNCLASSIFIED_TYPE(
-            "query field returning a type with no Graphitron directive → UnclassifiedField",
-            """
-            type Untyped { value: String }
-            type Query { data: Untyped }
-            """,
-            schema -> assertThat(schema.field("Query", "data")).isInstanceOf(UnclassifiedField.class)),
-
-        MUTATION_FIELD_WITHOUT_DIRECTIVE(
-            "mutation field without @mutation or @service → UnclassifiedField",
-            """
-            type Film @table(name: "film") { title: String }
-            type Query { x: String }
-            type Mutation { doStuff: Film }
-            """,
-            schema -> assertThat(schema.field("Mutation", "doStuff")).isInstanceOf(UnclassifiedField.class)),
-
         CHILD_FIELD_ON_UNCLASSIFIED_PARENT_TYPE(
             "field on a type with no Graphitron directive is not classified (type excluded from schema)",
             """
@@ -6270,7 +6226,7 @@ class GraphitronSchemaBuilderTest {
             this.sdl = sdl;
             this.assertions = assertions;
         }
-        @Override public Set<Class<?>> variants() { return Set.of(UnclassifiedField.class); }
+        @Override public Set<Class<?>> variants() { return Set.of(); }
         @Override public String toString() { return name().toLowerCase().replace('_', ' '); }
     }
 

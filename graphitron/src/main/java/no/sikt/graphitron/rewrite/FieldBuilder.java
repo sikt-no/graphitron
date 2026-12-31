@@ -2672,7 +2672,9 @@ class FieldBuilder {
 
         var node = routineResolver.resolveCarrierNode(parentTypeName, fieldDef);
         if (node instanceof RoutineDirectiveResolver.NodeResolved.Rejected rejected) {
-            return new UnclassifiedField(parentTypeName, name, location, rejected.rejection());
+            throw new IllegalStateException("@routine mutation field '" + parentTypeName + "." + name + "': "
+                + rejected.rejection().message() + ", which the store refuses at the root routine's binding"
+                + " before the walk reads it");
         }
         var resolvedNode = (RoutineDirectiveResolver.NodeResolved.Node) node;
 
@@ -3217,7 +3219,6 @@ class FieldBuilder {
         // through the registry-free look-ahead (TypeBuilder.lookAheadVerdict), not ctx.types, so the
         // target need not have been registered yet (the enter-only single-walk precondition).
         GraphitronType tableBacked = ctx.tables.forName(elementTypeName).orElse(null);
-        GraphitronType elementType = typeBuilder.lookAheadVerdict(elementTypeName);
 
         if (tableBacked instanceof TableBackedType tbt && !(tableBacked instanceof TableInterfaceType)) {
             var wrapper = buildWrapper(fieldDef);
@@ -3247,13 +3248,10 @@ class FieldBuilder {
                 tableInterfaceType.discriminatorColumn(), knownValues, tableInterfaceType.participants(),
                 tfc.filters(), tfc.orderBy(), tfc.pagination());
         }
-        // A root over participants on tables of their own is the store's whole: the store reads, orders
-        // and pages the participants, and refuses every shape it does not render before the walk is built.
-        if (elementType instanceof InterfaceType || elementType instanceof UnionType) {
-            return new StoreOwnedField(parentTypeName, name, location);
-        }
-        return new UnclassifiedField(parentTypeName, name, location, Rejection.structural("return type '" + elementTypeName + "' is not a @table, interface, or union Graphitron type; " +
-            "@service and @lookupKey are both absent"));
+        // A root over no one table is the store's whole. Over participants on tables of their own the store
+        // reads, orders and pages the participants, and refuses every shape it does not render before the
+        // walk is built; over any other type nothing fetches the field, its FIELD_WITHOUT_FETCHER.
+        return new StoreOwnedField(parentTypeName, name, location);
     }
 
     private GraphitronField classifyMutationField(GraphQLFieldDefinition fieldDef, String parentTypeName) {
@@ -3264,8 +3262,7 @@ class FieldBuilder {
         // classifyField's interception, landing MutationRoutineWriteField). The carrier scan
         // runs first: a payload-carrier return classifies as the new carrier shape
         // (MutationRoutineWriteRecordField); everything else keeps the typed Deferred (see
-        // MUTATION_SINGLE_NODE_ROUTINE_DEFERRAL) rather than letting this method's generic
-        // "both absent" fallback bury the actual cause.
+        // MUTATION_SINGLE_NODE_ROUTINE_DEFERRAL).
         if (fieldDef.hasAppliedDirective(DIR_ROUTINE)) {
             return classifyMutationRoutineCarrier(fieldDef, parentTypeName, name, location);
         }
@@ -3280,7 +3277,9 @@ class FieldBuilder {
                 + ", which the store owns whole and classifyFieldInner answers before the walk reads it");
         }
 
-        return new UnclassifiedField(parentTypeName, name, location, Rejection.structural("@" + DIR_SERVICE + " and @" + DIR_MUTATION + " are both absent on this mutation field"));
+        throw new IllegalStateException("mutation field '" + parentTypeName + "." + name + "' carries neither @"
+            + DIR_SERVICE + " nor @" + DIR_MUTATION + ", which the store refuses as FIELD_WITHOUT_FETCHER before"
+            + " the walk reads it");
     }
 
     /**
@@ -4380,11 +4379,10 @@ class FieldBuilder {
         }
         // A typeId: the store bound no foreign id for is never a node id of this subgraph: read as one
         // below, a bare @nodeId on a node would hand out the node's own id instead. The store refuses
-        // every such placement, so reaching here is the walk handed no store rows.
+        // every such placement, so reaching here is the walk handed no store rows, and the field is the
+        // store's.
         if (fieldDef.hasAppliedDirective(DIR_NODE_ID) && argString(fieldDef, DIR_NODE_ID, "typeId").isPresent()) {
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                "field '" + parentTypeName + "." + name + "': @nodeId(typeId:) names a node another subgraph owns,"
-                + " and the fact store bound no id of one here, so there are no key columns to encode."));
+            return new StoreOwnedField(parentTypeName, name, location);
         }
 
         if (fieldDef.hasAppliedDirective(DIR_NODE_ID)) {
@@ -4406,11 +4404,7 @@ class FieldBuilder {
                     + " as NODE_ID_TYPE_NAME_ON_OWN_ID before the walk reads it");
             }
             if (typeName.isPresent()) {
-                var target = resolveNodeIdTarget(typeName.get());
-                if (target instanceof NodeIdTarget.Refused refused) {
-                    return new UnclassifiedField(parentTypeName, name, location, refused.rejection());
-                }
-                NodeType targetNodeType = ((NodeIdTarget.Resolved) target).nodeType();
+                NodeType targetNodeType = resolveNodeIdTarget(typeName.get());
                 TableRef parentTable = tableType.table();
                 var nodeRefPath = ctx.parsePath(fieldDef, name, tableType.table().tableName(), targetNodeType.table().tableName(), targetNodeType.table());
                 if (nodeRefPath.hasError()) {
@@ -4525,35 +4519,15 @@ class FieldBuilder {
     }
 
     /**
-     * The node type an {@code @nodeId(typeName:)} names, or the rejection naming it produced.
-     * Shared by every coordinate that resolves a written target, so the two ways of naming
-     * nothing have one spelling each rather than one per call site.
+     * The node type a written {@code @nodeId(typeName:)} names, off the pure {@code NodeIndex} (a fixed
+     * point, not the in-progress registry). A name no type carries and a type that is no node are the
+     * store's to refuse, and a typeId collision is its {@code NODE_TYPE_ID_SHARED}, all before the walk.
      */
-    private sealed interface NodeIdTarget {
-        record Resolved(NodeType nodeType) implements NodeIdTarget {}
-        record Refused(Rejection rejection) implements NodeIdTarget {}
-    }
-
-    /**
-     * Resolves a written {@code @nodeId(typeName:)} target.
-     *
-     * <p>The node fact comes from the pure {@code NodeIndex} (a fixed point, not the in-progress
-     * registry). An absent index entry that nonetheless names an existing SDL type is the
-     * "does not have @node" rejection; a name naming no type at all is the store's
-     * NODE_ID_TYPE_NAME_NOT_NODE, refused before the walk reads it. A typeId collision is the
-     * store's {@code NODE_TYPE_ID_SHARED}, which stops the build before the walk.
-     */
-    private NodeIdTarget resolveNodeIdTarget(String typeName) {
-        var targetNode = ctx.nodes.forName(typeName);
-        if (targetNode.isPresent()) {
-            return new NodeIdTarget.Resolved(targetNode.get());
-        }
-        if (ctx.schema.getType(typeName) != null) {
-            return new NodeIdTarget.Refused(Rejection.structural(
-                "@nodeId(typeName:) type '" + typeName + "' does not have @node"));
-        }
-        throw new IllegalStateException("@nodeId(typeName:) type '" + typeName + "' does not exist in"
-            + " the schema, which the store refuses as NODE_ID_TYPE_NAME_NOT_NODE before the walk reads it");
+    private NodeType resolveNodeIdTarget(String typeName) {
+        return ctx.nodes.forName(typeName).orElseThrow(() -> new IllegalStateException("@nodeId(typeName:)"
+            + " names '" + typeName + "', which is no node, which the store refuses as"
+            + " NODE_ID_TYPE_NAME_NOT_NODE, NODE_ID_TYPE_NAME_UNDECLARED_STUB or, for an interface or a"
+            + " union, NODE_ID_CONTAINER_NOT_AT_A_SLOT before the walk reads it"));
     }
 
     /**
@@ -4608,14 +4582,10 @@ class FieldBuilder {
             return new ReadWireDirection.AsRead();
         }
         Optional<String> typeName = argString(fieldDef, DIR_NODE_ID, ARG_TYPE_NAME);
-        var target = resolveNodeIdTarget(typeName.orElseThrow(() -> new IllegalStateException(
+        NodeType nodeType = resolveNodeIdTarget(typeName.orElseThrow(() -> new IllegalStateException(
             "field '" + parentTypeName + "." + name + "' carries a bare @nodeId on a type that stands"
             + " for no table, which the store refuses as NODE_ID_CONTAINING_TYPE_NOT_NODE before the"
             + " walk reads it")));
-        if (target instanceof NodeIdTarget.Refused refused) {
-            return new ReadWireDirection.Refused(refused.rejection());
-        }
-        NodeType nodeType = ((NodeIdTarget.Resolved) target).nodeType();
         var keyColumns = nodeType.nodeKeyColumns();
         if (keyColumns.size() != 1) {
             return new ReadWireDirection.Refused(Rejection.structural(

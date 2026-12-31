@@ -5,6 +5,7 @@ import no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 
 /**
@@ -34,7 +35,7 @@ class ReferencePathConditionParamTest {
     void conditionOnClause_concreteSourceParamMismatch_isRejected() {
         // Intermediate ON-clause condition: source is `film` (the parent), but the method's
         // parameter 0 is concretely typed `Actor`.
-        var f = field("""
+        assertThatThrownBy(() -> field("""
             type Actor @table(name: "actor") { firstName: String }
             type Film @table(name: "film") {
                 actors: [Actor!]! @reference(path: [
@@ -43,12 +44,10 @@ class ReferencePathConditionParamTest {
                 ]) @defaultOrder(primaryKey: true)
             }
             type Query { film: Film }
-            """.formatted(STUB), "Film", "actors");
-        assertThat(f).isInstanceOf(UnclassifiedField.class);
-        assertThat(((UnclassifiedField) f).reason())
-            .contains("parameter 0")
-            .contains("source")
-            .contains("film");
+            """.formatted(STUB), "Film", "actors"))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("at parameter 0")
+            .hasMessageContaining("CONDITION_NO_OVERLOAD_FOR_PAIR");
     }
 
     @Test
@@ -56,7 +55,7 @@ class ReferencePathConditionParamTest {
         // Chain-ending ON-clause condition: target is the return @table `actor`, but the method's
         // parameter 1 is concretely typed `Film`. The declared target is preferred, so resolution
         // never reads the parameter and without Check 2 this reaches javac.
-        var f = field("""
+        assertThatThrownBy(() -> field("""
             type Actor @table(name: "actor") { firstName: String }
             type City @table(name: "city") {
                 actor: Actor @reference(path: [
@@ -64,19 +63,17 @@ class ReferencePathConditionParamTest {
                 ])
             }
             type Query { city: City }
-            """.formatted(STUB), "City", "actor");
-        assertThat(f).isInstanceOf(UnclassifiedField.class);
-        assertThat(((UnclassifiedField) f).reason())
-            .contains("parameter 1")
-            .contains("target")
-            .contains("actor");
+            """.formatted(STUB), "City", "actor"))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("at parameter 1")
+            .hasMessageContaining("CONDITION_NO_OVERLOAD_FOR_PAIR");
     }
 
     @Test
     void whereFilter_concreteParamMismatch_isRejected() {
         // {table:, condition:} whereFilter: the FK hop is film -> film_actor, so the filter's
         // source is `film`, but parameter 0 is concretely typed `Actor`.
-        var f = field("""
+        assertThatThrownBy(() -> field("""
             type Actor @table(name: "actor") { firstName: String }
             type Film @table(name: "film") {
                 actors: [Actor!]! @reference(path: [
@@ -85,12 +82,10 @@ class ReferencePathConditionParamTest {
                 ]) @defaultOrder(primaryKey: true)
             }
             type Query { film: Film }
-            """.formatted(STUB), "Film", "actors");
-        assertThat(f).isInstanceOf(UnclassifiedField.class);
-        assertThat(((UnclassifiedField) f).reason())
-            .contains("parameter 0")
-            .contains("source")
-            .contains("film");
+            """.formatted(STUB), "Film", "actors"))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("at parameter 0")
+            .hasMessageContaining("CONDITION_NO_OVERLOAD_FOR_PAIR");
     }
 
     // ===== Check 2: happy-path mirrors (no false rejections) =====

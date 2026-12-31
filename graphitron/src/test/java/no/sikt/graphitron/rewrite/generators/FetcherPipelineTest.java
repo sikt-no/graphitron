@@ -138,7 +138,7 @@ class FetcherPipelineTest {
             type FilmDetails {
               language: Language @reference(path: [{key: "film_language_id_fkey"}])
             }
-            type Film @table(name: "film") { details: FilmDetails }
+            type Film @table(name: "film") { title: String }
             type Inventory @table(name: "inventory") {
               filmRef: FilmDetails
                 @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions"})

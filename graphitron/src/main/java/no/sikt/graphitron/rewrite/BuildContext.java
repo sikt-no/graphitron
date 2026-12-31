@@ -1612,11 +1612,6 @@ class BuildContext {
             if (selfKeys.size() == 1) {
                 switch (synthesizeFkJoin(selfKeys.get(0), startSqlTableName, fieldName, 0, null, /*selfRefFkOnSource=*/!isList)) {
                     case FkJoinResolution.Resolved r -> resolvedElements.add(r.hop());
-                    case FkJoinResolution.UnknownTable u -> {
-                        return new ParsedPath(List.of(),
-                            unknownTableRejection(u.failure(), u.requestedName()).message(),
-                            new TerminalTargetVerdict.NotApplicable());
-                    }
                     case FkJoinResolution.UnknownForeignKey uf -> {
                         return new ParsedPath(List.of(),
                             unknownForeignKeyRejection(uf.fkName()).message(),
@@ -1652,11 +1647,6 @@ class BuildContext {
                     var stepResolution = synthesizeFkJoin(fks.get(0), startSqlTableName, fieldName, 0, null, /*selfRefFkOnSource=*/!isList);
                     switch (stepResolution) {
                         case FkJoinResolution.Resolved r -> resolvedElements.add(r.hop());
-                        case FkJoinResolution.UnknownTable u -> {
-                            return new ParsedPath(List.of(),
-                                unknownTableRejection(u.failure(), u.requestedName()).message(),
-                                new TerminalTargetVerdict.NotApplicable());
-                        }
                         case FkJoinResolution.UnknownForeignKey uf -> {
                             return new ParsedPath(List.of(),
                                 unknownForeignKeyRejection(uf.fkName()).message(),
@@ -1910,17 +1900,12 @@ class BuildContext {
      * <ul>
      *   <li>{@link FkJoinResolution.Resolved} when both endpoint tables and the FK
      *       resolve through the catalog;</li>
-     *   <li>{@link FkJoinResolution.UnknownTable} (defensive-only, always {@code NotInCatalog})
-     *       when an endpoint's jOOQ class is not in the catalog, a catalog-vs-FK mismatch. Both
-     *       endpoints are resolved by class identity off the FK, so this never fires on bare-name
-     *       ambiguity; author-facing source-membership is validated upstream (the
-     *       {@link JooqCatalog#foreignKeyTouchesTable} check in {@link #parsePathElement}, and by
-     *       construction on the shim / {@code NodeIdLeafResolver} routes);</li>
      *   <li>{@link FkJoinResolution.UnknownForeignKey} when the FK instance is absent from its
-     *       holder schema's {@code Keys} class (also defensive).</li>
+     *       holder schema's {@code Keys} class.</li>
      * </ul>
-     * Callers switch over this result and route each failure shape through the matching diagnostic
-     * builder ({@link #unknownTableRejection} / {@link #unknownForeignKeyRejection}).
+     * Callers switch over this result and route the failure through
+     * {@link #unknownForeignKeyRejection}. Both endpoints are resolved by class identity off the FK,
+     * so an endpoint the catalog does not hold is a fault of the catalog and thrown.
      *
      * @param selfRefFkOnSource for self-referential FKs (where {@code f.getTable()} equals
      *     {@code f.getKey().getTable()}), the table-name comparison is ambiguous. The caller
@@ -1946,11 +1931,11 @@ class BuildContext {
 
         var targetEntry = catalog.findTableByClass(targetJooq.getClass());
         if (targetEntry.isEmpty()) {
-            return new FkJoinResolution.UnknownTable(targetJooq.getName(), new JooqCatalog.TableResolution.NotInCatalog());
+            throw endpointNotInCatalog(f, targetJooq);
         }
         var originEntry = catalog.findTableByClass(originJooq.getClass());
         if (originEntry.isEmpty()) {
-            return new FkJoinResolution.UnknownTable(sourceSqlName, new JooqCatalog.TableResolution.NotInCatalog());
+            throw endpointNotInCatalog(f, originJooq);
         }
 
         // Target requested name is the endpoint's own jOOQ name; origin keeps sourceSqlName so the
@@ -1963,6 +1948,12 @@ class BuildContext {
             new TableExpr.Catalog(targetTable),
             new On.ColumnPairs(new On.Keying.ForeignKey(fkResolved.ref()), slots),
             originTable, whereFilter, alias));
+    }
+
+    /** A foreign key's two tables are read off the key itself, out of the catalog that declares both. */
+    private static IllegalStateException endpointNotInCatalog(ForeignKey<?, ?> f, org.jooq.Table<?> endpoint) {
+        return new IllegalStateException("foreign key '" + f.getName() + "' ends on '" + endpoint.getName()
+            + "', which the catalog that declares the key does not hold");
     }
 
     /**
@@ -2076,8 +2067,7 @@ class BuildContext {
      * Sub-taxonomy of outcomes for {@link #synthesizeFkJoin}: a typed switch over the
      * catalog-failure shapes
      * an FK-join construction can hit. Diagnostic builders read the carried failure data
-     * directly: {@link UnknownTable#failure} routes through {@link #unknownTableRejection};
-     * {@link UnknownForeignKey#fkName} routes through {@link #unknownForeignKeyRejection}.
+     * directly: {@link UnknownForeignKey#fkName} routes through {@link #unknownForeignKeyRejection}.
      */
     public sealed interface FkJoinResolution {
         /**
@@ -2099,15 +2089,6 @@ class BuildContext {
                 return (On.ColumnPairs) hop.on();
             }
         }
-
-        /**
-         * One of the FK's endpoint tables did not resolve. {@code requestedName} is the SQL
-         * name of the failing endpoint (the one that produced a non-{@code Resolved} variant);
-         * {@code failure} carries the {@link JooqCatalog.TableResolution} so the diagnostic
-         * builder can pick {@code unknownTable} vs. {@code structural} ambiguity prose.
-         */
-        record UnknownTable(String requestedName, JooqCatalog.TableResolution failure)
-                implements FkJoinResolution {}
 
         /**
          * The FK constraint name itself is absent from every schema's {@code Keys} class.
@@ -2224,10 +2205,6 @@ class BuildContext {
                             Map<String, Object> condMap = asMap(conditionRaw);
                             switch (resolveConditionRef(condMap)) {
                                 case ConditionResolution.Failed fail -> { errors.add(fail.message()); return; }
-                                case ConditionResolution.Unresolved u -> {
-                                    errors.add(unresolvedConditionMessage(condMap));
-                                    return;
-                                }
                                 case ConditionResolution.Resolved r -> pkFilter = new JoinConditionRef(r.ref());
                             }
                         }
@@ -2296,10 +2273,6 @@ class BuildContext {
                 Map<String, Object> condMap = asMap(conditionRaw);
                 switch (resolveConditionRef(condMap)) {
                     case ConditionResolution.Failed fail -> { errors.add(fail.message()); return; }
-                    case ConditionResolution.Unresolved u -> {
-                        errors.add(unresolvedConditionMessage(condMap));
-                        return;
-                    }
                     case ConditionResolution.Resolved r -> whereFilter = new JoinConditionRef(r.ref());
                 }
             }
@@ -2309,8 +2282,6 @@ class BuildContext {
                     out.add(r.hop());
                     validateWhereFilterParamTables(r.hop(), errors);
                 }
-                case FkJoinResolution.UnknownTable u ->
-                    errors.add(unknownTableRejection(u.failure(), u.requestedName()).message());
                 case FkJoinResolution.UnknownForeignKey uf ->
                     errors.add(unknownForeignKeyRejection(uf.fkName()).message());
             }
@@ -2326,10 +2297,6 @@ class BuildContext {
                 Map<String, Object> condMap = asMap(conditionRaw);
                 switch (resolveConditionRef(condMap)) {
                     case ConditionResolution.Failed fail -> { errors.add(fail.message()); return; }
-                    case ConditionResolution.Unresolved u -> {
-                        errors.add(unresolvedConditionMessage(condMap));
-                        return;
-                    }
                     case ConditionResolution.Resolved r -> whereFilter = new JoinConditionRef(r.ref());
                 }
             }
@@ -2353,8 +2320,6 @@ class BuildContext {
                     out.add(r.hop());
                     validateWhereFilterParamTables(r.hop(), errors);
                 }
-                case FkJoinResolution.UnknownTable u ->
-                    errors.add(unknownTableRejection(u.failure(), u.requestedName()).message());
                 case FkJoinResolution.UnknownForeignKey uf ->
                     errors.add(unknownForeignKeyRejection(uf.fkName()).message());
             }
@@ -2364,8 +2329,6 @@ class BuildContext {
             Map<String, Object> condMap = asMap(conditionRaw);
             switch (resolveConditionRef(condMap)) {
                 case ConditionResolution.Failed fail -> errors.add(fail.message());
-                case ConditionResolution.Unresolved u ->
-                    errors.add(unresolvedConditionMessage(condMap));
                 case ConditionResolution.Resolved cr -> {
                     // The positional rule stays here, at the call site: `declaredTarget` is *this
                     // hop's* declared target, and only a chain-ending element has one. Handing it
@@ -2478,19 +2441,17 @@ class BuildContext {
             return;
         }
         if (!sameCatalogTable(currentSourceSqlName, terminalTargetSqlName)) {
-            errors.add(head + ", but the field's return type is bound to '" + terminalTargetSqlName
-                + "'; " + rule);
-            return;
+            throw new IllegalStateException(head + ", but the field's return type is bound to '"
+                + terminalTargetSqlName + "', which the store refuses as NO_ROUTE_TO_TARGET before the walk"
+                + " reads it");
         }
         if (isList) {
-            errors.add(head + ", which joins the parent's row to itself and so reads exactly one row;"
-                + " make the field single-valued");
-            return;
+            throw new IllegalStateException(head + ", which joins each row to itself, on a list field, which"
+                + " the store refuses as NO_ROUTE_FROM_DEPARTURE before the walk reads it");
         }
         var entry = catalog.findTableByClass(pk.getTable().getClass());
         if (entry.isEmpty()) {
-            errors.add(unknownTableRejection(new JooqCatalog.TableResolution.NotInCatalog(), keyTable).message());
-            return;
+            throw new IllegalStateException(head + ", a table the catalog that declares the key does not hold");
         }
         TableRef table = entry.get().toTableRef(currentSourceSqlName);
         var columns = resolveFkColumnRefs(pk.getTable(), pk.getFields());
@@ -2770,7 +2731,8 @@ class BuildContext {
      * {@code method(sourceAlias, targetAlias)}. When the author <em>concretely</em> types a table
      * parameter (e.g. {@code aCondition(NotB src, C tgt)}), it must agree with the table the
      * emitter will hand it, or the generated source fails javac with an incompatible-types error
-     * in a downstream consumer's build. This moves that failure to build time.
+     * in a downstream consumer's build. The store refuses it, as
+     * {@code CONDITION_NO_OVERLOAD_FOR_PAIR}, before the walk reads the path, so one met here is thrown.
      *
      * <p>Parameter 0 is checked against the {@code source} table, parameter 1 against the
      * {@code target} table (both resolved {@link TableRef}s). Wildcard {@code Table<?>}
@@ -2781,7 +2743,7 @@ class BuildContext {
      * author opted into by naming a concrete jOOQ table, it imposes no new signature requirement.
      *
      * <p>Each position is checked on its own first, so a position no declaration covers is named by
-     * its index. Where both positions pass, {@link #checkConcreteParamPair} asks the question javac
+     * its index. Where both positions pass, {@link #requireConcreteParamPair} asks the question javac
      * asks at the call: whether one declaration takes the source and the target together.
      *
      * <p>Reads the slot facts the reflected {@link MethodRef} carries and the resolved source/target
@@ -2790,13 +2752,13 @@ class BuildContext {
      */
     private void validateConditionParamTables(
             MethodRef method, TableRef source, TableRef target, List<String> errors) {
+        // After an earlier element of the path failed, the source stood on is stale; that element's
+        // error is the one to report.
+        if (!errors.isEmpty()) return;
         var params = method.params();
-        int before = errors.size();
-        checkConcreteParamTable(method, params, 0, source, "source", errors);
-        checkConcreteParamTable(method, params, 1, target, "target", errors);
-        if (errors.size() == before) {
-            checkConcreteParamPair(method, params, source, target, errors);
-        }
+        requireConcreteParamTable(method, params, 0, source, "source");
+        requireConcreteParamTable(method, params, 1, target, "target");
+        requireConcreteParamPair(method, params, source, target);
     }
 
     /**
@@ -2814,8 +2776,8 @@ class BuildContext {
      * {@code CONDITION_OVERLOAD_TIE} defects, read per declaration from the classpath, judge those
      * sets for {@code @reference} paths.
      */
-    private void checkConcreteParamPair(MethodRef method, List<MethodRef.Param> params,
-            TableRef source, TableRef target, List<String> errors) {
+    private static void requireConcreteParamPair(MethodRef method, List<MethodRef.Param> params,
+            TableRef source, TableRef target) {
         if (source == null || target == null || params.size() < 2) return;
         if (!(params.get(0).source() instanceof ParamSource.Table t0
                 && t0.slot() instanceof ParamSource.Table.TableSlot.Bound from)) return;
@@ -2828,17 +2790,8 @@ class BuildContext {
                 return;
             }
         }
-        var declared = new ArrayList<String>();
-        for (int i = 0; i < from.tables().size(); i++) {
-            declared.add("(" + from.tables().get(i).qualifiedName() + ", "
-                + to.tables().get(i).qualifiedName() + ")");
-        }
-        errors.add("condition method '" + method.className() + "." + method.methodName()
-            + "' has no overload taking this hop's source table '" + source.tableName()
-            + "' and target table '" + target.tableName() + "' together: its declarations take "
-            + String.join(", ", declared) + ". The emitter passes both aliases positionally to one"
-            + " call, so one declaration must take the pair; declare an overload for it, or use a"
-            + " wildcard `Table<?>`.");
+        throw noOverloadForPair(method, "takes the source table '" + source.tableName()
+            + "' and the target table '" + target.tableName() + "' together");
     }
 
     /**
@@ -2853,14 +2806,14 @@ class BuildContext {
      * per-anchor <em>applicability</em>: at least one declaration whose slot accepts this anchor. A set
      * covering some anchors and not others is therefore this check's finding only where <em>no</em>
      * declaration covers the anchor; whether one declaration covers both anchors together is
-     * {@link #checkConcreteParamPair}'s question.
+     * {@link #requireConcreteParamPair}'s question.
      *
      * <p>The compare is jOOQ class identity via {@link TableRef#denotesSameTableAs}: both operands
      * are catalog-built refs, so schema-qualified {@code @table} echoes match their unqualified jOOQ
      * canonical names and same-named tables across schemas stay distinct.
      */
-    private void checkConcreteParamTable(MethodRef method, List<MethodRef.Param> params,
-            int index, TableRef expected, String role, List<String> errors) {
+    private static void requireConcreteParamTable(MethodRef method, List<MethodRef.Param> params,
+            int index, TableRef expected, String role) {
         if (expected == null || index >= params.size()) return;
         if (!(params.get(index).source() instanceof ParamSource.Table table)) return;
         // A wildcard slot accepts any aliased table and an unresolvable one maps to no catalog
@@ -2868,19 +2821,18 @@ class BuildContext {
         // constraint the author opted into by naming a concrete jOOQ table.
         if (!(table.slot() instanceof ParamSource.Table.TableSlot.Bound bound)) return;
         if (bound.tableRefs().stream().anyMatch(t -> t.denotesSameTableAs(expected))) return;
-        String declaredList = bound.tables().stream()
-            .map(ParamSource.Table.TableSlot.Bound.BoundTable::qualifiedName)
-            .collect(java.util.stream.Collectors.joining(", "));
-        errors.add("condition method '" + method.className() + "." + method.methodName()
-            + "' parameter " + index + " is typed for table "
-            + (bound.tables().size() == 1 ? "'" + declaredList + "'" : "[" + declaredList + "]")
-            + " but this hop's " + role + " table is '" + expected.tableName()
-            + "'; the emitter passes the " + role + " alias positionally, so the concrete "
-            + "parameter type must match (or use a wildcard `Table<?>`).");
+        throw noOverloadForPair(method, "takes the " + role + " table '" + expected.tableName()
+            + "' at parameter " + index);
+    }
+
+    private static IllegalStateException noOverloadForPair(MethodRef method, String missing) {
+        return new IllegalStateException("no declaration of condition method '" + method.className() + "."
+            + method.methodName() + "' " + missing + ", which the store refuses as"
+            + " CONDITION_NO_OVERLOAD_FOR_PAIR before the walk reads it");
     }
 
     /**
-     * Result of {@link #resolveConditionRef}. Tri-state, compiler-enforced via an exhaustive
+     * Result of {@link #resolveConditionRef}, compiler-enforced via an exhaustive
      * {@code switch} at each {@link #parsePathElement} caller.
      */
     private sealed interface ConditionResolution {
@@ -2888,14 +2840,12 @@ class BuildContext {
         record Resolved(MethodRef ref) implements ConditionResolution {}
         /** Resolution failed with an actionable {@code message} the caller surfaces directly. */
         record Failed(String message) implements ConditionResolution {}
-        /** The reference names no class and method to reflect on; the caller renders the generic message. */
-        record Unresolved() implements ConditionResolution {}
     }
 
     /**
      * Resolves an {@code ExternalCodeReference} condition map to a {@link MethodRef} via
      * {@link ServiceCatalog#reflectTableMethod}. Returns one of {@link ConditionResolution}'s
-     * three arms: {@code Resolved}, {@code Failed}, or {@code Unresolved}.
+     * two arms: {@code Resolved} or {@code Failed}.
      *
      * <p>For path-step {@code @condition}, no GraphQL arguments are in scope, so the slot set
      * is empty and any non-empty {@code argMapping} fails through {@link
@@ -2906,7 +2856,8 @@ class BuildContext {
         String className = Optional.ofNullable(conditionMap.get(ARG_CLASS_NAME)).map(Object::toString).orElse(null);
         String methodName = Optional.ofNullable(conditionMap.get(ARG_METHOD)).map(Object::toString).orElse(null);
         if (className == null || methodName == null || svc == null) {
-            return new ConditionResolution.Unresolved();
+            throw new IllegalStateException("a path-step condition: names no class and method, which the"
+                + " store refuses as CONDITION_WITHOUT_METHOD before the walk reads it");
         }
         String rawArgMapping = Optional.ofNullable(conditionMap.get(ARG_ARGMAPPING)).map(Object::toString).orElse(null);
         var parsed = ArgBindingMap.parseArgMapping(rawArgMapping, ArgMappingSigil.Site.REFERENCE_STEP);
@@ -2934,19 +2885,6 @@ class BuildContext {
         return result.failed()
             ? new ConditionResolution.Failed("path-step @condition: " + result.rejection().message())
             : new ConditionResolution.Resolved(result.ref());
-    }
-
-    /** The generic message for a path-step condition reference that names no class and method. */
-    private String unresolvedConditionMessage(Map<String, Object> conditionMap) {
-        return "path-step @condition: " + extractConditionQualifiedName(conditionMap) + " could not be resolved";
-    }
-
-    private String extractConditionQualifiedName(Map<String, Object> conditionMap) {
-        String cls    = Optional.ofNullable(conditionMap.get(ARG_CLASS_NAME)).map(Object::toString).orElse(null);
-        String method = Optional.ofNullable(conditionMap.get(ARG_METHOD)).map(Object::toString).orElse(null);
-        if (cls != null && method != null) return "method '" + method + "' in class '" + cls + "'";
-        if (cls != null) return "class '" + cls + "'";
-        return "unknown";
     }
 
     // ===== @condition directive parsing (shared with TypeBuilder / FieldBuilder) =====

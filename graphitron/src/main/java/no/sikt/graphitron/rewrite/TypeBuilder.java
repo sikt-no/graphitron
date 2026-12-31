@@ -1197,12 +1197,8 @@ class TypeBuilder {
 
         if (ScalarTypeResolver.isSpecBuiltIn(name)) {
             if (hasDirective) {
-                return new UnclassifiedType(name, location,
-                    new Rejection.InvalidSchema.DirectiveConflict(
-                        List.of(DIR_SCALAR_TYPE),
-                        "@" + DIR_SCALAR_TYPE + " is not allowed on the GraphQL spec built-in '"
-                            + name + "' — the GraphQL spec and graphql-java already bind this "
-                            + "scalar's Java type and Coercing. Remove the directive."));
+                throw new IllegalStateException("@" + DIR_SCALAR_TYPE + " on the built-in scalar '" + name
+                    + "', which the store refuses as SCALAR_BUILT_IN_REDEFINED before the walk reads it");
             }
             var resolution = ScalarTypeResolver.resolveBuiltIn(name);
             if (resolution instanceof ScalarResolution.Resolved r) {
@@ -1533,7 +1529,8 @@ class TypeBuilder {
         // fields are detected against it.
         var participants = buildParticipantList(implementorNames(name), false, tableOpt.get());
         if (participants.error() != null) {
-            return new UnclassifiedType(name, location, Rejection.structural(participants.error()));
+            throw new IllegalStateException("interface '" + name + "': " + participants.error()
+                + ", which the store refuses as TABLE_INTERFACE_PARTICIPANT_UNBOUND before the walk reads it");
         }
         return new TableInterfaceType(name, location, discriminatorColumn, tableOpt.get(), participants.list());
     }
@@ -1816,19 +1813,9 @@ class TypeBuilder {
      * path/message rule is applied by the caller.
      */
     private ErrorType.Handler parseErrorHandler(Map<String, Object> item, List<String> rejectReasons) {
-        Object handlerRaw = item.get(ARG_HANDLER);
-        if (handlerRaw == null) {
-            rejectReasons.add("@error handler entry missing required 'handler' field");
-            return null;
-        }
-        ErrorHandlerType handlerType;
-        try {
-            handlerType = ErrorHandlerType.valueOf(handlerRaw.toString());
-        } catch (IllegalArgumentException e) {
-            rejectReasons.add("@error handler entry has unknown 'handler' value '" + handlerRaw
-                + "' (expected GENERIC, DATABASE, or VALIDATION)");
-            return null;
-        }
+        // The argument is declared as a required enum, so graphql-java refuses a missing, a null and an
+        // unknown value.
+        ErrorHandlerType handlerType = ErrorHandlerType.valueOf(item.get(ARG_HANDLER).toString());
         String className = strip(item.get(ARG_CLASS_NAME));
         String code = strip(item.get(ARG_CODE));
         String sqlState = strip(item.get(ARG_SQL_STATE));

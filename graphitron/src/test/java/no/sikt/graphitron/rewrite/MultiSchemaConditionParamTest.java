@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import no.sikt.graphitron.model.config.RunContext;
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_JOOQ_PACKAGE;
 
@@ -74,7 +75,7 @@ class MultiSchemaConditionParamTest {
         // Same hop, but parameter 0 is typed multischema_b.tables.Event: identical bare name,
         // wrong schema. Must still be an author error. Both operands are catalog-built, so a pass
         // here would mean the name fallback (not identity) decided — this is the fallback enforcer.
-        var f = field("""
+        assertThatThrownBy(() -> field("""
             type Widget @table(name: "widget") { widgetId: Int! @field(name: "widget_id") }
             type EvA @table(name: "multischema_a.event") {
                 eventId: Int! @field(name: "event_id")
@@ -83,13 +84,10 @@ class MultiSchemaConditionParamTest {
                 ])
             }
             type Query { eva: EvA }
-            """.formatted(STUB), "EvA", "w");
-        assertThat(f).isInstanceOf(UnclassifiedField.class);
-        assertThat(((UnclassifiedField) f).reason())
-            .contains("parameter 0")
-            .contains("source")
-            .contains("multischema_b.event")
-            .contains("multischema_a.event");
+            """.formatted(STUB), "EvA", "w"))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("at parameter 0")
+            .hasMessageContaining("CONDITION_NO_OVERLOAD_FOR_PAIR");
     }
 
     // ===== Terminal ON-clause condition: target operand carries the qualified @table echo =====
@@ -128,7 +126,7 @@ class MultiSchemaConditionParamTest {
     void terminalConditionTarget_wrongSchemaClass_isRejectedByIdentity() {
         // Same hop, parameter 1 typed multischema_b.tables.Event: same bare name, wrong schema.
         // Both operands are catalog-built, so a pass here would mean the name fallback decided.
-        var f = field("""
+        assertThatThrownBy(() -> field("""
             type EvA @table(name: "multischema_a.event") {
                 eventId: Int! @field(name: "event_id")
                 name: String!
@@ -140,13 +138,10 @@ class MultiSchemaConditionParamTest {
                 ])
             }
             type Query { widget: Widget }
-            """.formatted(STUB), "Widget", "ev");
-        assertThat(f).isInstanceOf(UnclassifiedField.class);
-        assertThat(((UnclassifiedField) f).reason())
-            .contains("parameter 1")
-            .contains("target")
-            .contains("multischema_b.event")
-            .contains("multischema_a.event");
+            """.formatted(STUB), "Widget", "ev"))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("at parameter 1")
+            .hasMessageContaining("CONDITION_NO_OVERLOAD_FOR_PAIR");
     }
 
     @Test

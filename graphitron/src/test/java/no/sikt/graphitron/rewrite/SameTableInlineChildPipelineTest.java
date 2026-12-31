@@ -225,17 +225,6 @@ class SameTableInlineChildPipelineTest {
         }
 
         @Test
-        void onAList_rejected() {
-            assertRejected(SAME_ROW + """
-                type Film @table(name: "film") {
-                    title: String
-                    rows: [FilmSameRow] @reference(path: [{key: "film_pkey"}])
-                }
-                type Query { films: [Film!]! }
-                """, "Film", "rows", "reads exactly one row", "make the field single-valued");
-        }
-
-        @Test
         void misspelled_hintsThePrimaryKey() {
             assertRejected(SAME_ROW + """
                 type Film @table(name: "film") {

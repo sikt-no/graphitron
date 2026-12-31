@@ -333,7 +333,9 @@ final class NodeIdLeafResolver {
         // never reaches this leaf.
         var targetTableResolution = ctx.catalog.findTable(targetTableName);
         if (!(targetTableResolution instanceof JooqCatalog.TableResolution.Resolved targetTableResolved)) {
-            return new Resolved.Rejected(ctx.unknownTableRejection(targetTableResolution, targetTableName));
+            throw new IllegalStateException("node type '" + refTypeName + "' at '" + leafName
+                + "' is bound to '" + targetTableName + "', no one table of the catalog, which the store"
+                + " refuses as TABLE_UNRESOLVED before the walk reads it");
         }
         TableRef targetTable = targetTableResolved.entry().toTableRef(targetTableName);
         // A node type carries its own helper, resolvable or not.
@@ -531,9 +533,6 @@ final class NodeIdLeafResolver {
                 if (path.hasError()) {
                     return refuse(path.errorMessage());
                 }
-                if (path.elements().isEmpty()) {
-                    return refuse("@reference path on @nodeId leaf '" + leafName + "': path is empty");
-                }
                 return walkExplicit(path.elements(), leafName, "@reference", keyColumns);
             }
             case Route.AutoDiscover ignored -> {
@@ -558,9 +557,6 @@ final class NodeIdLeafResolver {
                     case BuildContext.FkJoinResolution.Resolved r ->
                         new PathResolution.Walked(List.of(r.hop()),
                             landKeyColumns(List.of(r.hop()), keyColumns));
-                    case BuildContext.FkJoinResolution.UnknownTable u ->
-                        new PathResolution.Refused(
-                            ctx.unknownTableRejection(u.failure(), u.requestedName()));
                     case BuildContext.FkJoinResolution.UnknownForeignKey uf ->
                         new PathResolution.Refused(ctx.unknownForeignKeyRejection(uf.fkName()));
                 };

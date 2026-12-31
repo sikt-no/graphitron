@@ -597,8 +597,8 @@ final class InputBeanResolver {
      * member, reading {@code @nodeId(typeName:)} off the SDL field and resolving the decode
      * materialization data through {@link BuildContext#resolveNodeIdRecordDecode}. The leaf is
      * arity- and shape-agnostic: composite keys and list-valued members are supported (list-ness
-     * rides on the enclosing {@link CallSiteExtraction.FieldBinding}), so the only rejections are
-     * {@code @nodeId} without {@code typeName:} and a {@code typeName:} naming no known NodeType.
+     * rides on the enclosing {@link CallSiteExtraction.FieldBinding}), so the only rejection is
+     * {@code @nodeId} without {@code typeName:}.
      */
     private RecordLeaf buildJooqRecordLeaf(GraphQLInputObjectField sdlField, String fieldPath,
             String recordTypeName, boolean nonNull,
@@ -618,7 +618,8 @@ final class InputBeanResolver {
         }
         var resolution = ctx.resolveNodeIdRecordDecode(typeName.get());
         if (resolution instanceof BuildContext.NodeIdRecordDecode.Rejected r) {
-            return new RecordLeaf.Fail(Rejection.structural(where + ": " + r.message()));
+            throw new IllegalStateException(where + ": " + r.message() + ", which the store refuses as"
+                + " NODE_ID_TYPE_NAME_NOT_NODE, or at a member of the type named, before the walk reads it");
         }
         if (resolution instanceof BuildContext.NodeIdRecordDecode.Polymorphic poly) {
             return polymorphicRecordLeaf(poly, recordTypeName, nonNull, where);

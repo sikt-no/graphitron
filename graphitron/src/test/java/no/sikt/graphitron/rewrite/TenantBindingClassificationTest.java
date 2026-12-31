@@ -1943,14 +1943,15 @@ class TenantBindingClassificationTest {
     }
 
     @Test
-    void aRejectedRootReturningAResultTypeKeepsItsSubtreeErrorsAsAKnownUnderCount() {
-        // Pins the stop, not the fixed build's answer: once the root classifies, Report.films is
+    void aRootNothingFetchesReturningAResultTypeKeepsItsSubtreeErrorsAsAKnownUnderCount() {
+        // Pins the stop, not the fixed build's answer: once something fetches the root, Report.films is
         // a site that needs a tenant and is counted, so Film.inventories inherits. The error is
         // consequential and kept because the walk does not pass through result types.
-        var schema = withRejectedField("Query.report", "", """
+        var schema = build(FILM_WITH_INVENTORIES.formatted("") + """
             type Report { films: [Film!]! }
-            type Query { report%s: Report }
-            """.formatted(REJECTING_ARGUMENT));
+            type Query { report: Report }
+            """);
+        assertThat(schema.field("Query", "report")).isInstanceOf(GraphitronField.StoreOwnedField.class);
 
         assertRejects(schema, "Film.inventories", "no ancestor established a tenant context");
     }

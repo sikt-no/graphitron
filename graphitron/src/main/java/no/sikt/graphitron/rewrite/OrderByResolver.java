@@ -114,8 +114,7 @@ final class OrderByResolver {
      * <p>Returns {@code Ok(None)} when ordering is not applicable: for single-value returns, or
      * when {@code table} is {@code null} (non-table-bound field). Returns {@code Ok(None)}
      * (not a rejection) when the table has no primary key and no {@code @defaultOrder} is
-     * present. Returns {@code Rejected} when an {@code @orderBy} argument failed to classify or
-     * when {@code @defaultOrder}'s column / index resolution failed.
+     * present. Returns {@code Rejected} when an {@code @orderBy} argument failed to classify.
      *
      * @param parentTypeName the field's declaring type, for the coordinate rejections name
      * @param returnTypeName the field's element type, whose {@code @node} key can identify a row
@@ -141,7 +140,7 @@ final class OrderByResolver {
             }
         }
         if (resolved == null) {
-            resolved = completed(resolveDefaultOrderSpec(fieldDef, tableSqlName, scope), identity);
+            resolved = new Resolved.Ok(completed(resolveDefaultOrderSpec(fieldDef, tableSqlName, scope), identity));
         }
         return resolved;
     }
@@ -238,32 +237,30 @@ final class OrderByResolver {
             : spec;
     }
 
-    private static Resolved completed(Resolved resolved, Optional<RowIdentity> identity) {
-        return resolved instanceof Resolved.Ok ok ? new Resolved.Ok(completed(ok.spec(), identity)) : resolved;
-    }
-
     /**
      * Resolves the effective default order for a table-backed list/connection field.
      *
-     * <p>Returns {@code Ok(Fixed)} when {@code @defaultOrder} resolves successfully or the table
-     * has a primary key. Returns {@code Ok(None)} when the table has no primary key and no
-     * {@code @defaultOrder} is present. Returns {@code Rejected} when {@code @defaultOrder} is
-     * present but column/index resolution fails (with the canonical fallback message).
+     * <p>Returns {@code Fixed} when {@code @defaultOrder} resolves successfully or the table
+     * has a primary key, and {@code None} when the table has no primary key and no
+     * {@code @defaultOrder} is present. A {@code @defaultOrder} that does not resolve is refused by
+     * the store before the walk.
      */
-    private Resolved resolveDefaultOrderSpec(GraphQLFieldDefinition fieldDef, String tableSqlName, FieldScope scope) {
+    private OrderBySpec resolveDefaultOrderSpec(GraphQLFieldDefinition fieldDef, String tableSqlName, FieldScope scope) {
         if (fieldDef.hasAppliedDirective(DIR_DEFAULT_ORDER)) {
             var dir = fieldDef.getAppliedDirective(DIR_DEFAULT_ORDER);
             var entries = resolveOrderEntries(dir, tableSqlName, readDirectionArg(dir, OrderBySpec.SortDirection.ASC), scope);
             return switch (entries) {
-                case Entries.Failed f -> new Resolved.Rejected(Rejection.structural(f.reason() == null
-                    ? defaultOrderFailure(dir, tableSqlName)
-                    : "@defaultOrder on '" + scope.coordinate + "': " + f.reason()));
-                case Entries.Ok ok -> new Resolved.Ok(fixedOf(ok.entries()));
+                case Entries.Failed f -> throw new IllegalStateException("@defaultOrder on '" + scope.coordinate
+                    + "' does not resolve in table '" + tableSqlName + "'"
+                    + (f.reason() == null ? "" : " (" + f.reason() + ")") + ", which the store refuses as"
+                    + " ORDER_PRIMARY_KEY_MISSING, COLUMN_UNRESOLVED, ELEMENT_UNRESOLVED or at the entry of"
+                    + " the sort key before the walk reads it");
+                case Entries.Ok ok -> fixedOf(ok.entries());
             };
         }
         var pkCols = ctx.catalog.findPkColumns(tableSqlName);
-        if (pkCols.isEmpty()) return new Resolved.Ok(new OrderBySpec.None());
-        return new Resolved.Ok(new OrderBySpec.Fixed(
+        if (pkCols.isEmpty()) return new OrderBySpec.None();
+        return new OrderBySpec.Fixed(
             pkCols.stream()
                 .<OrderBySpec.OrderEntry>map(ce -> new OrderBySpec.ColumnOrderEntry(
                     new ColumnRef(ce.sqlName(), ce.javaName(), ce.columnClass(), ce.databaseType()),
@@ -271,26 +268,7 @@ final class OrderByResolver {
                     OrderBySpec.SortDirection.ASC,
                     ce.nullable()))
                 .toList(),
-            true));
-    }
-
-    /**
-     * The message for a {@code @defaultOrder} that resolved to nothing. The generic arm says only
-     * that the columns did not resolve, which is the whole story for a misspelled column or a
-     * missing index. {@code primaryKey: true} over a table with no primary key is a different
-     * failure and gets its own arm: the author asked for a key the table does not have, which is
-     * the standing case on a table-valued function result, so the message names the absence and
-     * points at the surface that does work.
-     */
-    private String defaultOrderFailure(GraphQLAppliedDirective dir, String tableSqlName) {
-        boolean pkRequested = indexNameOf(dir) == null && readsPrimaryKey(dir);
-        if (pkRequested && ctx.catalog.findPkColumns(tableSqlName).isEmpty()) {
-            return "@defaultOrder(primaryKey: true) cannot resolve: '" + tableSqlName
-                + "' has no primary key. Name the ordering columns instead, with "
-                + "@defaultOrder(fields: [{name: \"...\"}]); the available columns are "
-                + String.join(", ", ctx.catalog.columnSqlNamesOf(tableSqlName)) + ".";
-        }
-        return "could not resolve @defaultOrder columns in table '" + tableSqlName + "'";
+            true);
     }
 
     /**
@@ -673,9 +651,7 @@ final class OrderByResolver {
                 + " @order or @index (" + String.join(", ", missingOrder) + "), which the store refuses"
                 + " as ORDER_VALUE_UNORDERED before the walk reads it");
         }
-        var baseResolved = completed(resolveDefaultOrderSpec(fieldDef, tableSqlName, scope), identity);
-        if (baseResolved instanceof Resolved.Rejected r) return r;
-        OrderBySpec baseSpec = ((Resolved.Ok) baseResolved).spec();
+        OrderBySpec baseSpec = completed(resolveDefaultOrderSpec(fieldDef, tableSqlName, scope), identity);
         var keyed = identity.orElse(null) instanceof RowIdentity.Keyed k ? k : null;
         List<OrderBySpec.NamedOrder> completedOrders = keyed == null
             ? namedOrders

@@ -2,7 +2,6 @@ package no.sikt.graphitron.rewrite;
 
 import com.apollographql.federation.graphqljava.FederationDirectives;
 import graphql.language.DirectiveDefinition;
-import graphql.language.SourceLocation;
 import graphql.schema.FieldCoordinates;
 import graphql.schema.GraphQLArgument;
 import graphql.schema.GraphQLDirective;
@@ -982,10 +981,8 @@ public class GraphitronSchemaBuilder {
      *
      * <p>Only claims are compared. A {@link DomainReturnType.NoClaim} producer states that
      * nothing in the model names what it hands down, and unverifiable is not disagreeing, so it
-     * is excluded from the comparison; the local grouping and participant helpers are declared
-     * over {@link DomainReturnType.Claim} so that exclusion is a type fact rather than a filter
-     * a later edit must remember. A no-claim producer stays in the rejection's participant list
-     * when a real conflict fires: the author's first question is who else produces the type.
+     * is excluded from the comparison; the grouping is declared over {@link DomainReturnType.Claim}
+     * so that exclusion is a type fact rather than a filter a later edit must remember.
      *
      * <p>What remains enforced here is cross-arm: {@link DomainReturnType.Record} against
      * {@link DomainReturnType.TableRecord} against {@link DomainReturnType.Plain}, the
@@ -994,12 +991,8 @@ public class GraphitronSchemaBuilder {
      * job and never was reliably: the store refuses a type its producers back with more than one
      * class, as {@code TYPE_BACKING_CONTESTED}, before the walk classifies anything.
      *
-     * <p>Registers one {@link Rejection.AuthorError.MultiProducerDomainTypeDisagreement} per
-     * conflict group on the schema's diagnostic channel ({@code ctx.addDiagnostic}), each naming
-     * every participant; the validator drains the channel into compiler-style errors that fail
-     * the build. Runs on the pre-promotion, pre-dangling field registry against the
-     * assembled-schema SDL-Object axis. The data field on the conflict payload (if any) stays
-     * classified as-is, since the validator halts the build before any generated code runs.
+     * <p>The store refuses such a type, as {@code TYPE_BACKING_CONTESTED} or
+     * {@code RESULT_SHAPES_CONFLICT}, before the walk, so one met here is thrown.
      */
     private static void collectDomainReturnTypeConflicts(BuildContext ctx) {
         Map<String, List<FieldCoordinates>> bySdlReturnType = new LinkedHashMap<>();
@@ -1034,16 +1027,9 @@ public class GraphitronSchemaBuilder {
             // rejected separately by the validator's shape-set rule over the same reified fact.
             if (isSupportedMixedSourceReach(ctx, sdlReturn)) continue;
 
-            List<Rejection.AuthorError.MultiProducerDomainTypeDisagreement.Participant> participants =
-                new ArrayList<>(coords.size());
-            for (var coord : coords) {
-                var of = (OutputField) ctx.fieldRegistry.get(coord);
-                participants.add(new Rejection.AuthorError.MultiProducerDomainTypeDisagreement.Participant(
-                    of.parentTypeName(), of.name(), of.domainReturnType().toString()));
-            }
-            ctx.addDiagnostic(new ValidationError("<schema>",
-                new Rejection.AuthorError.MultiProducerDomainTypeDisagreement(sdlReturn, participants),
-                SourceLocation.EMPTY));
+            throw new IllegalStateException("type '" + sdlReturn + "' is handed over as " + byDomain
+                + ", which the store refuses as TYPE_BACKING_CONTESTED or RESULT_SHAPES_CONFLICT before the"
+                + " walk reads it");
         }
     }
 

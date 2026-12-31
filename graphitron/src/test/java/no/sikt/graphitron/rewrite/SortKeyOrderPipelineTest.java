@@ -48,6 +48,11 @@ class SortKeyOrderPipelineTest {
         return ((UnclassifiedField) classified).rejection().message();
     }
 
+    /** What the walk throws at a {@code @defaultOrder} the store refuses before the walk reads it. */
+    private static String thrown(org.assertj.core.api.ThrowableAssert.ThrowingCallable build) {
+        return org.assertj.core.api.Assertions.catchThrowableOfType(IllegalStateException.class, build).getMessage();
+    }
+
     /** {@code "<what> <DIRECTION>"} per entry: a column's SQL name, a path's landing column, or a method. */
     private static List<String> described(OrderBySpec.Fixed fixed) {
         return fixed.entries().stream().map(entry -> switch (entry) {
@@ -126,12 +131,12 @@ class SortKeyOrderPipelineTest {
 
     @Test
     void toManyHopIsRefusedNamingTheHopAndPointingAtMethod() {
-        var message = rejection(build("""
+        var message = thrown(() -> build("""
             type Film @table(name: "film") { title: String }
             type Query {
                 films: [Film!]! @defaultOrder(fields: [{name: "last_update", path: [{table: "film_actor"}]}])
             }
-            """), "Query", "films");
+            """));
         assertThat(message)
             .contains("hop 1", "'film' to 'film_actor'", "is to-many", "one 'film' row has many 'film_actor' rows")
             .contains("a view or a jOOQ computed column on the field's table", "name it with name:")
@@ -141,56 +146,56 @@ class SortKeyOrderPipelineTest {
 
     @Test
     void conditionAloneOnAHopIsRefusedPointingAtMethod() {
-        var message = rejection(build(FILM + """
+        var message = thrown(() -> build(FILM + """
             type Query {
                 films: [Film!]! @defaultOrder(fields: [{name: "name",
                     path: [{condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "join"}}]}])
             }
-            """), "Query", "films");
+            """));
         assertThat(message).contains("hop 1", "carries a condition:",
             "a view or a jOOQ computed column on the field's table").doesNotContain("method:");
     }
 
     @Test
     void conditionBesideAKeyIsRefusedPointingAtMethod() {
-        var message = rejection(build(FILM + """
+        var message = thrown(() -> build(FILM + """
             type Query {
                 films: [Film!]! @defaultOrder(fields: [{name: "name",
                     path: [{key: "film_original_language_id_fkey",
                             condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "join"}}]}])
             }
-            """), "Query", "films");
+            """));
         assertThat(message).contains("hop 1", "carries a condition:",
             "a view or a jOOQ computed column on the field's table").doesNotContain("method:");
     }
 
     @Test
     void unknownColumnOnTheLandingTableIsRefused() {
-        var message = rejection(build(FILM + """
+        var message = thrown(() -> build(FILM + """
             type Query {
                 films: [Film!]! @defaultOrder(fields: [{name: "title", path: [{key: "film_original_language_id_fkey"}]}])
             }
-            """), "Query", "films");
+            """));
         assertThat(message).contains("sort column 'title' is not a column of 'language'");
     }
 
     @Test
     void unresolvableKeyIsRefused() {
-        var message = rejection(build(FILM + """
+        var message = thrown(() -> build(FILM + """
             type Query {
                 films: [Film!]! @defaultOrder(fields: [{name: "name", path: [{key: "no_such_fkey"}]}])
             }
-            """), "Query", "films");
+            """));
         assertThat(message).contains("path: for sort column 'name' could not be resolved", "no_such_fkey");
     }
 
     @Test
     void pathWithoutNameIsRefused() {
-        var message = rejection(build(FILM + """
+        var message = thrown(() -> build(FILM + """
             type Query {
                 films: [Film!]! @defaultOrder(fields: [{path: [{key: "film_original_language_id_fkey"}]}])
             }
-            """), "Query", "films");
+            """));
         assertThat(message).contains("path: without name:");
     }
 
@@ -223,60 +228,60 @@ class SortKeyOrderPipelineTest {
 
     @Test
     void methodOnAMissingClassIsRefused() {
-        var message = rejection(build(FILM + """
+        var message = thrown(() -> build(FILM + """
             type Query {
                 films: [Film!]! @defaultOrder(fields: [{method: {className: "no.sikt.does.not.Exist", method: "rating"}}])
             }
-            """), "Query", "films");
+            """));
         assertThat(message).contains("method: could not be resolved", "no.sikt.does.not.Exist");
     }
 
     @Test
     void methodWithArgMappingIsRefused() {
-        var message = rejection(build(FILM + """
+        var message = thrown(() -> build(FILM + """
             type Query {
                 films: [Film!]! @defaultOrder(fields: [{method: {className: "%s", method: "rating", argMapping: "x: y"}}])
             }
-            """.formatted(STUB)), "Query", "films");
+            """.formatted(STUB)));
         assertThat(message).contains("does not take argMapping");
     }
 
     @Test
     void methodWithoutAMethodNameIsRefused() {
-        var message = rejection(build(FILM + """
+        var message = thrown(() -> build(FILM + """
             type Query {
                 films: [Film!]! @defaultOrder(fields: [{method: {className: "%s"}}])
             }
-            """.formatted(STUB)), "Query", "films");
+            """.formatted(STUB)));
         assertThat(message).contains("method: is missing method");
     }
 
     @Test
     void methodBesideNameIsRefused() {
-        var message = rejection(build(FILM + """
+        var message = thrown(() -> build(FILM + """
             type Query {
                 films: [Film!]! @defaultOrder(fields: [{name: "title", method: {className: "%s", method: "rating"}}])
             }
-            """.formatted(STUB)), "Query", "films");
+            """.formatted(STUB)));
         assertThat(message).contains("both name: and method:");
     }
 
     @Test
     void methodBesidePathIsRefused() {
-        var message = rejection(build(FILM + """
+        var message = thrown(() -> build(FILM + """
             type Query {
                 films: [Film!]! @defaultOrder(fields: [{method: {className: "%s", method: "rating"},
                     path: [{key: "film_original_language_id_fkey"}]}])
             }
-            """.formatted(STUB)), "Query", "films");
+            """.formatted(STUB)));
         assertThat(message).contains("both method: and path:");
     }
 
     @Test
     void entryWithNeitherNameNorMethodIsRefused() {
-        var message = rejection(build(FILM + """
+        var message = thrown(() -> build(FILM + """
             type Query { films: [Film!]! @defaultOrder(fields: [{collate: "C"}]) }
-            """), "Query", "films");
+            """));
         assertThat(message).contains("neither name: nor method:");
     }
 
