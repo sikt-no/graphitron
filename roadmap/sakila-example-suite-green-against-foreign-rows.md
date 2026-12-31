@@ -1,6 +1,6 @@
 ---
 id: R790
-title: "Nothing enforces that the sakila-example suite stays green when another class writes the tables it reads"
+title: "Nothing fails a sakila test that commits a row"
 status: Backlog
 bucket: cleanup
 priority: 3
@@ -10,33 +10,16 @@ created: 2026-08-21
 last-updated: 2026-08-21
 ---
 
-# Nothing enforces that the sakila-example suite stays green when another class writes the tables it reads
+# Nothing fails a sakila test that commits a row
 
-`graphitron-sakila-example` now runs its test classes four at a time, and on the `local-db` path
-that CI and a contributor sandbox use, all of them share one PostgreSQL database. Eleven classes
-write `film` and two write `content` while their siblings read those tables, so a reader that
-asserts what a table holds rather than what its own query means fails on rows it never wrote. The
-property the module needs is therefore stronger than "the suite is green": it is "the suite is green
-while another class's rows are in the tables it reads". Nothing enforces the second.
+## Goal
 
-What closed sixty-three of those sites was a deterministic detector, not concurrency: insert rows
-shaped like the ones the module's own writers create, run the suite, and every table-dependent case
-fails on the spot instead of one time in five. That detector was a manual procedure both times it
-ran, and both times its coverage was the cross product of the columns it varied against the
-orderings the tests use. The first pass varied `rating`, `length`, `release_year` and the content
-parent but not the *title*, so every row it inserted sorted after the seed, no title-ordered page
-ever moved, and three cases survived into In Review. A procedure a reviewer has to remember to run,
-and to remember the shape of, is the wrong home for the module's central invariant.
+A test in `graphitron-sakila-example` that commits a row to the shared database fails the build. The module's classes run four at a time against one PostgreSQL database, and what keeps one class from reading another's rows is a rule: every writer runs in a transaction that is never committed (Alf, 2026-12-16, `3f1586e`), through `SakilaDatabase.rolledBackDsl()` or a database the test seeds for itself. Nothing holds that rule today, so the next test written with a plain connection brings back the failures it ended, one run in five and on a class that did nothing wrong.
 
-The shape worth exploring is a fixture that seeds a small adversarial row set for the duration of
-the module's own test run: a film sorting ahead of the seed, one into the middle of it, one trailing
-it, all at the column defaults the module's writers leave alone (`film.rating` defaults to `'G'`,
-`film.length` and `film.release_year` to null), plus a content row on the film the content writers
-attach to. Then a case that asserts what a table holds fails in ordinary CI rather than under an
-interleaving nobody reproduces. Two things to settle in the plan: where such rows live so they do
-not leak into a contributor's database (the seed is currently restored by nothing, so the rows must
-clean up after themselves or be inserted by something that owns the database's lifetime), and how a
-case that legitimately needs an exact count states that it is bounding its query rather than being
-excused from the rule. A related question is whether this belongs to this module alone or to any
-module whose classes share one database.
+Re-specified on 2026-12-31 (Alf). The item was filed to seed adversarial rows during the run, so that a reader asserting what a table holds would fail every time instead of now and then. That detector answered rows other classes committed, and none does any more: the readers were made robust as well (`4193bf1`). What is left of its subject is the rule itself.
 
+## What to settle at Spec
+
+* **How a commit is seen.** Either a guard over the sources (a test opens a writing connection only through `SakilaDatabase.rolledBackDsl()` or a database of its own, in the mould of the module's other source guards), or a check on the database (the seeded tables hold what the seed holds when the suite ends). The first names the offending test and the second catches a write no scan foresaw; say which, or both.
+* **The three classes that write `secure_note`.** They commit, and row-level security hides their rows from every other class. State them as the exception with its reason, or move them to a transaction that is not committed.
+* **`testing.adoc`.** Whether it states the rule, and that a test asserts only what it controls; if not, the sentence goes in with the guard.

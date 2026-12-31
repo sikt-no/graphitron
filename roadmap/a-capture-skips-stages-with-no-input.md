@@ -20,6 +20,10 @@ holds, so a schema of a few types pays for every directive graphitron knows. Whe
 of the capture whose input is absent costs one check instead of its statements, on a first capture
 and on a recapture alike, and every build and `graphitron:dev` round gets the difference.
 
+## Kept, 2026-12-31
+
+Not discarded, against the finding's own recommendation: there may still be something of value here, so the item lies as it is until the walk is dissolved and what is left of it is cleared away (Alf, 2026-12-31). It is not to be taken, re-measured or discarded before then.
+
 ## Finding: the saving does not pay for the mechanism
 
 Spiked and measured on 2026-12-26, on a 4-core sandbox. The code is on the branch
