@@ -199,7 +199,7 @@ work is close to unchanged and whose time follows the sum of the modules' with a
   | `CallParameterFillPinTest` | 29 | 56 | goes with the walk, as `ProducerFillPinTest` does; 21 to 83 from build to build |
   | `EmissionCensusTest` | 62 | 74 | stays |
   | `FactExpectationTest` | 241 | 304 | waits until the walk is gone, Alf 2026-12-31 as the R1228 planning session reports it (step 44) |
-  | `GenerateAgainTest` | new | | step 50 |
+  | `GenerateAgainTest` | new | | a third shorter, step 50 |
 
 - **`FactExpectationTest` grew by more than its documents** after 12-27: 821 tests then, 926 on 12-31,
   so 13% more tests and 26% more time.
@@ -1479,13 +1479,14 @@ parallelises a module's tests is priced against that before it is tried.
     `FactGraphsTest.storesAreKeyedByCatalog` then fails, its eight documents landing in four of the six
     stores.
 
-50. **`GenerateAgainTest` generates less often.** Open, filed 2026-12-31. The plugin's test of a
-    `generate` with nothing changed took 72 to 104 s of class time in its first five CI builds and 152 s
-    on the sandbox. Its seven cases generate in full 17 times between them, each time into a cold store
-    of its own as step 48 says of sakila-example, and seven of the 17 are the same first run, made
-    before every case. Not measured: what one run made once and copied into each case's directory
-    saves. The record names absolute paths, the generated files' and the classpath's, so a copy is
-    not the first run's module unless the case runs where that one did.
+50. **`GenerateAgainTest` makes its first run once.** Done 2026-12-31. The plugin's test of a
+    `generate` with nothing changed took 72 to 104 s of class time in its first five CI builds. Its
+    seven cases generated in full 17 times between them, each time into a cold store of its own as
+    step 48 says of sakila-example, and seven of the 17 were the same first run. That run is now made
+    once, and each case starts from a copy of what it left, put back in the same directory because the
+    record names whole paths. The class alone on the sandbox, the two versions in turn: 105 and 100 s
+    before, 72, 69 and 70 s after, the same seven cases green. What is left is eleven runs, each of
+    which a case is about.
 
 Steps 44 to 46 dissolve before they speed up ("The best performance improvement is a dissolution",
 Alf, 2026-12-05): a check another place enforces is deleted, which *Not in scope* does not forbid,

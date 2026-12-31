@@ -7,15 +7,19 @@ import org.apache.maven.model.Build;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.logging.SystemStreamLog;
 import org.apache.maven.project.MavenProject;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.tools.ToolProvider;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 
@@ -29,7 +33,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>The module's one table names a node type without its key columns, and the method computing one
  * of its fields is compiled without parameter names. A run warns of both, the first from the catalog
  * and the second from the code.
+ *
+ * <p>That first run is made once. Each case starts from the module as the run left it, put back where
+ * it was made, since the record names the module's files by their whole paths.
  */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class GenerateAgainTest {
 
     private static final String UP_TO_DATE = "Nothing has changed since the last run: the generated code is up to date";
@@ -38,16 +46,20 @@ class GenerateAgainTest {
         GenerateAgainTest.class.getClassLoader(), PluginRealm.JOOQ_MARKER).get(0).toString();
 
     @TempDir
-    Path basedir;
+    static Path tmp;
 
+    private Path basedir;
+    private Path generatedOnce;
     private Path classes;
     private Path schema;
     private Path generated;
     private Path record;
     private Path graphitron;
 
-    @BeforeEach
+    @BeforeAll
     void aModuleGeneratedOnce() throws Exception {
+        basedir = Files.createDirectory(tmp.resolve("module"));
+        generatedOnce = tmp.resolve("generated-once");
         classes = basedir.resolve("target/classes");
         schema = basedir.resolve("schema.graphqls");
         generated = basedir.resolve("target/generated-sources/graphitron/com/example/generated/Graphitron.java");
@@ -58,6 +70,26 @@ class GenerateAgainTest {
         assertThat(run(mojo()).infos).noneMatch(line -> line.startsWith("Generating again") || line.equals(UP_TO_DATE));
         assertThat(generated).exists();
         assertThat(record).exists();
+        copy(basedir, generatedOnce);
+    }
+
+    @BeforeEach
+    void theModuleIsAsThatRunLeftIt() throws IOException {
+        try (var files = Files.walk(basedir)) {
+            for (Path file : files.sorted(Comparator.reverseOrder()).toList()) {
+                Files.delete(file);
+            }
+        }
+        copy(generatedOnce, basedir);
+    }
+
+    /** Copies the tree {@code from} to {@code to}, its times with it. */
+    private static void copy(Path from, Path to) throws IOException {
+        try (var files = Files.walk(from)) {
+            for (Path file : files.toList()) {
+                Files.copy(file, to.resolve(from.relativize(file)), StandardCopyOption.COPY_ATTRIBUTES);
+            }
+        }
     }
 
     @Test
