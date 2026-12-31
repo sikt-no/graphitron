@@ -88,57 +88,57 @@ class JooqCatalogNodeIdMetadataTest {
 
     @Test
     void malformed_typeIdNull() {
-        assertThat(JooqCatalog.validateNodeIdMetadata("bar", null, VALID_KEYS, RESOLVE_ID_COLUMNS))
+        assertThat(JooqCatalog.validateNodeIdMetadata(null, VALID_KEYS, RESOLVE_ID_COLUMNS))
             .isEmpty();
     }
 
     @Test
     void malformed_typeIdEmptyString() {
-        assertThat(JooqCatalog.validateNodeIdMetadata("bar", "", VALID_KEYS, RESOLVE_ID_COLUMNS))
+        assertThat(JooqCatalog.validateNodeIdMetadata("", VALID_KEYS, RESOLVE_ID_COLUMNS))
             .isEmpty();
     }
 
     @Test
     void malformed_typeIdWrongType() {
-        assertThat(JooqCatalog.validateNodeIdMetadata("bar", 42, VALID_KEYS, RESOLVE_ID_COLUMNS))
+        assertThat(JooqCatalog.validateNodeIdMetadata(42, VALID_KEYS, RESOLVE_ID_COLUMNS))
             .isEmpty();
     }
 
     @Test
     void malformed_keyColumnsNull() {
-        assertThat(JooqCatalog.validateNodeIdMetadata("bar", "Bar", null, RESOLVE_ID_COLUMNS))
+        assertThat(JooqCatalog.validateNodeIdMetadata("Bar", null, RESOLVE_ID_COLUMNS))
             .isEmpty();
     }
 
     @Test
     void malformed_keyColumnsEmpty() {
-        assertThat(JooqCatalog.validateNodeIdMetadata("bar", "Bar", new Field<?>[0], RESOLVE_ID_COLUMNS))
+        assertThat(JooqCatalog.validateNodeIdMetadata("Bar", new Field<?>[0], RESOLVE_ID_COLUMNS))
             .isEmpty();
     }
 
     @Test
     void malformed_keyColumnsWrongType() {
-        assertThat(JooqCatalog.validateNodeIdMetadata("bar", "Bar", "not-an-array", RESOLVE_ID_COLUMNS))
+        assertThat(JooqCatalog.validateNodeIdMetadata("Bar", "not-an-array", RESOLVE_ID_COLUMNS))
             .isEmpty();
     }
 
     @Test
     void malformed_keyColumnEntryNull() {
         var withNullEntry = new Field<?>[] { field("id_1"), null };
-        assertThat(JooqCatalog.validateNodeIdMetadata("bar", "Bar", withNullEntry, RESOLVE_ID_COLUMNS))
+        assertThat(JooqCatalog.validateNodeIdMetadata("Bar", withNullEntry, RESOLVE_ID_COLUMNS))
             .isEmpty();
     }
 
     @Test
     void malformed_keyColumnDoesNotBelongToTable() {
         var mismatch = new Field<?>[] { field("id_1"), field("not_a_column_on_bar") };
-        assertThat(JooqCatalog.validateNodeIdMetadata("bar", "Bar", mismatch, RESOLVE_ID_COLUMNS))
+        assertThat(JooqCatalog.validateNodeIdMetadata("Bar", mismatch, RESOLVE_ID_COLUMNS))
             .isEmpty();
     }
 
     @Test
     void validatorReturnsColumnRefsInDeclarationOrder() {
-        var meta = JooqCatalog.validateNodeIdMetadata("bar", "Bar", VALID_KEYS, RESOLVE_ID_COLUMNS).orElseThrow();
+        var meta = JooqCatalog.validateNodeIdMetadata("Bar", VALID_KEYS, RESOLVE_ID_COLUMNS).orElseThrow();
         assertThat(meta.typeId()).isEqualTo("Bar");
         assertThat(meta.keyColumns())
             .extracting(ColumnRef::javaName, ColumnRef::sqlName, ColumnRef::columnClass)
@@ -185,7 +185,7 @@ class JooqCatalogNodeIdMetadataTest {
 
     private static JooqCatalog.NodeIdMetadataLookup state(
             JooqCatalog.StatedConstant typeId, JooqCatalog.StatedConstant keyColumns) {
-        return JooqCatalog.stateNodeMetadata("bar", typeId, keyColumns,
+        return JooqCatalog.stateNodeMetadata(typeId, keyColumns,
             field -> RESOLVE_ID_COLUMNS.apply(field.getName()));
     }
 
@@ -258,7 +258,7 @@ class JooqCatalogNodeIdMetadataTest {
 
     private static JooqCatalog.NodeLegacyKeyLookup legacy(JooqCatalog.StatedConstant legacyKeyColumns,
                                                           JooqCatalog.NodeIdMetadataLookup identity) {
-        return JooqCatalog.stateNodeLegacyKey("bar", legacyKeyColumns, identity,
+        return JooqCatalog.stateNodeLegacyKey(legacyKeyColumns, identity,
             field -> RESOLVE_ID_COLUMNS.apply(field.getName()));
     }
 

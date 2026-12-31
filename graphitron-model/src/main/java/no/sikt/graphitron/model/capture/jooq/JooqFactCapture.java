@@ -117,22 +117,22 @@ public final class JooqFactCapture {
      *
      * @param classpath   the graph's entries, inherited ones included, one of which holds the catalog
      * @param observation what a dev session watches; null for a run watching nothing
-     * @return whether the catalog was left alone, or there is none; which package the graph names
-     *         is configuration, and {@code StoreEntries} vouches that
+     * @return whether the catalog was left alone, and what reading it warned of
      */
-    public static boolean capture(DSLContext dsl, String graphName, String jooqPackage, ClassLoader loader,
+    public static Reading capture(DSLContext dsl, String graphName, String jooqPackage, ClassLoader loader,
                                   List<ClasspathEntry> classpath, Observation observation) {
         ClasspathEntry entry = jooqPackage == null ? null : entryOf(jooqPackage, loader, classpath);
         if (entry == null) {
             capture(dsl, graphName, null, null);
-            return jooqPackage == null;
+            return new Reading(jooqPackage == null, List.of());
         }
         String stamp = stampOf(dsl, entry, observation);
         Set<String> current = stamp == null ? Set.of() : vouched(dsl, jooqPackage, stamp);
         if (current.isEmpty()) {
-            var read = capture(dsl, graphName, new JooqCatalog(jooqPackage, loader), entryName(entry));
+            var jooq = new JooqCatalog(jooqPackage, loader);
+            var read = capture(dsl, graphName, jooq, entryName(entry));
             vouch(dsl, read, stamp);
-            return false;
+            return new Reading(false, jooq.warnings());
         }
         Progress.started(dsl, graphName, GATHERER);
         // No catalog read, so no sql_ row moved: the name-matched keys, the column spellings, the
@@ -143,8 +143,17 @@ public final class JooqFactCapture {
             graphSources(tx.dsl(), graphName, List.copyOf(current), false);
         });
         Progress.completed(dsl, graphName, GATHERER);
-        return true;
+        return new Reading(true, List.of());
     }
+
+    /**
+     * What one capture of the catalog came to.
+     *
+     * @param unchanged whether the catalog was left alone, or there is none; which package the graph
+     *                  names is configuration, and {@code StoreEntries} vouches that
+     * @param warnings  what {@link JooqCatalog#warnings} held once it was read; none where it was not
+     */
+    public record Reading(boolean unchanged, List<String> warnings) {}
 
     private static Set<String> capture(DSLContext dsl, String graphName, JooqCatalog jooq,
                                        String entryName) {

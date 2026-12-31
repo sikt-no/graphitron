@@ -159,8 +159,7 @@ public class GraphQLRewriteGenerator {
      */
     public GenerationResult generate() {
         var pass = runPipeline(Projection.GENERATE);
-        logWarnings(pass.warnings());
-        logStoredWarnings(pass.storedWarnings());
+        logWarnings(pass.shown());
         logErrors(pass.errors());
         if (!pass.errors().isEmpty()) {
             throw new ValidationFailedException(pass.errors());
@@ -184,8 +183,7 @@ public class GraphQLRewriteGenerator {
      */
     public Pass runPass() {
         var pass = runPipeline(Projection.PASS);
-        logWarnings(pass.warnings());
-        logStoredWarnings(pass.storedWarnings());
+        logWarnings(pass.shown());
         return new Pass(pass.output(), Optional.ofNullable(pass.generation()));
     }
 
@@ -229,11 +227,36 @@ public class GraphQLRewriteGenerator {
      * {@code plan().launchers()} against {@code emittedUnits}, and the recompile graph is
      * projected from the same plan and from {@code fixedRuntime} and {@code schemaShapes}, the classes
      * the run wrote without planning them, so both read what the run actually rendered from.
+     *
+     * <p>{@code warnings} is what the run logged, for a later run that does nothing to show again.
      */
     public record GenerationResult(Set<Path> emitted, Set<Path> changed,
                                    Map<String, TypeSpec> emittedUnits, Set<String> changedUnits,
                                    EmitPlan plan, List<FixedRuntimeEmitter.Unit> fixedRuntime,
-                                   List<SchemaShapeEmitter.Unit> schemaShapes) {}
+                                   List<SchemaShapeEmitter.Unit> schemaShapes,
+                                   List<ShownWarning> warnings) {}
+
+    /**
+     * One warning as it is shown: its message, and where it sits, the source null where it sits
+     * nowhere. The source is kept whole and shortened only when shown, by {@link #logWarnings}.
+     */
+    public record ShownWarning(String source, int line, int column, String message) {
+
+        static ShownWarning of(String message, graphql.language.SourceLocation at) {
+            return at == null || at.getSourceName() == null
+                ? new ShownWarning(null, 0, 0, message)
+                : new ShownWarning(at.getSourceName(), at.getLine(), at.getColumn(), message);
+        }
+
+        private static List<ShownWarning> of(List<BuildWarning> warnings, List<String> catalog,
+                                             List<ValidationError> stored) {
+            return Stream.of(
+                    warnings.stream().map(w -> of(w.message(), w.location())),
+                    catalog.stream().map(message -> of(message, null)),
+                    stored.stream().map(w -> of(w.message(), w.location())))
+                .flatMap(all -> all).toList();
+        }
+    }
 
     /**
      * Mutable per-run accumulator for the emitted set and the changed-file delta, tracked both by path
@@ -321,8 +344,7 @@ public class GraphQLRewriteGenerator {
      */
     public void validate() {
         var pass = runPipeline(Projection.VALIDATE);
-        logWarnings(pass.warnings());
-        logStoredWarnings(pass.storedWarnings());
+        logWarnings(pass.shown());
         logErrors(pass.errors());
         if (!pass.errors().isEmpty()) {
             throw new ValidationFailedException(pass.errors());
@@ -480,12 +502,19 @@ public class GraphQLRewriteGenerator {
      * <p>{@code storedWarnings} are the store's warning-severity defects, carried beside the
      * {@code warnings} as {@code walkErrors} is beside {@code errors}: logged where the warnings are
      * and never one of them, so they are not written back as findings and the editor shows each once,
-     * through the defect's own entry in the diagnostic view.
+     * through the defect's own entry in the diagnostic view. {@code catalogWarnings} are what the jOOQ
+     * catalog could not use, kept apart for the same reason: the store has a defect of its own for a
+     * bound table whose node metadata cannot be read.
      */
     private record PassProducts(List<ValidationError> walkErrors,
                                 List<ValidationError> errors, List<BuildWarning> warnings,
-                                List<ValidationError> storedWarnings,
+                                List<String> catalogWarnings, List<ValidationError> storedWarnings,
                                 IncrementalGeneration generation) {
+
+        /** Every warning in the form and order the build shows them. */
+        List<ShownWarning> shown() {
+            return ShownWarning.of(warnings, catalogWarnings, storedWarnings);
+        }
 
         /** The editor-facing projection of these products, fusing the report the LSP reads. */
         BuildOutput output() {
@@ -577,7 +606,8 @@ public class GraphQLRewriteGenerator {
         var storedWarnings = storedWarnings();
         if (!refused.isEmpty()) {
             return new PassProducts(List.of(), refused,
-                suppressed(storeWarnings(store, schemas.narrowings())), storedWarnings, null);
+                suppressed(storeWarnings(store, schemas.narrowings())), catalogWarnings(jooq, List.of()),
+                storedWarnings, null);
         }
         // The @service fetchers the store emits, read once on a graph it accepts: the walk leaves the
         // fields it owns to it, and the fetcher generator emits them in the classified ones' place.
@@ -622,8 +652,10 @@ public class GraphQLRewriteGenerator {
             outputPackage, storeFacts, schemas.narrowings(), services, constructs, vouchedRoutes, participantRoots);
 
         var warnings = captured.warnings();
+        var catalogWarnings = catalogWarnings(jooq, bundle.catalogWarnings());
         if (captured.plan() == null) {
-            return new PassProducts(captured.walkErrors(), captured.errors(), warnings, storedWarnings, null);
+            return new PassProducts(captured.walkErrors(), captured.errors(), warnings, catalogWarnings,
+                storedWarnings, null);
         }
         var plan = captured.plan();
 
@@ -835,7 +867,8 @@ public class GraphQLRewriteGenerator {
             Collections.unmodifiableSet(emittedThisRun.changedUnits),
             plan,
             fixedRuntime,
-            schemaShapes
+            schemaShapes,
+            ShownWarning.of(warnings, catalogWarnings, storedWarnings)
         );
         // Only the dev-loop incremental compiler needs the compile-dependency graph; production
         // generate() skips the build. See the sourcing seam in CompileDependencyGraph: the graph
@@ -844,7 +877,7 @@ public class GraphQLRewriteGenerator {
         CompileDependencyGraph graph = projection.compileGraph()
             ? PlanCompileGraph.fromPlan(plan, fixedRuntime, schemaShapes, schema, store)
             : null;
-        return new PassProducts(captured.walkErrors(), captured.errors(), warnings, storedWarnings,
+        return new PassProducts(captured.walkErrors(), captured.errors(), warnings, catalogWarnings, storedWarnings,
             new IncrementalGeneration(result, graph));
     }
 
@@ -970,31 +1003,40 @@ public class GraphQLRewriteGenerator {
         }
     }
 
-    private void sweepOrphans(GraphConfiguration.Written written, Set<Path> emittedThisRun) {
-        String outputPackage = written.outputPackage();
-        Path outputDir = written.sources();
+    private static void sweepOrphans(GraphConfiguration.Written written, Set<Path> emittedThisRun) {
+        for (Path orphan : orphans(written.sources(), written.outputPackage(), emittedThisRun)) {
+            try {
+                Files.delete(orphan);
+                LOGGER.info("Rewrite: swept orphan: {}", orphan);
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        }
+    }
+
+    /**
+     * The {@code .java} files in the packages a run owns under {@code sources} that are none of
+     * {@code emitted}: what the run deletes, and what a later run with nothing else to do is still
+     * needed for.
+     */
+    public static List<Path> orphans(Path sources, String outputPackage, Set<Path> emitted) {
+        var orphans = new ArrayList<Path>();
         for (String sub : OWNED_SUBPACKAGES) {
             String pkgName = sub.isEmpty() ? outputPackage : outputPackage + "." + sub;
-            Path pkgDir = outputDir;
+            Path pkgDir = sources;
             for (String segment : pkgName.split("\\.")) {
                 pkgDir = pkgDir.resolve(segment);
             }
             if (!Files.isDirectory(pkgDir)) continue;
             try (Stream<Path> files = OWNED_WITH_SUBPACKAGES.contains(sub) ? Files.walk(pkgDir) : Files.list(pkgDir)) {
                 files.filter(p -> p.toString().endsWith(".java"))
-                     .filter(p -> !emittedThisRun.contains(p))
-                     .forEach(p -> {
-                         try {
-                             Files.delete(p);
-                             LOGGER.info("Rewrite: swept orphan: {}", p);
-                         } catch (IOException e) {
-                             throw new RuntimeException(e);
-                         }
-                     });
+                     .filter(p -> !emitted.contains(p))
+                     .forEach(orphans::add);
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }
         }
+        return orphans;
     }
 
     /**
@@ -1053,6 +1095,15 @@ public class GraphQLRewriteGenerator {
         return all;
     }
 
+    /**
+     * What the jOOQ catalog could not use, each once: the capture reads the catalog, and so do the
+     * pass and the walk.
+     */
+    private List<String> catalogWarnings(JooqCatalog jooq, List<String> walked) {
+        return Stream.of(schemas.catalogWarnings(), jooq.warnings(), walked)
+            .flatMap(List::stream).distinct().toList();
+    }
+
     private List<BuildWarning> suppressed(List<BuildWarning> warnings) {
         var disabled = GraphConfiguration.disabledRuleIds(store);
         var all = new java.util.ArrayList<BuildWarning>(warnings);
@@ -1069,27 +1120,20 @@ public class GraphQLRewriteGenerator {
         return all;
     }
 
-    /** The store's warning-severity defects, in the form {@link #logWarnings} gives the others. */
-    private static void logStoredWarnings(List<ValidationError> warnings) {
+    /** Logs a run's warnings, or those of the last run where this one had nothing to do. */
+    public static void logWarnings(List<ShownWarning> warnings) {
         warnings.forEach(w -> {
-            var loc = w.location();
-            if (loc != null) {
-                LOGGER.warn("{}:{}:{}: warning: {}", relativiseSourceName(loc.getSourceName()), loc.getLine(), loc.getColumn(), w.message());
+            if (w.source() != null) {
+                LOGGER.warn("{}:{}:{}: warning: {}", relativiseSourceName(w.source()), w.line(), w.column(), w.message());
             } else {
                 LOGGER.warn("warning: {}", w.message());
             }
         });
     }
 
-    private static void logWarnings(List<BuildWarning> warnings) {
-        warnings.forEach(w -> {
-            var loc = w.location();
-            if (loc != null) {
-                LOGGER.warn("{}:{}:{}: warning: {}", relativiseSourceName(loc.getSourceName()), loc.getLine(), loc.getColumn(), w.message());
-            } else {
-                LOGGER.warn("warning: {}", w.message());
-            }
-        });
+    /** What a capture warned of on its own, for a goal that runs no pass after it. */
+    public static void logCaptureWarnings(CapturedSchema schemas) {
+        logWarnings(ShownWarning.of(List.of(), schemas.catalogWarnings(), List.of()));
     }
 
     /**

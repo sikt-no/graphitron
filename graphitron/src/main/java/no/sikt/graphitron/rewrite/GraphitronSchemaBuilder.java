@@ -126,10 +126,12 @@ public class GraphitronSchemaBuilder {
      * <p>{@code columnBindings} is which columns each filter slot binds. Its one reader, the
      * tenant fold, runs inside the build; it surfaces here so a test can read the row a carrier
      * produced, since the input-field carriers it is minted from are not retained on the model.
+     *
+     * <p>{@code catalogWarnings} is what the walk's own reading of the jOOQ catalog could not use.
      */
     public record Bundle(GraphitronSchema model, graphql.schema.GraphQLSchema assembled, boolean federationLink,
                          boolean usesOneOf, NodeIdDecodeLedger decodeLedger,
-                         ColumnBindingLedger columnBindings) {}
+                         ColumnBindingLedger columnBindings, List<String> catalogWarnings) {}
 
     /**
      * Convenience overload for tests that hand-craft a {@link TypeDefinitionRegistry} without
@@ -362,7 +364,7 @@ public class GraphitronSchemaBuilder {
         var result = buildSchema(bctx, typeBuilder, fieldBuilder, emittedScalars);
         return new Bundle(result.model, result.assembled, federationLink,
             OneOfDirectiveSdl.usesOneOf(result.assembled), bctx.decodeLedger(),
-            bctx.columnBindingLedger());
+            bctx.columnBindingLedger(), bctx.catalog.warnings());
     }
 
     /**

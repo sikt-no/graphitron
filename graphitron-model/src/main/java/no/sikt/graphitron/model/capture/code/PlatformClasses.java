@@ -1,6 +1,7 @@
 package no.sikt.graphitron.model.capture.code;
 
 import no.sikt.graphitron.model.classpath.ClassfileCensus;
+import no.sikt.graphitron.model.classpath.EntryStamp;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -51,14 +52,9 @@ final class PlatformClasses {
 
     private PlatformClasses() {}
 
-    /** What the image is: the runtime's version and vendor, which is what the classes vary with. */
-    static String stamp() {
-        return Runtime.version() + " " + System.getProperty("java.vendor");
-    }
-
     /** The platform's throwables, parsed once per JVM for the image it runs on. */
     static List<ClassfileCensus.ClassAt> throwables() {
-        return READ.computeIfAbsent(stamp(), stamp -> read());
+        return READ.computeIfAbsent(EntryStamp.ofPlatform(), stamp -> read());
     }
 
     private static List<ClassfileCensus.ClassAt> read() {

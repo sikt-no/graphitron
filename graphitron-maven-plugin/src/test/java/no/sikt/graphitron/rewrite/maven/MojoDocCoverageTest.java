@@ -63,6 +63,7 @@ class MojoDocCoverageTest {
      */
     private static final Map<String, Set<String>> SECTION_GOALS = Map.of(
         "Shared parameters", VERIFIED_GOALS,
+        "`generate`-goal parameters", Set.of("generate"),
         "`dev`-goal parameters", Set.of("dev"));
 
     /** Splits the doc into level-one sections, so a row can be attributed to the heading above it. */

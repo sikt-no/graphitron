@@ -348,7 +348,7 @@ class JooqFactCaptureTest {
     /** Whether the catalog was left alone, as {@link JooqFactCapture#capture} answers it. */
     private static boolean capture(DSLContext dsl, String graph, ClassLoader loader,
                                    List<ClasspathEntry> classpath) {
-        return JooqFactCapture.capture(dsl, graph, JOOQ_PACKAGE, loader, classpath, null);
+        return JooqFactCapture.capture(dsl, graph, JOOQ_PACKAGE, loader, classpath, null).unchanged();
     }
 
     private static List<String> claims(DSLContext dsl, String graph) {

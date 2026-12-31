@@ -20,13 +20,16 @@ import java.util.Optional;
  *                    loading rewrites refused, there being no composition to synthesise over
  * @param narrowings  the generated types whose inherited tags deriving the post-synthesis schema
  *                    narrowed
+ * @param catalogWarnings what reading the jOOQ catalog warned of; none where it was left alone
  */
 public record CapturedSchema(AssemblyReading written, Optional<SchemaAssembly> synthesised,
-                             List<EmittedRegistry.TagNarrowing> narrowings) {
+                             List<EmittedRegistry.TagNarrowing> narrowings,
+                             List<String> catalogWarnings) {
 
     public CapturedSchema {
         Objects.requireNonNull(written, "written");
         Objects.requireNonNull(synthesised, "synthesised");
         narrowings = List.copyOf(narrowings);
+        catalogWarnings = List.copyOf(catalogWarnings);
     }
 }

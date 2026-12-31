@@ -557,6 +557,23 @@ public abstract class AbstractRewriteMojo extends AbstractMojo {
     }
 
     /**
+     * The jars graphitron runs from, each with the identity a repository vouches for, as
+     * {@link #resolveCompileClasspath} gives the consumer's. Empty outside Maven, whose class realm
+     * is what names them, and then no run is ever up to date.
+     */
+    List<ClasspathEntry> pluginJars() {
+        if (!(AbstractRewriteMojo.class.getClassLoader() instanceof URLClassLoader realm)) {
+            return List.of();
+        }
+        var jars = new ArrayList<ClasspathEntry>();
+        for (URL url : realm.getURLs()) {
+            Path jar = Path.of(java.net.URI.create(url.toString()));
+            jars.add(new ClasspathEntry(jar, Origin.DECLARED, null, resolvedIdentity(jar)));
+        }
+        return jars;
+    }
+
+    /**
      * The module's build directory, or {@code basedir/target} for a hand-built
      * {@link MavenProject} test instance with no build directory set ({@code DevMojoTest},
      * {@code CodegenLoaderTest}, {@code GenerateMojoTest}). Every target-rooted resolver below
@@ -1366,10 +1383,26 @@ public abstract class AbstractRewriteMojo extends AbstractMojo {
      * valid.
      */
     protected final RunContext runGenerator(GeneratorCall call) throws MojoExecutionException {
+        return runGenerator(ctx -> false, call);
+    }
+
+    /**
+     * {@link #runGenerator(GeneratorCall)}, but for a run {@code upToDate} says there is no need of:
+     * it is asked once the context is built, and where it answers yes no store is opened.
+     */
+    protected final RunContext runGenerator(Predicate<RunContext> upToDate, GeneratorCall call)
+            throws MojoExecutionException {
         checkPluginRealm();
         var holder = new RunContext[1];
         withCodegenScope(ctx -> {
             holder[0] = ctx;
+            try {
+                if (upToDate.test(ctx)) {
+                    return;
+                }
+            } catch (RuntimeException e) {
+                throw new MojoExecutionException(e.getMessage(), e);
+            }
             // One store for the whole invocation, opened here because opening it is this goal's
             // business and nobody else's. The pass captures into it and the generator is handed a
             // reader over it: a goal that grows a second pass shares this store with it instead of
@@ -1415,9 +1448,9 @@ public abstract class AbstractRewriteMojo extends AbstractMojo {
         var holder = new RunContext[1];
         withCodegenScope(ctx -> {
             holder[0] = ctx;
-            try {
-                // The store is the product: closing it leaves it on disk under the goal's home.
-                GraphitronStore.captured(ctx).close();
+            // The store is the product: closing it leaves it on disk under the goal's home.
+            try (var captured = GraphitronStore.captured(ctx)) {
+                GraphQLRewriteGenerator.logCaptureWarnings(captured.schema());
             } catch (RuntimeException e) {
                 throw new MojoExecutionException(e.getMessage(), e);
             }

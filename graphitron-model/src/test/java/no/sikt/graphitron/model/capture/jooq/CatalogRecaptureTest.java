@@ -137,6 +137,24 @@ class CatalogRecaptureTest {
         });
     }
 
+    /** What the catalog's classes get wrong comes back from the reading, for the run to show. */
+    @Test
+    void metadataThatCannotBeUsedIsWarnedOfByTheReading(@TempDir Path tmp) {
+        Path entry = tmp.resolve("catalog");
+        var halfKeyed = new java.util.LinkedHashMap<>(first());
+        halfKeyed.computeIfPresent(PACKAGE + ".rc.X", (name, source) -> source.replace(
+            "public static final X X = new X();",
+            "public static final X X = new X();\n    public static final String __NODE_TYPE_ID = \"X\";"));
+        assertThat(halfKeyed).isNotEqualTo(first());
+        SeededStore.withSeededStore(GRAPH, dsl -> {
+            compile(entry, halfKeyed, tmp.resolve("sources"));
+
+            assertThat(reading(dsl, GRAPH, entry).warnings())
+                .containsExactly("KjerneJooqGenerator metadata on table 'x' is malformed: "
+                    + "only one of __NODE_TYPE_ID and __NODE_KEY_COLUMNS is declared");
+        });
+    }
+
     /**
      * How many rows each {@code sql_} relation holds about {@code table} of the catalog read from
      * {@code entry}, by its {@code table_name}, a relation holding none absent.
@@ -168,8 +186,12 @@ class CatalogRecaptureTest {
         return without;
     }
 
-    /** Whether the catalog was left alone, as {@link JooqFactCapture#capture} answers it. */
+    /** Whether the catalog was left alone. */
     private static boolean capture(DSLContext dsl, String graph, Path entry) {
+        return reading(dsl, graph, entry).unchanged();
+    }
+
+    private static JooqFactCapture.Reading reading(DSLContext dsl, String graph, Path entry) {
         try (var loader = new URLClassLoader(new java.net.URL[] {entry.toUri().toURL()},
                 CatalogRecaptureTest.class.getClassLoader())) {
             return JooqFactCapture.capture(dsl, graph, PACKAGE, loader, List.of(), null);

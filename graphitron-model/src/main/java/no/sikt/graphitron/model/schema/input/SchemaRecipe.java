@@ -36,7 +36,8 @@ import java.util.Optional;
  * @param extensions the effective schema-file-extension filter (leading dot included), one
  *                  per-run set beside the bindings rather than under them. Applies to pattern
  *                  entries only: a literal entry bypasses it, exactly as a programmatic input list
- *                  does today
+ *                  does today. Held sorted: a producer copies them out of a set, whose order can
+ *                  differ between JVMs, and two recipes naming the same extensions are the same
  */
 public record SchemaRecipe(Path buildFile, List<Binding> bindings, List<String> extensions) {
 
@@ -190,7 +191,7 @@ public record SchemaRecipe(Path buildFile, List<Binding> bindings, List<String> 
             buildFile = buildFile.toAbsolutePath().normalize();
         }
         bindings = List.copyOf(bindings);
-        extensions = List.copyOf(extensions);
+        extensions = extensions.stream().sorted().toList();
     }
 
     /**

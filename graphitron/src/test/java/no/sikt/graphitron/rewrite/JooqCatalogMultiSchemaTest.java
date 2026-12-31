@@ -384,6 +384,9 @@ class JooqCatalogMultiSchemaTest {
         var emptyCatalog = new JooqCatalog("no.sikt.graphitron.rewrite.absentfixture");
         assertThat(emptyCatalog.findForeignKeyRef(fk))
             .isInstanceOf(JooqCatalog.ForeignKeyResolution.NotInCatalog.class);
+        assertThat(emptyCatalog.warnings()).singleElement()
+            .satisfies(warning -> assertThat(warning)
+                .startsWith("no.sikt.graphitron.rewrite.absentfixture did not contain a DefaultCatalog class"));
     }
 
     @Test

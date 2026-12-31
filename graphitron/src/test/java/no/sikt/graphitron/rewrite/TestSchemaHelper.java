@@ -159,7 +159,8 @@ public final class TestSchemaHelper {
     public static GraphitronSchemaBuilder.Bundle buildBundle(String schemaText, RunContext ctx) {
         var bundle = GraphitronSchemaBuilder.buildBundle(composedRegistry(schemaText), ctx);
         return new GraphitronSchemaBuilder.Bundle(bundle.model(), emitted(schemaText).schema(),
-            bundle.federationLink(), bundle.usesOneOf(), bundle.decodeLedger(), bundle.columnBindings());
+            bundle.federationLink(), bundle.usesOneOf(), bundle.decodeLedger(), bundle.columnBindings(),
+            bundle.catalogWarnings());
     }
 
     /**

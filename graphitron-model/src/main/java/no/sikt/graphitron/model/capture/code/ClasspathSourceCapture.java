@@ -4,8 +4,8 @@ import no.sikt.graphitron.model.sources.SourceClaims;
 import no.sikt.graphitron.model.sink.AnchorStage;
 import no.sikt.graphitron.model.sink.Progress;
 import no.sikt.graphitron.model.classpath.ClassfileCensus;
+import no.sikt.graphitron.model.classpath.EntryStamp;
 import no.sikt.graphitron.model.config.ClasspathEntry;
-import no.sikt.graphitron.model.read.SourceStamp;
 import no.sikt.graphitron.model.sink.BindBatch;
 import no.sikt.graphitron.model.sources.Observation;
 import no.sikt.graphitron.model.rules.RuleText;
@@ -223,7 +223,7 @@ public final class ClasspathSourceCapture {
         var platform = platform(dsl, held, readAt, pruned, inserted);
         sources.add(platform);
         claim(dsl, graph, List.of(PlatformClasses.SOURCE),
-            java.util.Map.of(PlatformClasses.SOURCE, PlatformClasses.stamp()), readAt);
+            java.util.Map.of(PlatformClasses.SOURCE, EntryStamp.ofPlatform()), readAt);
         // In classpath order, which is the order a class name two entries declare resolves in.
         var order = new java.util.HashMap<String, Integer>();
         for (ClasspathEntry entry : classpath) {
@@ -253,7 +253,7 @@ public final class ClasspathSourceCapture {
     private static ClasspathSource platform(DSLContext dsl, java.util.Map<String, Held> held,
                                             LocalDateTime readAt, List<String> pruned,
                                             Set<String> inserted) {
-        String stamp = PlatformClasses.stamp();
+        String stamp = EntryStamp.ofPlatform();
         Held known = held.get(PlatformClasses.SOURCE);
         if (known != null && stamp.equals(known.stamp())) {
             return new ClasspathSource.Unchanged(PlatformClasses.SOURCE);
@@ -309,7 +309,7 @@ public final class ClasspathSourceCapture {
      * path, which is what the session's fold names a root by.
      */
     private static boolean vouchedFor(ClasspathEntry entry, Held known, Observation observation) {
-        if (entry.kind() == ClasspathEntry.Kind.RELEASE && !builtByWorkspace(entry)) {
+        if (entry.kind() == ClasspathEntry.Kind.RELEASE && !EntryStamp.builtByWorkspace(entry)) {
             return true;
         }
         if (observation == null) {
@@ -317,12 +317,6 @@ public final class ClasspathSourceCapture {
         }
         String key = entry.path().toAbsolutePath().normalize().toString();
         return observation.trusts(CORPUS, key, known.readAt());
-    }
-
-    /** Whether the entry is a workspace module's own output, under that module's own tree. */
-    private static boolean builtByWorkspace(ClasspathEntry entry) {
-        return entry.module() != null && entry.path().toAbsolutePath().normalize()
-            .startsWith(entry.module().baseDirectory().toAbsolutePath().normalize());
     }
 
     /** Dates the entries whose stamp was computed and found equal to the one the store held. */
@@ -583,72 +577,11 @@ public final class ClasspathSourceCapture {
     }
 
     /**
-     * What the entry is, as something a later reading can compare. Computed only where nothing
-     * already vouches for the stamp the store holds, a dev session's watcher being what can.
-     *
-     * <p>What the workspace builds is stamped by size and modification time, and what a Maven
-     * repository holds by its identity. Build output is rewritten by every compile, and a stat pair
-     * misses only a rewrite of identical length at the same millisecond, so reading the bytes would
-     * buy nothing; a directory is a walk of every file under it by path, length and modification
-     * time, so a file added or removed moves it too. A repository jar is the identity the producer
-     * read off Maven's checksum sidecar where it could vouch for one, which is a release resolved
-     * from a repository, and its bytes hashed otherwise, which is a locally installed jar that can
-     * be replaced under its coordinate.
+     * What the entry is, by {@link EntryStamp#BY_TIME}. Computed only where nothing already vouches
+     * for the stamp the store holds, a dev session's watcher being what can.
      */
     private static String stampOf(ClasspathEntry entry) {
-        Path path = entry.path();
-        if (Files.isDirectory(path)) {
-            return directoryStamp(path);
-        }
-        // A module's own jar under its own tree. Not every entry naming a module: an installed copy
-        // of one sits in the repository and is that repository's to vouch for.
-        if (builtByWorkspace(entry)) {
-            return fileStamp(path);
-        }
-        return entry.suppliedStamp() != null ? entry.suppliedStamp() : SourceStamp.ofFile(path);
-    }
-
-    /** One built file by its length and modification time; null where it cannot be read. */
-    private static String fileStamp(Path file) {
-        try {
-            return SourceStamp.of((Files.size(file) + "\u0001"
-                + Files.getLastModifiedTime(file).toMillis())
-                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        } catch (IOException | RuntimeException e) {
-            return null;
-        }
-    }
-
-    /**
-     * The walk behind a directory's stamp: every file under it by path, length and modification
-     * time, read in one attribute call per file and digested in the order the walk meets them. Null
-     * where the walk fails, which reads as changed, an entry nothing can look at having nothing to
-     * compare.
-     *
-     * <p>Visit order rather than sorted, because sorting needs every line held first and the stamp
-     * only has to move when the tree does. An order that shifted under an unchanged tree would read
-     * the entry once more, which is the safe direction; measured over sakila's twelve directories,
-     * six thousand files, this walk is a fifth of the sorted one.
-     */
-    private static String directoryStamp(Path directory) {
-        var digest = SourceStamp.streamed();
-        try {
-            Files.walkFileTree(directory, new java.nio.file.SimpleFileVisitor<>() {
-                @Override
-                public java.nio.file.FileVisitResult visitFile(
-                        Path file, java.nio.file.attribute.BasicFileAttributes attributes) {
-                    if (attributes.isRegularFile()) {
-                        digest.update((directory.relativize(file) + "\u0001" + attributes.size()
-                            + "\u0001" + attributes.lastModifiedTime().toMillis() + "\n")
-                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                    }
-                    return java.nio.file.FileVisitResult.CONTINUE;
-                }
-            });
-            return digest.stamp();
-        } catch (IOException | RuntimeException e) {
-            return null;
-        }
+        return EntryStamp.BY_TIME.of(entry);
     }
 
     /** When the entry was last written, or null where it cannot be read. */

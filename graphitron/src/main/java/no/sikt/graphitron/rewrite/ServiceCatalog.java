@@ -20,13 +20,12 @@ import no.sikt.graphitron.rewrite.model.On;
 import no.sikt.graphitron.rewrite.model.LoaderRegistration;
 import no.sikt.graphitron.rewrite.model.MethodRef;
 import no.sikt.graphitron.rewrite.model.ParamSource;
+import no.sikt.graphitron.model.diagnostics.BuildWarning;
 import no.sikt.graphitron.model.diagnostics.NodeIdDecodeCoordinate;
 import no.sikt.graphitron.model.diagnostics.ReflectionError;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.rewrite.model.SourceKey;
 import no.sikt.graphitron.model.jooq.TableRef;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -50,8 +49,6 @@ import no.sikt.graphitron.model.diagnostics.WireCoercionError;
  * adds the Java-reflection logic needed to introspect service classes at build time.
  */
 class ServiceCatalog {
-
-    private static final Logger LOGGER = LoggerFactory.getLogger(ServiceCatalog.class);
 
     private final BuildContext ctx;
     /** Ensures the -parameters warning is emitted at most once per build. */
@@ -784,7 +781,7 @@ class ServiceCatalog {
     private void emitParametersWarning() {
         if (!parametersWarningEmitted) {
             parametersWarningEmitted = true;
-            LOGGER.warn("Parameter names are not available — the class was compiled without the -parameters flag.\n"
+            ctx.addWarning(new BuildWarning.NoRule("Parameter names are not available — the class was compiled without the -parameters flag.\n"
                 + "  To fix: set <parameters>true</parameters> on maven-compiler-plugin in your pom.xml:\n"
                 + "    <plugin>\n"
                 + "      <groupId>org.apache.maven.plugins</groupId>\n"
@@ -792,7 +789,7 @@ class ServiceCatalog {
                 + "      <configuration>\n"
                 + "        <parameters>true</parameters>\n"
                 + "      </configuration>\n"
-                + "    </plugin>");
+                + "    </plugin>", null));
         }
     }
 

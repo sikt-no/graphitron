@@ -7,12 +7,13 @@ import org.jooq.Catalog;
 import org.jooq.ForeignKey;
 import org.jooq.Schema;
 import org.jooq.Table;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Set;
+import java.util.LinkedHashSet;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,12 +30,9 @@ import java.util.stream.Collectors;
  *
  * <p>When the generated jOOQ package is not on the classpath (e.g. in unit tests that do not
  * depend on jOOQ codegen output), all lookup methods return empty/empty-list rather than
- * throwing. A warning is logged at construction time so misconfiguration is visible in
- * production logs.
+ * throwing, and {@link #warnings} says so, so misconfiguration is visible in the build's log.
  */
 public class JooqCatalog {
-
-    private static final Logger LOGGER = LoggerFactory.getLogger(JooqCatalog.class);
 
     /** The type-id constant a generated table class publishes for a node-bearing table. */
     private static final String NODE_TYPE_ID = "__NODE_TYPE_ID";
@@ -43,6 +41,7 @@ public class JooqCatalog {
     private static final String NODE_KEY_COLUMNS = "__NODE_KEY_COLUMNS";
     private static final String NODE_LEGACY_KEY_COLUMNS = "__NODE_LEGACY_KEY_COLUMNS";
 
+    private final Set<String> warnings = Collections.synchronizedSet(new LinkedHashSet<>());
     private final Catalog catalog;
     private final ClassLoader codegenLoader;
     private final Map<String, NodeIdMetadataLookup> metadataCache = new ConcurrentHashMap<>();
@@ -62,6 +61,17 @@ public class JooqCatalog {
      */
     public JooqCatalog(String generatedJooqPackage) {
         this(generatedJooqPackage, Thread.currentThread().getContextClassLoader());
+    }
+
+    /**
+     * What this catalog has met so far that its author should hear of, each once: a jOOQ package
+     * with no catalog in it, and a table class whose node metadata cannot be used. Collected rather
+     * than logged, so a run shows them with its warnings.
+     */
+    public List<String> warnings() {
+        synchronized (warnings) {
+            return List.copyOf(warnings);
+        }
     }
 
     /**
@@ -1301,8 +1311,8 @@ public class JooqCatalog {
                 // nodeMetadataOf records it as an attempt that failed.
                 return new NodeIdMetadataLookup.Absent();
             }
-            return validateFields(tableSqlName, typeId.value(), keyColumns.value(),
-                field -> columnOf(te.table(), field));
+            return warned(tableSqlName, validateFields(typeId.value(), keyColumns.value(),
+                field -> columnOf(te.table(), field)));
         }).orElseGet(NodeIdMetadataLookup.Absent::new);
     }
 
@@ -1352,9 +1362,17 @@ public class JooqCatalog {
      */
     public NodeIdMetadataLookup nodeMetadataOf(Table<?> table) {
         Class<?> tableClass = table.getClass();
-        return stateNodeMetadata(table.getName(),
+        return warned(table.getName(), stateNodeMetadata(
             statedConstant(tableClass, NODE_TYPE_ID), statedConstant(tableClass, NODE_KEY_COLUMNS),
-            field -> columnOf(table, field));
+            field -> columnOf(table, field)));
+    }
+
+    private NodeIdMetadataLookup warned(String tableSqlName, NodeIdMetadataLookup lookup) {
+        if (lookup instanceof NodeIdMetadataLookup.Malformed malformed) {
+            warnings.add("KjerneJooqGenerator metadata on table '" + tableSqlName + "' is malformed: "
+                + malformed.reason());
+        }
+        return lookup;
     }
 
     /**
@@ -1396,9 +1414,14 @@ public class JooqCatalog {
      * {@link #nodeMetadataOf} and {@link #nodeIdMetadata(String)} exactly as they were.
      */
     public NodeLegacyKeyLookup nodeLegacyKeyOf(Table<?> table, NodeIdMetadataLookup identity) {
-        return stateNodeLegacyKey(table.getName(),
+        var lookup = stateNodeLegacyKey(
             statedConstant(table.getClass(), NODE_LEGACY_KEY_COLUMNS), identity,
             field -> columnOf(table, field));
+        if (lookup instanceof NodeLegacyKeyLookup.Malformed malformed) {
+            warnings.add("KjerneJooqGenerator legacy key metadata on table '" + table.getName()
+                + "' is malformed: " + malformed.reason());
+        }
+        return lookup;
     }
 
     /**
@@ -1409,7 +1432,6 @@ public class JooqCatalog {
      * {@link NodeLegacyKeyLookup.Malformed}.
      */
     public static NodeLegacyKeyLookup stateNodeLegacyKey(
-            String tableSqlName,
             StatedConstant legacyKeyColumns,
             NodeIdMetadataLookup identity,
             java.util.function.Function<org.jooq.Field<?>, Optional<ColumnEntry>> keyColumn) {
@@ -1417,24 +1439,21 @@ public class JooqCatalog {
             return new NodeLegacyKeyLookup.Absent();
         }
         if (!(identity instanceof NodeIdMetadataLookup.Present)) {
-            return malformedLegacy(tableSqlName,
-                "__NODE_LEGACY_KEY_COLUMNS is declared without a usable __NODE_TYPE_ID and __NODE_KEY_COLUMNS");
+            return new NodeLegacyKeyLookup.Malformed("__NODE_LEGACY_KEY_COLUMNS is declared without a usable __NODE_TYPE_ID and __NODE_KEY_COLUMNS");
         }
         if (!(legacyKeyColumns.value() instanceof org.jooq.Field<?>[] fields) || fields.length == 0) {
-            return malformedLegacy(tableSqlName,
-                "__NODE_LEGACY_KEY_COLUMNS must be a non-empty Field<?>[] (got: "
+            return new NodeLegacyKeyLookup.Malformed("__NODE_LEGACY_KEY_COLUMNS must be a non-empty Field<?>[] (got: "
                     + legacyKeyColumns.value() + ")");
         }
         var resolved = new ArrayList<ColumnRef>(fields.length);
         for (int i = 0; i < fields.length; i++) {
             var f = fields[i];
             if (f == null) {
-                return malformedLegacy(tableSqlName, "__NODE_LEGACY_KEY_COLUMNS[" + i + "] is null");
+                return new NodeLegacyKeyLookup.Malformed("__NODE_LEGACY_KEY_COLUMNS[" + i + "] is null");
             }
             Optional<ColumnEntry> col = keyColumn.apply(f);
             if (col.isEmpty()) {
-                return malformedLegacy(tableSqlName,
-                    "__NODE_LEGACY_KEY_COLUMNS[" + i + "] references column '" + f.getName()
+                return new NodeLegacyKeyLookup.Malformed("__NODE_LEGACY_KEY_COLUMNS[" + i + "] references column '" + f.getName()
                     + "' which does not belong to this table");
             }
             var e = col.get();
@@ -1443,18 +1462,11 @@ public class JooqCatalog {
         return new NodeLegacyKeyLookup.Present(List.copyOf(resolved));
     }
 
-    private static NodeLegacyKeyLookup.Malformed malformedLegacy(String tableSqlName, String reason) {
-        LOGGER.warn("KjerneJooqGenerator legacy key metadata on table '{}' is malformed: {}",
-            tableSqlName, reason);
-        return new NodeLegacyKeyLookup.Malformed(reason);
-    }
-
     /**
      * The decision behind {@link #nodeMetadataOf}, factored so tests can reach each outcome with
      * synthetic stated values instead of a generated class broken one way per case.
      */
     public static NodeIdMetadataLookup stateNodeMetadata(
-            String tableSqlName,
             StatedConstant typeId,
             StatedConstant keyColumns,
             java.util.function.Function<org.jooq.Field<?>, Optional<ColumnEntry>> keyColumn) {
@@ -1462,9 +1474,9 @@ public class JooqCatalog {
             return new NodeIdMetadataLookup.Absent();
         }
         if (!typeId.declared() || !keyColumns.declared()) {
-            return malformed(tableSqlName, "only one of __NODE_TYPE_ID and __NODE_KEY_COLUMNS is declared");
+            return new NodeIdMetadataLookup.Malformed("only one of __NODE_TYPE_ID and __NODE_KEY_COLUMNS is declared");
         }
-        return validateFields(tableSqlName, typeId.value(), keyColumns.value(), keyColumn);
+        return validateFields(typeId.value(), keyColumns.value(), keyColumn);
     }
 
     /**
@@ -1473,11 +1485,10 @@ public class JooqCatalog {
      * class. Wraps the three-state {@link #validateLookup}.
      */
     public static Optional<NodeIdMetadata> validateNodeIdMetadata(
-            String tableSqlName,
             Object typeIdRaw,
             Object keyColumnsRaw,
             java.util.function.Function<String, Optional<ColumnEntry>> columnLookup) {
-        return validateLookup(tableSqlName, typeIdRaw, keyColumnsRaw, columnLookup)
+        return validateLookup(typeIdRaw, keyColumnsRaw, columnLookup)
                 instanceof NodeIdMetadataLookup.Present p
             ? Optional.of(p.metadata())
             : Optional.empty();
@@ -1485,48 +1496,38 @@ public class JooqCatalog {
 
     /** The validator over synthetic values, resolving each element by the name it spells. */
     private static NodeIdMetadataLookup validateLookup(
-            String tableSqlName,
             Object typeIdRaw,
             Object keyColumnsRaw,
             java.util.function.Function<String, Optional<ColumnEntry>> columnLookup) {
-        return validateFields(tableSqlName, typeIdRaw, keyColumnsRaw,
+        return validateFields(typeIdRaw, keyColumnsRaw,
             field -> columnLookup.apply(field.getName()));
     }
 
     private static NodeIdMetadataLookup validateFields(
-            String tableSqlName,
             Object typeIdRaw,
             Object keyColumnsRaw,
             java.util.function.Function<org.jooq.Field<?>, Optional<ColumnEntry>> keyColumn) {
         if (!(typeIdRaw instanceof String typeId) || typeId.isEmpty()) {
-            return malformed(tableSqlName,
-                "__NODE_TYPE_ID must be a non-empty String (got: " + typeIdRaw + ")");
+            return new NodeIdMetadataLookup.Malformed("__NODE_TYPE_ID must be a non-empty String (got: " + typeIdRaw + ")");
         }
         if (!(keyColumnsRaw instanceof org.jooq.Field<?>[] keyColumnFields) || keyColumnFields.length == 0) {
-            return malformed(tableSqlName,
-                "__NODE_KEY_COLUMNS must be a non-empty Field<?>[] (got: " + keyColumnsRaw + ")");
+            return new NodeIdMetadataLookup.Malformed("__NODE_KEY_COLUMNS must be a non-empty Field<?>[] (got: " + keyColumnsRaw + ")");
         }
         var resolved = new ArrayList<ColumnRef>(keyColumnFields.length);
         for (int i = 0; i < keyColumnFields.length; i++) {
             var f = keyColumnFields[i];
             if (f == null) {
-                return malformed(tableSqlName, "__NODE_KEY_COLUMNS[" + i + "] is null");
+                return new NodeIdMetadataLookup.Malformed("__NODE_KEY_COLUMNS[" + i + "] is null");
             }
             Optional<ColumnEntry> col = keyColumn.apply(f);
             if (col.isEmpty()) {
-                return malformed(tableSqlName,
-                    "__NODE_KEY_COLUMNS[" + i + "] references column '" + f.getName()
+                return new NodeIdMetadataLookup.Malformed("__NODE_KEY_COLUMNS[" + i + "] references column '" + f.getName()
                     + "' which does not belong to this table");
             }
             var e = col.get();
             resolved.add(new ColumnRef(e.sqlName(), e.javaName(), e.columnClass(), e.databaseType()));
         }
         return new NodeIdMetadataLookup.Present(new NodeIdMetadata(typeId, List.copyOf(resolved)));
-    }
-
-    private static NodeIdMetadataLookup.Malformed malformed(String tableSqlName, String reason) {
-        LOGGER.warn("KjerneJooqGenerator metadata on table '{}' is malformed: {}", tableSqlName, reason);
-        return new NodeIdMetadataLookup.Malformed(reason);
     }
 
     /**
@@ -1838,7 +1839,7 @@ public class JooqCatalog {
         }
     }
 
-    private static Catalog loadDefaultCatalog(String generatedJooqPackage, ClassLoader codegenLoader) {
+    private Catalog loadDefaultCatalog(String generatedJooqPackage, ClassLoader codegenLoader) {
         try {
             // `initialize = true` here: the immediately-following getField("DEFAULT_CATALOG").get(null)
             // triggers static initialization regardless of the flag (JLS §12.4.1), and the catalog
@@ -1849,9 +1850,8 @@ public class JooqCatalog {
             var field = cls.getField("DEFAULT_CATALOG");
             return (Catalog) field.get(null);
         } catch (ClassNotFoundException e) {
-            LOGGER.warn("{} did not contain a DefaultCatalog class — catalog lookups will return empty."
-                + " This is expected in unit tests; in production it indicates a configuration error.",
-                generatedJooqPackage);
+            warnings.add(generatedJooqPackage + " did not contain a DefaultCatalog class — catalog lookups will"
+                + " return empty. This is expected in unit tests; in production it indicates a configuration error.");
             return null;
         } catch (NoSuchFieldException | IllegalAccessException e) {
             throw new RuntimeException(

@@ -33,7 +33,17 @@ The prototype also met a fault worth designing against. It wrote `DependencyVers
 
 An earlier prototype kept the *fact store*, the database graphitron reads its input into and generates from, on disk between runs. It took sakila from 28 to 15 s and made the first build 3 to 6 s slower. It is on the branch `spike/generate-keeps-its-store` and is not what this plan builds.
 
+Measured again on 2026-12-31 with what was built, on the same kind of sandbox but jOOQ 3.21.10 and a machine that was slower that day: the small consumer took 14.3 s first, 12.4 s in the second build, which met its own classes, and 2.1 to 2.2 s from the third on. Sakila's goal took 34.2 to 35.9 s in full and 3.3 to 3.6 s with nothing changed, with the same generated files and the same 1,358 warnings.
+
 ## Implementation
+
+Built as planned, with these additions, met while building it or raised by `principles-architect` before the handover:
+
+- **The order the schema files were last written in is an input.** Where several files extend one type, the oldest file's members come first (`SchemaLoader.oldestFirst`), so two files that change places generate different code with no byte changed. The order is stamped, not the times, so a file written again in the same place changes nothing.
+- **The default locale is an input.** A few places lower-case a name or coerce a literal by it.
+- **Graphitron's own jars that nobody could name read as changed.** Outside Maven's class realm there are none, and then no run is up to date.
+- **A classpath entry that is not there is stamped as absent,** not as unknown. `target/classes` after a clean is one, and the goal run alone twice should skip.
+- **What `JooqCatalog` warns of is logged and recorded, and is not among the findings `dev` stores.** The store has a defect of its own for a bound table whose node metadata cannot be read, and the editor would show both.
 
 **One definition of what a run reads.** `RunInputs`, new in `graphitron-model`, holds the stamps of a run's inputs, each under a name:
 
@@ -41,7 +51,7 @@ An earlier prototype kept the *fact store*, the database graphitron reads its in
 - the rest of `RunContext`, which is the configuration
 - every compile classpath entry, the `TRANSITIVE` ones too, since the codegen class loader can load from them
 - the jars graphitron itself runs from, which the plugin adds from its class realm, so a new graphitron always generates
-- the JDK, by `PlatformClasses.stamp()`
+- the JDK, by `EntryStamp.ofPlatform()`, moved there from the capture, which reads it too
 
 It is built from existing rules rather than beside them. A classpath entry is stamped by the rule `ClasspathSourceCapture.stampOf` holds, moved to where both can call it, with the one difference given below. A value is written by one encoder that walks records component by component, keeps a list's order, sorts a set and a map, and throws on a type it does not know. `StoreEntries.stampOf` goes over to that encoder and drops its list of parts.
 
@@ -84,7 +94,7 @@ These sentences stop being true and change in the same commit: "Every goal reads
 - `RunInputs`: changing each component moves the stamp, and one built from sets and maps filled in another order, or from the schema file extensions in another order, does not; `StoreEntriesTest.theOrderOfTheExtensionsIsNoChange` stays as it is. A class file rewritten with other bytes at the same length and time moves it.
 - The goal, in the plugin's tests: nothing changed skips; an edited, deleted or added generated file, a changed schema file, classpath entry or parameter each lead to a full run and name themselves; a failed run leaves no record; a skip shows the same warnings, those four included, and registers the directories; both refusals come before a skip; the switch generates.
 - An integration project under `graphitron-maven-plugin/src/it` built three times: the second generates, the third does not, and it compiles from what is there.
-- The measurement above, repeated once and recorded here.
+- The measurement above, repeated once and recorded there.
 
 ## Not in this item
 
@@ -101,6 +111,7 @@ These sentences stop being true and change in the same commit: "Every goal reads
 ## For Alf and Filip
 
 - **On from the start, or asked for?** The plan has it on. A switch nobody knows of helps nobody, and the safeguards above are built for it.
+- **Should the store say all of what `JooqCatalog` warns of?** `principles-architect` would have the defects speak for the tables a schema binds, the `sql_` relations for the others, and a jOOQ package with no catalog be a defect in the configuration, so that nothing is logged beside them. It is an item of its own: the store leaves out why the metadata cannot be used, which the message says.
 - **A goal that succeeds without opening a store** is new, and no page rules on it. The three pages named above would say so.
 
 `principles-architect` was consulted and preferred this to keeping the store. The full record pattern, the shared stamping rule, the warnings as rows and the four that bypass the list, the guard over system properties, and leaving `validate` out come from it.

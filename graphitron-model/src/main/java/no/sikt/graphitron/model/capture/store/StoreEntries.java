@@ -10,6 +10,7 @@ import no.sikt.graphitron.model.lint.LintConfig;
 import no.sikt.graphitron.model.run.OutputCoordinates;
 import no.sikt.graphitron.model.run.SubjectConfig;
 import no.sikt.graphitron.model.read.SourceStamp;
+import no.sikt.graphitron.model.read.ValueText;
 import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 import org.jooq.Field;
@@ -21,8 +22,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeSet;
-import java.util.stream.Collectors;
 
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_DEPENDENCY;
@@ -98,20 +97,9 @@ public final class StoreEntries {
         return unchanged;
     }
 
-    /**
-     * Everything {@link #gather} writes from, as one stamp. The lint's rule ids and the recipe's
-     * schema-file extensions come from sets, whose order can differ between JVMs, so they are
-     * sorted; every other part iterates in its declared order.
-     */
+    /** Everything {@link #gather} writes from, as one stamp. */
     private static String stampOf(SubjectConfig config, List<ClasspathEntry> classpath) {
-        var recipe = config.recipe().map(declared ->
-            List.of(String.valueOf(declared.buildFile()), declared.bindings(), new TreeSet<>(declared.extensions())));
-        var parts = List.of(recipe, config.jooqPackage(), config.supergraph(), config.output(),
-            config.tenantColumn(), new TreeSet<>(config.lint().disabledRuleIds()),
-            config.lint().excludedTypePatterns(), config.sessionState(), config.maxAllowedPageSize(),
-            config.outbox(), classpath);
-        var text = parts.stream().map(String::valueOf).collect(Collectors.joining("\n"));
-        return SourceStamp.of(text.getBytes(StandardCharsets.UTF_8));
+        return SourceStamp.of(ValueText.of(List.of(config, classpath)).getBytes(StandardCharsets.UTF_8));
     }
 
     /** This gatherer's row in {@code store_graph_progress}. */

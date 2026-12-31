@@ -1,8 +1,8 @@
 = Maven plugin configuration
-:description: Every parameter of every goal on Graphitron's Maven plugin (graphitron-maven-plugin). Covers the four goals (generate, validate, capture, dev), the ten shared <configuration> parameters, the eight dev-only parameters, the <schemaInput> POM binding, and the CLI -D properties.
+:description: Every parameter of every goal on Graphitron's Maven plugin (graphitron-maven-plugin). Covers the four goals (generate, validate, capture, dev), the ten shared <configuration> parameters, the one generate-only and the eight dev-only parameters, the <schemaInput> POM binding, and the CLI -D properties.
 :!toc:
 
-`graphitron-maven-plugin` exposes four Maven goals: `generate` (the build-time codegen pipeline), `validate` (a faster schema-only run that emits no Java), `capture` (fills the fact store and stops), and `dev` (the editor-loop server). Each goal accepts the same handful of `<configuration>` parameters; `dev` adds eight of its own. One of the parameters (`<schemaInputs>`) is a list-of-complex-objects with its own POM binding.
+`graphitron-maven-plugin` exposes four Maven goals: `generate` (the build-time codegen pipeline), `validate` (a faster schema-only run that emits no Java), `capture` (fills the fact store and stops), and `dev` (the editor-loop server). Each goal accepts the same handful of `<configuration>` parameters; `generate` adds one of its own and `dev` eight. One of the parameters (`<schemaInputs>`) is a list-of-complex-objects with its own POM binding.
 
 This page is the parameter-by-parameter reference. The xref:../tutorial/01-prerequisites.adoc[tutorial's first chapter] introduces the canonical `<configuration>` shape with one schema input and the two required packages; the directive reference under xref:directives/index.adoc[`reference/directives`] covers what each schema input declares.
 
@@ -35,10 +35,26 @@ This page is the parameter-by-parameter reference. The xref:../tutorial/01-prere
 
 The plugin coordinates are `no.sikt:graphitron-maven-plugin`; bind a goal to a `<execution>` block under the rewrite plugin's `<executions>` to wire it into the standard Maven lifecycle, or invoke from the command line with `mvn graphitron:<goal>`.
 
+[#generate-does-nothing]
+=== When `generate` does nothing
+
+`generate` remembers what it read and wrote, in `target/graphitron-generate/`. Where your schema
+files, the configuration, the classpath, the JDK and Graphitron are as they were, and the generated
+files are as it left them, it shows the last run's warnings again and stops. Otherwise it generates,
+and says in one line what had changed.
+
+Your module's own classes are part of the classpath and are compiled after `generate`, so the first
+build after a clean one, or after a change to the module's Java code, generates once more.
+`mvn clean` forgets it all.
+
+If your jOOQ classes or scalars read something else while they load, such as a file or an environment
+variable, Graphitron cannot see it change: run with
+xref:#generate-goal-parameters[`-Dgraphitron.generate.force=true`].
+
 [#fact-store-location]
 === Where the fact store lives
 
-Every goal reads a fact store: the database of facts about your schema, your jOOQ catalog and
+Every goal that has work to do reads a fact store: the database of facts about your schema, your jOOQ catalog and
 your classpath that the generator answers from. Where it lives depends on whether anything reads
 it after the run.
 
@@ -139,6 +155,20 @@ The following parameters apply to every goal:
 | `Integer`
 | (none)
 | Largest page any connection field returns. A request whose `first:` or `last:` exceeds it gets this many rows, with `hasNextPage` (or `hasPreviousPage`) `true` so the client can keep paging; nothing is rejected. Applies to every connection field, `@asConnection` or a connection type you declared yourself. Graphitron's built-in default page size of 100 is lowered to it when it is smaller; a `defaultFirstValue:` you wrote above it fails the build. Must be at least 1. Omit for no maximum. See xref:../how-to/connections.adoc[How-to: Connections].
+|===
+
+[#generate-goal-parameters]
+== `generate`-goal parameters
+
+[cols="1,1,1,1,3",options="header"]
+|===
+| Name | Type | Default | CLI property | Description
+
+| `force`
+| `boolean`
+| `false`
+| `graphitron.generate.force`
+| Generate even where nothing has changed since the last run; see xref:#generate-does-nothing[When `generate` does nothing].
 |===
 
 [#dev-goal-parameters]

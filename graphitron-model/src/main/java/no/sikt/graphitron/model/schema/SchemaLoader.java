@@ -342,7 +342,7 @@ public final class SchemaLoader {
      * rather than throwing. That is the same choice the rest of this class makes about a source it
      * cannot fully read: the ordering degrades and the reading still happens.
      */
-    private static List<SchemaSource.File> oldestFirst(Collection<SchemaSource.File> sources) {
+    public static List<SchemaSource.File> oldestFirst(Collection<SchemaSource.File> sources) {
         return sources.stream()
             // One reading per file. A caller naming the same file twice wants it read once, and a
             // reader keyed by the position a declaration was written at would meet the second

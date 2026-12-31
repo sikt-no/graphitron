@@ -92,7 +92,7 @@ public final class ModelCapture {
         try {
             boolean configured = StoreEntries.write(writing, graph.name(), config, classpath);
 
-            boolean catalogued = JooqFactCapture.capture(writing, graph.name(),
+            var catalogued = JooqFactCapture.capture(writing, graph.name(),
                 config.jooqPackage().orElse(null), loader, classpath, observation);
             var classes = ClasspathSourceCapture.capture(writing, graph.name(), classpath, readAt,
                 observation);
@@ -115,12 +115,12 @@ public final class ModelCapture {
             var assembled = GraphQLAssemblyCapture.capture(writing, graph, reading, readAt);
             GraphQLSourceCapture.reclaim(writing, documents);
             // The post-synthesis schema, as soon as the anchor has resolved what the macros mint.
-            var schemas = schemas(dsl, graph, assembled);
+            var schemas = schemas(dsl, graph, assembled, catalogued.warnings());
             // The store does not analyse itself, and ANALYZE commits: it runs once every gatherer has
             // committed, never inside one's transaction. A reading every gatherer vouched unchanged
             // derives the rows the store's statistics were last taken over, and H2 keeps those
             // statistics across a reopen, so it skips it.
-            boolean unchanged = configured && catalogued
+            boolean unchanged = configured && catalogued.unchanged()
                 && classes.sources().stream().allMatch(ModelCapture::unchanged)
                 && documents.stream().allMatch(ModelCapture::unchanged);
             if (!unchanged) {
@@ -192,13 +192,14 @@ public final class ModelCapture {
      * the anchor minted applied to it.
      */
     private static CapturedSchema schemas(DSLContext dsl, GraphIdentity graph,
-                                          AssemblyReading written) {
+                                          AssemblyReading written,
+                                          List<String> catalogWarnings) {
         if (!(written.composition() instanceof LoadingRewrites.Outcome.Applied composed)) {
-            return new CapturedSchema(written, Optional.empty(), List.of());
+            return new CapturedSchema(written, Optional.empty(), List.of(), catalogWarnings);
         }
         var emitted = EmittedRegistry.derive(composed.registry(), new StoreHandle(dsl, graph.name()));
         return new CapturedSchema(written, Optional.of(SchemaAssembly.of(emitted.registry())),
-            emitted.narrowings());
+            emitted.narrowings(), catalogWarnings);
     }
 
     /**
