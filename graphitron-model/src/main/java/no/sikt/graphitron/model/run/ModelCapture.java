@@ -71,6 +71,22 @@ public final class ModelCapture {
     public static CapturedSchema capture(DSLContext dsl, GraphIdentity graph, SubjectConfig config,
                                          List<ClasspathEntry> classpath, ClassLoader loader,
                                          LocalDateTime readAt, Observation observation) {
+        return capture(dsl, graph, config, classpath, loader, readAt, observation, HeldGraphName.TAKE_OVER);
+    }
+
+    /**
+     * {@link #capture(DSLContext, GraphIdentity, SubjectConfig, List, ClassLoader, LocalDateTime, Observation)}
+     * for a caller that says what {@code held}, the graph's name recorded against another
+     * directory, means in its store.
+     *
+     * @throws GraphNameHeldException if it is and the caller refuses it, before a row is written
+     */
+    public static CapturedSchema capture(DSLContext dsl, GraphIdentity graph, SubjectConfig config,
+                                         List<ClasspathEntry> classpath, ClassLoader loader,
+                                         LocalDateTime readAt, Observation observation, HeldGraphName held) {
+        if (held == HeldGraphName.REFUSE) {
+            refuseHeldName(dsl, graph);
+        }
         // The schema is parsed before any gatherer writes, so a document that will not parse ends
         // the reading with the store still at the last complete one: only the parse problems are
         // written, and no capture is begun for a reader to find unfinished.
@@ -241,6 +257,15 @@ public final class ModelCapture {
             GraphQLSourceCapture.writeParseProblems(tx.dsl(), graph.name(), failures, readAt);
         });
         SchemaLoader.throwIfUnparsed(failures);
+    }
+
+    private static void refuseHeldName(DSLContext dsl, GraphIdentity graph) {
+        var t = STORE_GRAPH;
+        String holder = dsl.select(t.BASE_DIR).from(t).where(t.GRAPH_NAME.eq(graph.name())).fetchOne(t.BASE_DIR);
+        String asked = graph.baseDir().toString();
+        if (holder != null && !holder.equals(asked)) {
+            throw new GraphNameHeldException(graph.name(), holder, asked);
+        }
     }
 
     /**

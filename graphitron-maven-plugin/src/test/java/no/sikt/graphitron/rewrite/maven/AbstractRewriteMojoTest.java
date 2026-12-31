@@ -332,7 +332,7 @@ class AbstractRewriteMojoTest {
      *  is deprecated but is the only one that builds a usable session without a live Plexus
      *  container; the test reads nothing the deprecation concerns. */
     @SuppressWarnings("deprecation")
-    private static MavenSession singleProjectSession(MavenProject only) {
+    static MavenSession singleProjectSession(MavenProject only) {
         var session = new MavenSession(
             (org.codehaus.plexus.PlexusContainer) null,
             new DefaultMavenExecutionRequest(),

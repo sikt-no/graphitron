@@ -87,6 +87,20 @@ public final class GraphitronStore {
     }
 
     /**
+     * {@link #captured(RunContext)} into a store that holds other projects' graphs too, opened by
+     * their captures and a tool server in turn: a graph name recorded against another directory is
+     * refused rather than taken over.
+     *
+     * @throws StoreUnavailableException if the store cannot be opened
+     * @throws GraphNameHeldException if another directory's graph has the name
+     */
+    public static CapturedGraph capturedAmongOthers(RunContext ctx) {
+        return captured(at(ctx.storeDirectory(), StoreUse.CAPTURE_IN_TURN),
+            new GraphIdentity(ctx.graphName(), ctx.basedir()), SubjectConfig.of(ctx),
+            ctx.classpathRoots(), ctx.codegenLoader(), HeldGraphName.REFUSE);
+    }
+
+    /**
      * A store at {@code directory} with {@code graph} captured into it, handed back open.
      *
      * <p>The two calls a run makes, as the one call it makes them in: opening a store and filling
@@ -106,9 +120,15 @@ public final class GraphitronStore {
     public static CapturedGraph captured(Path directory, GraphIdentity graph,
                                          SubjectConfig config,
                                          List<ClasspathEntry> classpath, ClassLoader loader) {
-        var store = opened(directory);
+        return captured(opened(directory), graph, config, classpath, loader, HeldGraphName.TAKE_OVER);
+    }
+
+    private static CapturedGraph captured(GraphitronModelStore store, GraphIdentity graph,
+                                          SubjectConfig config, List<ClasspathEntry> classpath,
+                                          ClassLoader loader, HeldGraphName held) {
         try {
-            return new CapturedGraph(store, graph, capture(store, graph, config, classpath, loader));
+            return new CapturedGraph(store, graph,
+                capture(store, graph, config, classpath, loader, null, held));
         } catch (RuntimeException | Error failure) {
             store.close();
             throw failure;
@@ -147,9 +167,17 @@ public final class GraphitronStore {
                                          SubjectConfig config, List<ClasspathEntry> classpath,
                                          ClassLoader loader,
                                          no.sikt.graphitron.model.sources.Observation observation) {
+        return capture(store, graph, config, classpath, loader, observation, HeldGraphName.TAKE_OVER);
+    }
+
+    private static CapturedSchema capture(GraphitronModelStore store, GraphIdentity graph,
+                                          SubjectConfig config, List<ClasspathEntry> classpath,
+                                          ClassLoader loader,
+                                          no.sikt.graphitron.model.sources.Observation observation,
+                                          HeldGraphName held) {
         var readAt = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
         return capture(graph.name(), () ->
-            ModelCapture.capture(store.dsl(), graph, config, classpath, loader, readAt, observation));
+            ModelCapture.capture(store.dsl(), graph, config, classpath, loader, readAt, observation, held));
     }
 
     /**

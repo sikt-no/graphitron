@@ -2,8 +2,8 @@ package no.sikt.graphitron.model.boot;
 
 /**
  * What a caller will do with the store it opens, which is what decides how many prepared
- * statements each of the store's sessions keeps, and whether a file-backed store's file outlives
- * it.
+ * statements each of the store's sessions keeps, and whether a file-backed store's file
+ * is compacted when it closes.
  *
  * <p>The statements a capture runs are a set the code fixes rather than the schema captured, run in
  * the same order every round. In the test population a store's captures ran 1,750 to 2,300
@@ -34,10 +34,11 @@ package no.sikt.graphitron.model.boot;
  * <p>The system property {@value #CACHE_SIZE_PROPERTY} replaces the number for every use in one
  * JVM, for an operator or a measurement; callers still state the use.
  *
- * <p>A file is kept for the next open by every use but the test population's, whose files are the
- * run's alone and deleted with it. The last handle to close on a file decides by its own use:
- * {@link GraphitronModelStore#close} compacts a file that use keeps and only shuts down one it does
- * not, since compacting rewrites every live page of a file nobody will read again.
+ * <p>The last handle to close on a file decides by its own use whether
+ * {@link GraphitronModelStore#close} compacts it or only shuts it down. Compacting rewrites every
+ * live page, which pays for a file kept from day to day and not for a temporary one: the test
+ * population's, deleted with its run, and one a tool server and the captures it starts open in
+ * turn, many times over, before the server deletes it.
  */
 public enum StoreUse {
 
@@ -68,7 +69,20 @@ public enum StoreUse {
      * reason. The system property {@value #POPULATION_CACHE_SIZE_PROPERTY} replaces the number, for a
      * measurement. Its file is deleted with the run, so closing the store does not compact it.
      */
-    POPULATION(4096, false);
+    POPULATION(4096, false),
+
+    /**
+     * One capture into a temporary store that other captures and a tool server open in turn. Room
+     * for what {@link #ONE_CAPTURE} has room for, and no compaction, the next opener being moments
+     * away.
+     */
+    CAPTURE_IN_TURN(256, false),
+
+    /**
+     * A tool server's end of the same store: it reads from it between captures, and closes it for
+     * each one. Room for what {@link #LONG_LIVED} has room for, and no compaction.
+     */
+    SERVED_IN_TURN(4096, false);
 
     /** The system property that replaces the cache size of every use for one JVM. */
     public static final String CACHE_SIZE_PROPERTY = "graphitron.queryCacheSize";
@@ -77,16 +91,16 @@ public enum StoreUse {
     public static final String POPULATION_CACHE_SIZE_PROPERTY = "graphitron.populationCacheSize";
 
     private final int cacheSize;
-    private final boolean keepsFile;
+    private final boolean compacts;
 
-    StoreUse(int cacheSize, boolean keepsFile) {
+    StoreUse(int cacheSize, boolean compacts) {
         this.cacheSize = cacheSize;
-        this.keepsFile = keepsFile;
+        this.compacts = compacts;
     }
 
-    /** Whether a file-backed store opened for this use leaves its file for the next open. */
-    boolean keepsFile() {
-        return keepsFile;
+    /** Whether the last handle to close on a file-backed store, opened for this use, compacts it. */
+    boolean compacts() {
+        return compacts;
     }
 
     /** Prepared statements each session of a store opened for this use keeps. */

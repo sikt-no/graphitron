@@ -219,10 +219,10 @@ public final class GraphitronModelStore implements AutoCloseable {
     private final Path location;
     private final boolean dropOnClose;
     /**
-     * Whether the file outlives this store, as its {@link StoreUse} says; if so, compacted when this
-     * is the last handle to close on it.
+     * Whether the file is compacted when this is the last handle to close on it, as its
+     * {@link StoreUse} says.
      */
-    private final boolean keepsFile;
+    private final boolean compacts;
     private final String url;
     private final Reaped reaped;
     /** The session {@link #analyzeApart} runs in, opened on first use. */
@@ -231,7 +231,7 @@ public final class GraphitronModelStore implements AutoCloseable {
     private Compaction compaction;
 
     private GraphitronModelStore(Connection connection, Path location, boolean dropOnClose,
-                                 boolean keepsFile, String url, Reaped reaped) {
+                                 boolean compacts, String url, Reaped reaped) {
         this.connection = connection;
         // The writer times its own writes; readers mint connections of their own and are not timed.
         this.dsl = DSL.using(StatementObserver.observed(new DefaultConfiguration().set(connection)
@@ -239,7 +239,7 @@ public final class GraphitronModelStore implements AutoCloseable {
         this.dsl.configuration().data(ANALYZER, (Consumer<String>) this::analyzeApart);
         this.location = location;
         this.dropOnClose = dropOnClose;
-        this.keepsFile = keepsFile;
+        this.compacts = compacts;
         this.url = url;
         this.reaped = reaped;
     }
@@ -321,7 +321,7 @@ public final class GraphitronModelStore implements AutoCloseable {
         create(connection);
         stamp(connection);
         analyzeSeeded(connection);
-        return new GraphitronModelStore(connection, null, true, use.keepsFile(), url, Reaped.none());
+        return new GraphitronModelStore(connection, null, true, use.compacts(), url, Reaped.none());
     }
 
     /**
@@ -404,7 +404,7 @@ public final class GraphitronModelStore implements AutoCloseable {
             if (stampMatches(connection)) {
                 markInterrupted(directory, connection);
                 markUsed(directory);
-                return new GraphitronModelStore(connection, directory, false, use.keepsFile(), url, reaped);
+                return new GraphitronModelStore(connection, directory, false, use.compacts(), url, reaped);
             }
             if (existing) {
                 // A file at the stamped path whose stamp still mismatches was moved or damaged by
@@ -423,7 +423,7 @@ public final class GraphitronModelStore implements AutoCloseable {
             stamp(connection);
             analyzeSeeded(connection);
             markUsed(directory);
-            return new GraphitronModelStore(connection, directory, false, use.keepsFile(), url, reaped);
+            return new GraphitronModelStore(connection, directory, false, use.compacts(), url, reaped);
         } catch (StoreUnavailableException e) {
             throw e;
         } catch (RuntimeException e) {
@@ -526,7 +526,7 @@ public final class GraphitronModelStore implements AutoCloseable {
      * reader is open is the one ordering that matters, and it matters in both shapes for different
      * reasons: an in-memory database goes with its owner, and a file-backed one is shut down by
      * {@link #close()} when this is the last store handle on the file, compacted on the way where
-     * its {@link StoreUse} keeps the file, which closes the database under any reader still on it.
+     * its {@link StoreUse} says so, which closes the database under any reader still on it.
      * A reader is a connection off the same database and not a store handle, so it does not hold
      * that shutdown off. Close the readers first.
      *
@@ -683,7 +683,7 @@ public final class GraphitronModelStore implements AutoCloseable {
      * <p>Close every {@link StoreReader} minted from this store first. A reader is a second
      * connection off the same database rather than a store handle, so it is not counted among the
      * holders this close consults, and the last handle to let a file go shuts the database down,
-     * compacting a file its use keeps: a reader still on it fails rather than degrades. Nothing
+     * compacting a file its use compacts: a reader still on it fails rather than degrades. Nothing
      * orders this for a caller, so a caller that holds both owns the order.
      */
     @Override
@@ -784,7 +784,7 @@ public final class GraphitronModelStore implements AutoCloseable {
             if (held != null && held > 1) {
                 return held - 1;
             }
-            if (!keepsFile) {
+            if (!compacts) {
                 shutdown(connection);
                 return null;
             }
@@ -903,7 +903,7 @@ public final class GraphitronModelStore implements AutoCloseable {
     private static String fileUrl(Path directory, StoreUse use) {
         return "jdbc:h2:retry:" + directory.toAbsolutePath().resolve(DATABASE)
             + ";LOCK_TIMEOUT=" + LOCK_TIMEOUT_MILLIS + ";ANALYZE_AUTO=0;QUERY_CACHE_SIZE=" + use.cacheSize()
-            + NO_RESULT_REUSE + (use.keepsFile() ? "" : ";MAX_COMPACT_TIME=0");
+            + NO_RESULT_REUSE + (use.compacts() ? "" : ";MAX_COMPACT_TIME=0");
     }
 
     /**

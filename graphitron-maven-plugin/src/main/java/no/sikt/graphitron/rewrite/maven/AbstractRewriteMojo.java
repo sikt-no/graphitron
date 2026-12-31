@@ -6,6 +6,7 @@ import no.sikt.graphitron.model.config.WorkspaceModule;
 import no.sikt.graphitron.model.config.ClasspathEntry.Origin;
 import no.sikt.graphitron.rewrite.GraphQLRewriteGenerator;
 import no.sikt.graphitron.model.jooq.JooqCatalog;
+import no.sikt.graphitron.model.run.CapturedGraph;
 import no.sikt.graphitron.model.run.GraphitronStore;
 import no.sikt.graphitron.model.config.RunContext;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
@@ -1444,12 +1445,17 @@ public abstract class AbstractRewriteMojo extends AbstractMojo {
      * the loader the scope closes.
      */
     protected final RunContext runCapture() throws MojoExecutionException {
+        return runCapture(GraphitronStore::captured);
+    }
+
+    /** {@link #runCapture()} through a capture the goal chooses, for one whose store is not its own. */
+    protected final RunContext runCapture(Function<RunContext, CapturedGraph> capture) throws MojoExecutionException {
         checkPluginRealm();
         var holder = new RunContext[1];
         withCodegenScope(ctx -> {
             holder[0] = ctx;
             // The store is the product: closing it leaves it on disk under the goal's home.
-            try (var captured = GraphitronStore.captured(ctx)) {
+            try (var captured = capture.apply(ctx)) {
                 GraphQLRewriteGenerator.logCaptureWarnings(captured.schema());
             } catch (RuntimeException e) {
                 throw new MojoExecutionException(e.getMessage(), e);

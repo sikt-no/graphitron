@@ -1047,6 +1047,7 @@ class DevMojoTest {
         session.project = projectAt(leaf);
         var build = new CaptureMojo();
         build.project = projectAt(leaf);
+        build.session = AbstractRewriteMojoTest.singleProjectSession(build.project);
 
         Path buildHome = build.resolveStoreDirectory(leaf);
         Path sessionHome = withoutPinnedHome(() -> session.resolveStoreDirectory(leaf));

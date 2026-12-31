@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -46,7 +47,7 @@ class CaptureCommitsAsItGoesTest {
         try (var store = FactStores.inMemory()) {
             var graph = graph();
             var corpus = corpus();
-            GraphitronStore.capture(store, graph, corpus, List.of(), null);
+            read(store.dsl(), graph, corpus);
 
             // As a clock set back before the next reading leaves it.
             var p = STORE_GRAPH_PROGRESS;
@@ -54,7 +55,7 @@ class CaptureCommitsAsItGoesTest {
 
             Files.writeString(file(), SDL + "type Actor { name: String }\n");
             store.dsl().execute("DROP TABLE graphitron_type_backing CASCADE");
-            assertThatThrownBy(() -> GraphitronStore.capture(store, graph, corpus, List.of(), null))
+            assertThatThrownBy(() -> read(store.dsl(), graph, corpus))
                 .as("the graphitron gatherer writes the dropped relation, so the reading stops there");
 
             assertThat(store.dsl().select(GRAPHQL_TYPE.TYPE_NAME).from(GRAPHQL_TYPE)
@@ -105,7 +106,7 @@ class CaptureCommitsAsItGoesTest {
             // The document's stamp is written once the graphitron gatherer has finished, by none.
             store.dsl().execute("ALTER TABLE store_graph_source ADD CONSTRAINT unstamped"
                 + " CHECK (stamp IS NULL OR source_name NOT LIKE '%schema.graphqls')");
-            assertThatThrownBy(() -> GraphitronStore.capture(store, graph, corpus(), List.of(), null))
+            assertThatThrownBy(() -> read(store.dsl(), graph, corpus()))
                 .hasMessageContaining("UNSTAMPED");
 
             assertThat(finished(store.dsl()))
@@ -115,6 +116,11 @@ class CaptureCommitsAsItGoesTest {
             assertThat(store.dsl().select(f.FAILED_GATHERER).from(f).fetch(f.FAILED_GATHERER))
                 .containsExactly(Progress.CAPTURE);
         }
+    }
+
+    private static void read(DSLContext dsl, GraphIdentity graph, SubjectConfig corpus) {
+        ModelCapture.capture(dsl, graph, corpus, List.of(), null,
+            LocalDateTime.now().truncatedTo(ChronoUnit.MICROS));
     }
 
     /** Each gatherer's row, as whether its last start was completed. */

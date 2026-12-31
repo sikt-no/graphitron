@@ -67,6 +67,17 @@ length of the run, so a build that runs several Graphitron modules in parallel n
 `target/graphitron-model/`, removed by `mvn clean`. Run it when you want to query the facts behind
 a build, for instance after `generate` refused a schema.
 
+`-Dgraphitron.capture.store=<directory>` on the command line makes `capture` write into the store in
+that directory instead, beside whatever other projects' graphs it holds. It is how a tool captures
+a project it does not own, so it is no parameter: nothing in a pom can set it, `<storeDirectory>`
+included. A relative path is resolved against the module. Because nobody sees a mistake made there,
+such a run fails where it would record the wrong graph:
+
+* the module does not use `graphitron-maven-plugin`;
+* an `<execution>` carries configuration the plugin-level block does not, which a goal run from the
+command line is not given: name the execution, as in `graphitron:capture@rewrite-generate`;
+* the store already holds a graph of the same name from another directory.
+
 `dev` keeps its store in your per-user cache, because a session's store is shared: its language
 server and query tools answer from it between builds, so it has to survive a `mvn clean`. That is
 the one case worth a parameter, and xref:#dev-goal-parameters[`<storeDirectory>`] on the `dev` goal
