@@ -1485,8 +1485,13 @@ parallelises a module's tests is priced against that before it is tried.
     step 48 says of sakila-example, and seven of the 17 were the same first run. That run is now made
     once, and each case starts from a copy of what it left, put back in the same directory because the
     record names whole paths. The class alone on the sandbox, the two versions in turn: 105 and 100 s
-    before, 72, 69 and 70 s after, the same seven cases green. What is left is eleven runs, each of
-    which a case is about.
+    before, 72, 69 and 70 s after, the same seven cases green. What is left is eleven runs
+    that finish and one that is refused, each of which a case is about.
+    Open, from the architect's reading: `whatChangedIsNamed` makes four of them, mostly for names
+    `RunInputsTest` already pins, and an edited, missing or added generated file can be put to
+    `LastRun.outdatedBy` on a record made by hand. The goal would keep one run for each of skipped, a
+    changed input, forced, failed and a damaged file put right, and a check that the plugin's own jars
+    and the goal's parameters reach `RunInputs`.
 
 Steps 44 to 46 dissolve before they speed up ("The best performance improvement is a dissolution",
 Alf, 2026-12-05): a check another place enforces is deleted, which *Not in scope* does not forbid,
