@@ -1083,11 +1083,28 @@ consider an sql query a private thing and each emitter should have its own").
   * **A child connection down such a path under a routine's rows is refused** `open` (R1228 session's,
     filed 2026-12-30). Its source key is now the target's, which `CONNECTION_UNDER_HANDED_RESULT`
     refuses. No fixture shows it.
-  * **A tenant-routed child whose key names no parent tenant throws instead of refusing** `open` (R1228
-    session's, filed 2026-12-30). With `TENANT_SLOT` gone such a child (a first hop reversed off a
-    global parent's unique key, not its primary key) reaches the store's load and
-    `FrameConnections.childRouted` throws a generator bug. It should be a stated refusal, or routed; a
-    fixture first.
+  * **A tenant-routed child whose key names no parent tenant is refused** `done` (R1228 session,
+    2026-12-31, landed with the node below). With `TENANT_SLOT` gone such a child reached the store's
+    load and `FrameConnections.childRouted` threw a generator bug. Ruled (Alf, 2026-12-31, relayed from
+    R1274's session): "We never chose generator-bug throws. That's a safety measure the user should
+    never hit. We do defects in the store." No parent-row slot can route it (the source key of a path
+    of several hops is the parent's primary key), so the store refuses it as
+    `TENANT_FAN_OUT_KEY_UNSUPPORTED` at `occurrence-routes`, pinned by `defects/tenant-fan-out-unique-key`
+    over new fixture tables `film_rack` and `rack_slot` (a two-hop path off `film_rack`'s unique
+    `rack_film` refused, the one-hop near miss routed); the throw stays as a safety net naming the
+    defect. The same test put to `ConstructEmission`'s every-row-construct-reached throw: it needs a
+    `ROW` construct on a type no unit reaches, the class the node below closes; no fact document
+    reaches it, not proven unreachable.
+  * **The store states node-only types, routine rows under a connection and an inferred output node
+    id** `done` (R1228 session, 2026-12-31). The three gaps the switch met, which `ProjectionFlip` had
+    hidden by leaving those units to the walk; Alf said yes (2026-12-31, in the planning session) to
+    "at du retter de tre hullene i storen før byttet". A type only `Query.node` reaches gets a
+    `graphitron_result` seed and the node dispatch as its reach (`scenarios/result-node-dispatch`); a
+    connection's node level over a type with no `@table` gets the table its path reaches
+    (`connectionNode`, so `ActorFilm` under `Actor.films` has a unit); an output
+    `@nodeId(typeName:)` with no `@reference` infers the one foreign key, as an argument does. Answers
+    unchanged; generated sources differ only by an identity `ColumnValues.literal` dropped where the
+    column is now stated.
   * **A pivot is stated at its occurrence and projected inline** `open`. A `@pivot` is the census's
     `PIVOT` line, held back because the only pivot fact is the field-grain `graphitron_result_pivot`,
     which L12 marks deprecated with nothing at the occurrence to replace it; `Film` and `FilmActor`
