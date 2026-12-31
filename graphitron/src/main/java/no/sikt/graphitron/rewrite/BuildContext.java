@@ -841,14 +841,6 @@ class BuildContext {
     }
 
     /**
-     * The answer to "would this payload classify as a routine carrier were it not for a
-     * forbidden directive on its data field". Returned by {@link #diagnoseForbiddenCarrierDirective}
-     * so the routine carrier diagnostic can name the offending field and directive
-     * (the {@code @}-prefixed directive name).
-     */
-    public record ForbiddenCarrierDirective(String dataFieldName, String directiveName) {}
-
-    /**
      * Structural detection of a payload's carrier shape. Walks the payload
      * SDL once, accumulating non-errors fields and classifying each into a recognized
      * element kind (Table / Record / Id) or rejecting unrecognized shapes. Errors-shaped
@@ -858,60 +850,26 @@ class BuildContext {
      * <p>The scan is referentially transparent given a frozen schema and types.
      */
     private static final java.util.Set<String> FORBIDDEN_CARRIER_DATA_FIELD_DIRECTIVES = java.util.Set.of(
-        DIR_SERVICE, DIR_REFERENCE, DIR_AS_CONNECTION, DIR_SPLIT_QUERY,
+        DIR_SERVICE, DIR_REFERENCE, DIR_AS_CONNECTION,
         DIR_EXTERNAL_FIELD, DIR_CONDITION, DIR_LOOKUP_KEY,
         DIR_DEFAULT_ORDER, DIR_ORDER_BY);
 
-    // The @service-carrier scan tolerates @splitQuery on the data field. The carrier's
-    // data-field emit already resolves through a PK-keyed follow-up SELECT off the producer's
-    // record (FetcherEmitter's Wrap.TableRecord arm), so @splitQuery adds nothing there, and
-    // dropping the whole carrier over a redundant directive would leave an invalid assembled
-    // schema (dangling payload typeRef). The store warns SPLIT_QUERY_REDUNDANT instead. Routine
-    // carriers keep the strict set.
-    private static final java.util.Set<String> FORBIDDEN_SERVICE_CARRIER_DATA_FIELD_DIRECTIVES =
-        FORBIDDEN_CARRIER_DATA_FIELD_DIRECTIVES.stream()
-            .filter(d -> !d.equals(DIR_SPLIT_QUERY))
-            .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    // @splitQuery is not among them: the data field already re-reads in a query of its own, keyed off
+    // what the producer handed back, so the directive adds nothing there and the store warns
+    // SPLIT_QUERY_REDUNDANT.
 
     /**
-     * The carrier family the structural scan is run for. A named axis (not a flag set)
-     * because the families differ on two coupled policies: the forbidden-directive set on the
-     * data field and the ID-element admission. {@code @service} carriers admit {@code [ID]} (the
-     * data field projects whatever record list the service returned, and the opptak schemas
-     * declare the weaker {@code [ID]} contract) while rejecting Connection; {@code @routine}
-     * carriers keep the strict forbidden set and refuse the ID element outright, at any wrapper,
-     * since a routine write has no key-echo shape at all. A new family extends the enum and gets
-     * exhaustiveness prompts at both policy sites.
+     * The carrier family the structural scan is run for. The families differ in the ID element alone:
+     * a {@code @service} payload admits {@code [ID]} (the data field projects whatever record list the
+     * service returned) while refusing a Connection; a {@code @routine} write encodes no id from its
+     * keys, which the store refuses.
      */
-    private enum CarrierFamily {
-        SERVICE(FORBIDDEN_SERVICE_CARRIER_DATA_FIELD_DIRECTIVES),
-        ROUTINE(FORBIDDEN_CARRIER_DATA_FIELD_DIRECTIVES);
-
-        final java.util.Set<String> forbiddenDataFieldDirectives;
-        CarrierFamily(java.util.Set<String> forbiddenDataFieldDirectives) {
-            this.forbiddenDataFieldDirectives = forbiddenDataFieldDirectives;
-        }
-    }
+    private enum CarrierFamily { SERVICE, ROUTINE }
 
     /**
-     * Whether {@link #scanStructuralPayload} consults the family's forbidden-directive set on
-     * the data field. {@code ENFORCE} is the only policy the public scan methods use.
-     * {@code IGNORE} is consulted
-     * solely by {@link #diagnoseForbiddenCarrierDirective}, to answer "would this admit as a routine
-     * carrier were it not for the forbidden directive". This is an orthogonal, private gate on whether
-     * the family's forbidden set is consulted, not another {@link CarrierFamily}: the family stays
-     * {@code ROUTINE} under {@code IGNORE}, so its other policy axis (ID-element admission) still
-     * applies.
-     */
-    private enum ForbiddenDirectivePolicy { ENFORCE, IGNORE }
-
-    /**
-     * The {@code @service}-carrier scan. The structural walk is the routine carrier's, but
-     * {@code @splitQuery} on the data field does not route the type away from
-     * the carrier mold (on a producer-backed carrier the data field's fetcher already runs a
-     * PK-keyed follow-up SELECT off the producer's record, so the directive is redundant rather
-     * than a different fetcher contract), and an ID-element data field admits the list-of-nullable
-     * {@code [ID]} wrapper (see {@link CarrierFamily}). Consulted by
+     * The {@code @service}-carrier scan. The structural walk is the routine carrier's, but an
+     * ID-element data field admits the list-of-nullable {@code [ID]} wrapper (see
+     * {@link CarrierFamily}). Consulted by
      * {@code TypeBuilder.carrierTableBinding} for {@code ServiceEmitted}-bound candidates
      * and by the {@code @service} classifier's orphan-payload diagnostics.
      */
@@ -921,8 +879,7 @@ class BuildContext {
 
     /**
      * The {@code @routine}-carrier scan: the return shape of a hop-less {@code @routine} Mutation
-     * write, under the strict forbidden-directive set; the family's own policy is the outright ID-element
-     * refusal (see {@link CarrierFamily}). Consulted by the {@code @routine} carrier fork in
+     * write, which holds no ID element (see {@link CarrierFamily}). Consulted by the {@code @routine} carrier fork in
      * {@code FieldBuilder.classifyMutationField}, the {@code RoutineEmitted} grounding in
      * {@code RecordBindingResolver}, and {@code TypeBuilder.carrierBinding}.
      */
@@ -1054,41 +1011,7 @@ class BuildContext {
         return false;
     }
 
-    /**
-     * The would-admit-but-for-the-directive probe: would {@code payloadSdlName} classify
-     * as a routine carrier were it not for a forbidden directive on its data field, and if so, which
-     * directive (on which field) blocked it?
-     *
-     * <p>Re-runs the structural routine scan with the forbidden-directive check disabled
-     * ({@link ForbiddenDirectivePolicy#IGNORE}). If that pass {@code Admit}s, the payload is a
-     * structurally valid routine carrier in every respect except the forbidden directive; the offending
-     * directive is read off the admitted data field (the first
-     * {@link #FORBIDDEN_CARRIER_DATA_FIELD_DIRECTIVES} entry the field carries) and returned,
-     * {@code @}-prefixed.
-     * If the {@code IGNORE} pass {@code Reject}s or is {@code NotApplicable}, the directive is not the
-     * sole blocker (the type has a different or additional problem) and the result is empty, so the
-     * caller falls through to its generic diagnostic. The family stays {@code ROUTINE}, so the question
-     * is specifically "would this admit as a <em>routine</em> carrier", not "under some looser family".
-     */
-    public Optional<ForbiddenCarrierDirective> diagnoseForbiddenCarrierDirective(String payloadSdlName) {
-        if (!(scanStructuralPayload(payloadSdlName, CarrierFamily.ROUTINE, ForbiddenDirectivePolicy.IGNORE)
-                instanceof DmlPayloadScan.Admit admit)) {
-            return Optional.empty();
-        }
-        var dataField = admit.dataField();
-        for (String forbidden : FORBIDDEN_CARRIER_DATA_FIELD_DIRECTIVES) {
-            if (dataField.hasAppliedDirective(forbidden)) {
-                return Optional.of(new ForbiddenCarrierDirective(dataField.getName(), "@" + forbidden));
-            }
-        }
-        return Optional.empty();
-    }
-
     private DmlPayloadScan scanStructuralPayload(String payloadSdlName, CarrierFamily family) {
-        return scanStructuralPayload(payloadSdlName, family, ForbiddenDirectivePolicy.ENFORCE);
-    }
-
-    private DmlPayloadScan scanStructuralPayload(String payloadSdlName, CarrierFamily family, ForbiddenDirectivePolicy policy) {
         if (payloadSdlName == null) return new DmlPayloadScan.NotApplicable();
         var payloadType = schema.getType(payloadSdlName);
         if (!(payloadType instanceof GraphQLObjectType payloadObj)) {
@@ -1109,13 +1032,10 @@ class BuildContext {
             // contract than a payload carrier's data-field path, so their presence routes the
             // type away from the carrier mold. @field is intentionally NOT on this list.
             // Pure-metadata directives (@deprecated, custom directives without
-            // execution semantics) pass through. Skipped under IGNORE so
-            // diagnoseForbiddenCarrierDirective can establish would-admit-but-for-the-directive.
-            if (policy == ForbiddenDirectivePolicy.ENFORCE) {
-                for (String forbidden : family.forbiddenDataFieldDirectives) {
-                    if (f.hasAppliedDirective(forbidden)) {
-                        return new DmlPayloadScan.NotApplicable();
-                    }
+            // execution semantics) pass through.
+            for (String forbidden : FORBIDDEN_CARRIER_DATA_FIELD_DIRECTIVES) {
+                if (f.hasAppliedDirective(forbidden)) {
+                    return new DmlPayloadScan.NotApplicable();
                 }
             }
             String elementTypeName = ((GraphQLNamedType) GraphQLTypeUtil.unwrapAll(f.getType())).getName();
@@ -1130,26 +1050,12 @@ class BuildContext {
                 kind = new DmlElementKind.Table(tbt.table(), elementTypeName);
             } else if (elementType instanceof GraphitronType.ResultType rt && rt.fqClassName() != null) {
                 kind = new DmlElementKind.RecordElement(f.getName());
-            } else if ("ID".equals(elementTypeName)) {
-                // ID-element rules, per carrier family (see CarrierFamily);
-                // test fixtures pin these diagnostic wordings. ROUTINE refuses the element
-                // outright, at any wrapper: a routine write has no key-echo shape at all.
-                if (family == CarrierFamily.ROUTINE) {
+            } else if ("ID".equals(elementTypeName) && family == CarrierFamily.SERVICE) {
+                if (buildWrapper(f) instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.Connection) {
                     return new DmlPayloadScan.Reject(
-                        "carrier field '" + f.getName() + "' has element type 'ID'; the "
-                        + "ID-element data field is the DELETE PK-echo permit, and a routine "
-                        + "write has no PK-echo shape, so a @routine carrier admits no "
-                        + "ID-element data field — use a @table-element data field");
-                }
-                var wrapper = buildWrapper(f);
-                if (wrapper instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.Connection) {
-                    return new DmlPayloadScan.Reject(switch (family) {
-                        case SERVICE -> "single-record carrier field '" + f.getName() + "' has element type 'ID' "
+                        "single-record carrier field '" + f.getName() + "' has element type 'ID' "
                             + "with a Connection wrapper; an @service-carrier ID data field requires "
-                            + "a singleton (ID / ID!) or plain list ([ID] / [ID!] / [ID!]!) wrapper";
-                        case ROUTINE -> throw new IllegalStateException(
-                            "unreachable: the ROUTINE family refuses the ID element outright above");
-                    });
+                            + "a singleton (ID / ID!) or plain list ([ID] / [ID!] / [ID!]!) wrapper");
                 }
                 kind = new DmlElementKind.IdElement();
             } else {

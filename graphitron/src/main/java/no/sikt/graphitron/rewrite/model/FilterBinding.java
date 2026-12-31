@@ -2,7 +2,6 @@ package no.sikt.graphitron.rewrite.model;
 
 import java.util.List;
 import no.sikt.graphitron.model.jooq.ColumnRef;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 
 /**
  * Which table a filter carrier's value predicate binds against: the field's own table, or the
@@ -66,25 +65,4 @@ public sealed interface FilterBinding {
      * {@code Remote} binding requires a non-empty {@code joinPath}.
      */
     record Remote() implements FilterBinding {}
-
-    /**
-     * The one text for "this carrier's value reaches its target through a join, and the rail asking
-     * cannot emit that". The rails the walk still classifies refuse a {@link Remote} binding
-     * independently (UPDATE and the query-side {@code @lookupKey} lookup) and they do not share an
-     * error channel: one takes a bare {@link Rejection} and one a {@link Rejection.AuthorError}
-     * sibling arm that a {@link Rejection.Deferred} does not type-check against. One cause keeps one
-     * identity by sharing this message rather than by forcing one {@code Rejection} instance through
-     * differently-shaped channels. An INSERT and a DELETE are the store's, which refuses the same
-     * carrier as {@code NODE_ID_LANDS_ON_TABLE}.
-     *
-     * @param railDescription what the rail was trying to do with the carrier, as a verb phrase
-     *     ("written on INSERT", "used as a lookup key")
-     */
-    static String remoteBindingUnsupported(String fieldName, String railDescription) {
-        return "field '" + fieldName + "': the FK-target @nodeId reference reaches its target's key"
-            + " columns through a join (the foreign key targets columns other than the NodeType's"
-            + " key columns), so this table holds no column the decoded id can bind against. Being "
-            + railDescription + " needs a key-to-FK-column subquery, which is not implemented;"
-            + " the read-side filter predicate is supported.";
-    }
 }

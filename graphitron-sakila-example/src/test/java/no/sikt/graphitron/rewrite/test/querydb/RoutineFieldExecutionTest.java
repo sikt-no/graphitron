@@ -36,6 +36,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>{@code Actor.recentFilms}: child routine-then-hops (lateral head, name-matched hop out)</li>
  *   <li>{@code Film.castFilms}: hops-then-routine (actor_id is a column of the junction the path stands on)</li>
  *   <li>{@code Film.castRecentFilms}: the sandwich (hops in, CROSS JOIN LATERAL, name-matched hop back out)</li>
+ *   <li>{@code FilmDetailsCarrier.castRecentFilms}: the sandwich under a record a service handed over</li>
+ *   <li>{@code Actor.filmsPicked} / {@code Actor.filmsRatedAny}: an array parameter filled inside the parent's query</li>
+ *   <li>{@code Actor.filmRefs}: a row of the result holding one table-bound field</li>
  *   <li>{@code Actor.filmsSplit} / {@code Actor.recentFilmsSplit}: batched keyed re-query ({@code @splitQuery})</li>
  *   <li>{@code Actor.filmsConnection} / {@code Actor.filmsConnectionSplit} / {@code Actor.recentFilmsConnection}:
  *       child connections, each actor paging its own films in one batch statement, written with
@@ -573,6 +576,73 @@ class RoutineFieldExecutionTest {
             }
             assertThat(nestedOf(films, 1, "castRecentFilms", "description")).containsSubsequence(
                 "A Epic Drama", "A Epic Drama", "A Quirky Comedy", "A Classic Romance");
+        });
+    }
+
+    @Test
+    void aRoutineStepUnderAHandedRecordReadsOffTheRecordsRow() {
+        // The service hands over the films as records holding their columns; each one's chain is read in a
+        // query keyed on it, so the two films answer their own casts.
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, """
+                { filmDetailsBatch(ids: [2, 1]) {
+                    filmId
+                    castRecentFilms(minLength: 50) { filmId description }
+                } }
+                """);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> films = (List<Map<String, Object>>) data.get("filmDetailsBatch");
+            assertThat(films).hasSize(2);
+            for (int film : List.of(1, 2)) {
+                var expected = castFilmsOf(snapshot, film, 50);
+                assertThat(expected).isNotEmpty();
+                assertThat(nestedOf(films, film, "castRecentFilms", "filmId")).as("film " + film)
+                    .containsExactlyElementsOf(expected);
+                assertThat(nestedOf(films, film, "castRecentFilms", "description")).as("film " + film)
+                    .containsExactlyElementsOf(filmColumn(snapshot, expected, "description"));
+            }
+        });
+    }
+
+    @Test
+    void aListFillsARoutinesArrayParameterInsideTheParentsQuery() {
+        // Neither call reads the actor's row, so every actor answers the same films; an empty list of
+        // ids is an empty array, which names no film.
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, """
+                { allActors {
+                    firstName
+                    picked: filmsPicked(ids: [4, 1]) { filmId }
+                    none: filmsPicked(ids: []) { filmId }
+                    rated: filmsRatedAny(ratings: [PG, PG_13]) { filmId }
+                } }
+                """);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> actors = (List<Map<String, Object>>) data.get("allActors");
+            var rated = snapshot.fetch("select film_id from film where rating::text in ('PG', 'PG-13') order by film_id")
+                .getValues(0, Integer.class);
+            assertThat(rated).isNotEmpty();
+            for (var actor : ACTORS) {
+                assertThat(filmIdsOfField(actors, actor, "picked")).as(actor).containsExactly(1, 4);
+                assertThat(filmIdsOfField(actors, actor, "none")).as(actor).isEmpty();
+                assertThat(filmIdsOfField(actors, actor, "rated")).as(actor).containsExactlyElementsOf(rated);
+            }
+        });
+    }
+
+    @Test
+    void aRoutineRowHoldingOneTableFieldReachesItsFilm() {
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, "{ allActors { firstName filmRefs(minLength: 60) { film { filmId } } } }");
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> actors = (List<Map<String, Object>>) data.get("allActors");
+            for (var actor : ACTORS) {
+                @SuppressWarnings("unchecked")
+                var ids = actors.stream().filter(a -> actor.equals(a.get("firstName")))
+                    .flatMap(a -> ((List<Map<String, Map<String, Object>>>) a.get("filmRefs")).stream())
+                    .map(ref -> ref.get("film").get("filmId")).toList();
+                assertCast(snapshot, actor, 60, ids);
+            }
         });
     }
 

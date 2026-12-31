@@ -49,8 +49,6 @@ class RootLookupValidationTest {
     private static final LookupResolution LIST_KEYED_LOOKUP = new LookupResolution.Keyed(LIST_LOOKUP);
     private static final OrderBySpec.Fixed PK_ORDER = new OrderBySpec.Fixed(
         List.of(new OrderBySpec.ColumnOrderEntry(FILM_ID_COL, null, OrderBySpec.SortDirection.ASC, false)), true);
-    private static final String CARDINALITY_MISMATCH =
-        "Field 'Query.filmById': result type does not match input cardinality";
 
     /** One cube cell: a lookup field varying key list-ness, return list-ness and filter list-ness. */
     private static QueryTableField cell(LookupResolution keyed, boolean listReturn, List<WhereFilter> filters) {
@@ -83,12 +81,10 @@ class RootLookupValidationTest {
 
     enum Case implements ValidatorCase {
 
-        // The cardinality cube, exhaustive over key list-ness x return list-ness x non-key-filter
-        // list-ness. A generated column filter beside the lookup keys is legal at every cell: the
-        // keys ride the VALUES join and the filter composes in the WHERE beside it. The verdict is
-        // the key axis against the return wrapper alone, so the filter column below never changes
-        // it — which is exactly what the four LIST_FILTER cells pin, since the cardinality read
-        // used to OR the filter's list-ness in and made two of them disagree with their siblings.
+        // The cells of key list-ness x return list-ness the store admits, each x non-key-filter
+        // list-ness. A generated column filter beside the lookup keys is legal at every one: the keys
+        // ride the VALUES join and the filter composes in the WHERE beside it, a list or not. The
+        // cells where the key and the return disagree are the store's to refuse.
 
         SCALAR_KEY_SINGLE_RETURN_NO_FILTER("scalar key, single return, no filter — valid",
             cell(KEYED_LOOKUP, false, List.of()),
@@ -101,30 +97,6 @@ class RootLookupValidationTest {
         SCALAR_KEY_SINGLE_RETURN_LIST_FILTER("scalar key, single return, list filter — valid",
             cell(KEYED_LOOKUP, false, List.of(columnFilter("title", false, true))),
             List.of()),
-
-        SCALAR_KEY_LIST_RETURN_NO_FILTER("scalar key, list return, no filter — cardinality mismatch",
-            cell(KEYED_LOOKUP, true, List.of()),
-            List.of(CARDINALITY_MISMATCH)),
-
-        SCALAR_KEY_LIST_RETURN_SCALAR_FILTER("scalar key, list return, scalar filter — cardinality mismatch",
-            cell(KEYED_LOOKUP, true, List.of(columnFilter("title", false, false))),
-            List.of(CARDINALITY_MISMATCH)),
-
-        SCALAR_KEY_LIST_RETURN_LIST_FILTER("scalar key, list return, list filter — cardinality mismatch",
-            cell(KEYED_LOOKUP, true, List.of(columnFilter("title", false, true))),
-            List.of(CARDINALITY_MISMATCH)),
-
-        LIST_KEY_SINGLE_RETURN_NO_FILTER("list key, single return, no filter — cardinality mismatch",
-            cell(LIST_KEYED_LOOKUP, false, List.of()),
-            List.of(CARDINALITY_MISMATCH)),
-
-        LIST_KEY_SINGLE_RETURN_SCALAR_FILTER("list key, single return, scalar filter — cardinality mismatch",
-            cell(LIST_KEYED_LOOKUP, false, List.of(columnFilter("title", false, false))),
-            List.of(CARDINALITY_MISMATCH)),
-
-        LIST_KEY_SINGLE_RETURN_LIST_FILTER("list key, single return, list filter — cardinality mismatch",
-            cell(LIST_KEYED_LOOKUP, false, List.of(columnFilter("title", false, true))),
-            List.of(CARDINALITY_MISMATCH)),
 
         LIST_KEY_LIST_RETURN_NO_FILTER("list key, list return, no filter — valid",
             cell(LIST_KEYED_LOOKUP, true, List.of()),

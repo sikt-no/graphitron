@@ -758,8 +758,8 @@ public class GraphitronSchemaBuilder {
             // The second producing-edge verdict, on the same terms: a hop-less @routine read's
             // return type is bound to the routine's result whether or not the author restated that
             // as a @table. Also registry-free and also idempotent, so the same edge-order argument
-            // holds; the two never both answer, the routine grounding skipping a carrier-shaped
-            // return.
+            // holds; the two never both answer for one field, a payload being what a field of
+            // Query returns and a routine's rows what any other one does; the store refuses a type that is both.
             verdict = typeBuilder.routineReturnVerdict(name);
         }
         if (verdict == null) return;

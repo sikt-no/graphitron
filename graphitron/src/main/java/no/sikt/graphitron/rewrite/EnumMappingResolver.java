@@ -101,6 +101,11 @@ final class EnumMappingResolver {
         return new CallSiteExtraction.Direct();
     }
 
+    private static IllegalStateException listKey(String typeName, String fieldName) {
+        return new IllegalStateException("the @lookupKey field '" + typeName + "." + fieldName + "' is a list,"
+            + " which the store refuses as LOOKUP_KEY_LIST_FIELD_UNSUPPORTED before the walk reads it");
+    }
+
     /**
      * Builds one {@link InputColumnBindingGroup} per admissible field in an already-resolved
      * input-field list, for a query-side {@code @lookupKey} argument; the directive gates this
@@ -121,10 +126,7 @@ final class EnumMappingResolver {
             switch (resolved) {
                 case InputField.ColumnBackedField cf -> {
                     if (cf.list()) {
-                        errors.add("input type '" + cf.parentTypeName() + "' field '" + cf.name()
-                            + "': list-typed input field is not supported in this binding position; "
-                            + "move list cardinality to the outer argument");
-                        continue;
+                        throw listKey(cf.parentTypeName(), cf.name());
                     }
                     // The binding-group fork is arity-gated on the carrier's own isComposite():
                     // a composite carrier is a decoded node-key tuple (NodeIdDecodeKeys by the
@@ -168,19 +170,12 @@ final class EnumMappingResolver {
                     // pairs slot-for-slot with the decoded record's value<i+1>() accessors, same
                     // DecodedRecordGroup as the same-table composite arm.
                     if (!(crf.binding() instanceof FilterBinding.Local(var ownTableColumns))) {
-                        // Unreachable: FieldBuilder.classifyPlainLookupKeyArg, the one caller, gates
-                        // a Remote-bound carrier off this rail. Throwing keeps that gate the single
-                        // decision point; this method accumulates prose into `errors` and has no
-                        // typed channel to report the deferral through.
-                        throw new IllegalStateException("lookup binding walk reached a remote-bound"
-                            + " reference carrier '" + crf.name() + "'; the lookup-rail gate should"
-                            + " have rejected it");
+                        throw new IllegalStateException("the @lookupKey field '" + crf.parentTypeName() + "."
+                            + crf.name() + "' names a column over a path, which the store refuses as"
+                            + " LOOKUP_KEY_REFERENCE_UNSUPPORTED before the walk reads it");
                     }
                     if (crf.list()) {
-                        errors.add("input type '" + crf.parentTypeName() + "' field '" + crf.name()
-                            + "': list-typed input field is not supported in this binding position; "
-                            + "move list cardinality to the outer argument");
-                        continue;
+                        throw listKey(crf.parentTypeName(), crf.name());
                     }
                     if (crf.isComposite()) {
                         var recordBindings = new ArrayList<InputColumnBinding.RecordBinding>();

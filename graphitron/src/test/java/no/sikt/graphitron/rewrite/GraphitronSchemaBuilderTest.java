@@ -7,7 +7,6 @@ import graphql.schema.idl.SchemaParser;
 import graphql.schema.idl.TypeDefinitionRegistry;
 import no.sikt.graphitron.model.diagnostics.RejectionKind;
 import no.sikt.graphitron.rewrite.model.ParentCorrelation;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.ChildField.ColumnBackedField;
 import no.sikt.graphitron.rewrite.model.ChildField.ErrorsField;
@@ -4954,17 +4953,6 @@ class GraphitronSchemaBuilderTest {
                 assertThat(arg.targetColumn().columnClass()).isNotEmpty();
             }),
 
-        LOOKUP_FIELD_PLAIN_SCALAR_ARG(
-            "lookup field list arg with no matching column → UnclassifiedField, its column miss the store's COLUMN_UNRESOLVED",
-            """
-            type Film @table(name: "film") { title: String }
-            type Query { filmById(unknownColumn: [String] @lookupKey): [Film!]! }
-            """,
-            schema -> {
-                assertThat(schema.field("Query", "filmById"))
-                    .isInstanceOf(UnclassifiedField.class);
-            }),
-
         LOOKUP_FIELD_PLAIN_INPUT_TYPE_ARG_ADMITS_EVERY_FIELD(
             "R144: lookup field whose plain input type has admissible carriers and arg-level @lookupKey → QueryTableField; the input stays a plain PojoInputType and every admissible input field becomes a binding against the consumer's table (filter-by-default)",
             """
@@ -5462,27 +5450,6 @@ class GraphitronSchemaBuilderTest {
     }
 
     @Test
-    void routineArgMappingNamingNonParameterRejects() {
-        // The left-hand-side check the routine side never had. Before routing, a misspelled
-        // target was silently dropped and the author was told something about the right-hand
-        // side of an entry they did not write.
-        var schema = build(TILGANG_TYPE + """
-            type Film @table(name: "film") {
-              title: String
-              tilganger(env: String!, serviceId: String!, feideId: String!): [Tilgang!]
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr",
-                         argMapping: "pEnvv: env, pServiceId: serviceId, pFeideId: feideId")
-            }
-            type Query { film: Film }
-            """);
-        var f = (UnclassifiedField) schema.field("Film", "tilganger");
-        assertThat(f.reason())
-            .contains("argMapping names parameter 'pEnvv'")
-            .contains("is not an IN parameter")
-            .contains("pEnv"); // candidate hint points at the parameter that was meant
-    }
-
-    @Test
     void splitQueryOnCorrelatedRoutineChildClassifiesAsBatchedTableField() {
         // Batched form: @splitQuery forces the keyed re-query anchor, and a routine-headed
         // chain's batch key IS the routine's column-bound inputs — the SourceColumn bindings
@@ -5532,22 +5499,6 @@ class GraphitronSchemaBuilderTest {
     }
 
     @Test
-    void lookupKeyOnRoutineChildStillDefers() {
-        var schema = build(TILGANG_TYPE + """
-            type Film @table(name: "film") {
-              title: String
-              tilganger(serviceId: String!, feideId: [String!]! @lookupKey): [Tilgang] @splitQuery
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr",
-                         argMapping: "pEnv: $source.title, pServiceId: serviceId, pFeideId: feideId")
-            }
-            type Query { film: Film }
-            """);
-        var f = (UnclassifiedField) schema.field("Film", "tilganger");
-        assertThat(f.rejection()).isInstanceOf(Rejection.Deferred.class);
-        assertThat(f.reason()).contains("@lookupKey on a routine-backed child field");
-    }
-
-    @Test
     void bareNameBindsTheArgumentEvenWhereAColumnSharesItsName() {
         // title is an argument of the field and a column of film. A bare name never binds a
         // column, so pEnv reads the argument and a new column could not change the call.
@@ -5584,28 +5535,6 @@ class GraphitronSchemaBuilderTest {
         var f = (BatchedTableField) schema.field("Actor", "films");
         assertThat(f.returnType().wrapper()).isInstanceOf(FieldWrapper.Connection.class);
         assertThat(f.pagination()).isNotNull();
-    }
-
-    @Test
-    void columnBoundParameterTypeMismatchRejectsAsStructural() {
-        // pEnv is TEXT (java.lang.String); film_id is an Integer column. The emitted call
-        // passes the column's Field to the routine's Field overload, so the boxed Java types
-        // must match — this would otherwise be a javac error in the generated source.
-        var schema = build(TILGANG_TYPE + """
-            type Film @table(name: "film") {
-              title: String
-              tilganger(serviceId: String!, feideId: String!): [Tilgang!]
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr",
-                         argMapping: "pEnv: $source.film_id, pServiceId: serviceId, pFeideId: feideId")
-            }
-            type Query { film: Film }
-            """);
-        var f = (UnclassifiedField) schema.field("Film", "tilganger");
-        assertThat(f.rejection()).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(f.reason())
-            .contains("java.lang.String")
-            .contains("java.lang.Integer")
-            .contains("must match the routine parameter's");
     }
 
     // ===== Routine-chain classification edges (D1 root-position gate, D2 conflict table) =====
@@ -5725,68 +5654,6 @@ class GraphitronSchemaBuilderTest {
         var f = (MutationField.MutationRoutineWriteRecordField) schema.field("Mutation", "filmsForActor");
         assertThat(f.dataFieldArrival()).isEqualTo(Arity.MANY);
         assertThat(f.targetTable().tableName()).isEqualToIgnoringCase("film");
-    }
-
-    @Test
-    void mutationRoutineCarrierReferenceOnDataFieldLandsPointedDeferred() {
-        // A data field carrying @reference is the explicit path declaration, the follow-up's
-        // question: the would-admit-but-for-the-directive probe lands a pointed typed Deferred
-        // naming it, instead of the generic non-carrier fallthrough.
-        var schema = build("""
-            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-            type RentFilmPayload {
-              rental: Rental @reference(path: [{table: "rental"}])
-            }
-            type Query { rental: Rental }
-            type Mutation {
-              rentFilm(inventoryId: Int!, customerId: Int!): RentFilmPayload
-                @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Mutation", "rentFilm");
-        assertThat(f.rejection()).isInstanceOf(Rejection.Deferred.class);
-        assertThat(f.reason())
-            .contains("@reference on a routine carrier's data field ('rental')")
-            .contains("explicit");
-    }
-
-    @Test
-    void mutationRoutineCarrierIdElementDataFieldRejectsWithRoutineWording() {
-        // The ID-element data field is the DELETE PK-echo permit; a routine write has no
-        // PK-echo shape, so the ROUTINE carrier family refuses the element outright.
-        var schema = build("""
-            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-            type RentFilmPayload { rentalId: ID }
-            type Query { rental: Rental }
-            type Mutation {
-              rentFilm(inventoryId: Int!, customerId: Int!): RentFilmPayload
-                @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Mutation", "rentFilm");
-        assertThat(f.reason())
-            .contains("element type 'ID'")
-            .contains("routine write has no PK-echo shape");
-    }
-
-    @Test
-    void mutationRoutineChainNamingScalarFunctionDefersOffNonTableValuedArm() {
-        // D2 — a routine name that exists in the schema but is not table-valued (here the
-        // scalar rental_count_for_customer) routes off JooqCatalog's NonTableValuedRoutine
-        // resolution arm to the result-shapes Deferred: the author named a real routine whose
-        // call surface is the follow-up's work, not a typo.
-        var schema = build("""
-            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-            type Query { rental: Rental }
-            type Mutation {
-              countRentals(customerId: Int!): [Rental!]!
-                @routine(name: "rental_count_for_customer", argMapping: "pCustomerId: customerId")
-                @reference(path: [{table: "rental"}])
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Mutation", "countRentals");
-        assertThat(f.rejection()).isInstanceOf(Rejection.Deferred.class);
-        assertThat(f.reason()).contains("not table-valued");
     }
 
     @Test

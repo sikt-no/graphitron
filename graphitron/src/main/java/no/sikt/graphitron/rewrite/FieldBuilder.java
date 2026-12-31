@@ -148,22 +148,6 @@ class FieldBuilder {
 
     private static final Logger LOG = LoggerFactory.getLogger(FieldBuilder.class);
 
-    /**
-     * Deferral prose for a hop-less {@code @routine} on a Mutation root field whose return
-     * provides no re-read anchor, landed by {@link #classifyMutationField}'s {@code @routine}
-     * fork after the carrier scan declines. The multi-node chain classifies via
-     * {@link #classifyMutationRoutineChain}; the payload-carrier return classifies via the
-     * carrier fork ({@link MutationField.MutationRoutineWriteRecordField}). What still defers
-     * is the shape with no hop on the field <em>and</em> no payload data field to carry one —
-     * void, scalar, OUT-parameter binding, and non-carrier Object returns — a recognised
-     * capability gap, not an authoring error.
-     */
-    private static final String MUTATION_SINGLE_NODE_ROUTINE_DEFERRAL =
-        "@routine on a Mutation field with no @reference hop and no payload data field to carry "
-        + "one has no anchor to re-read the response from; the remaining result shapes (void / "
-        + "scalar / OUT-parameter binding / non-carrier Objects) are a recognised capability "
-        + "gap, not an authoring error, and do not emit yet";
-
     private final BuildContext ctx;
     private final ServiceCatalog svc;
     private final RoutineDirectiveResolver routineResolver;
@@ -1333,25 +1317,6 @@ class FieldBuilder {
                 + String.join("', '", unbound) + "' name no column of table '" + rt.tableName()
                 + "', which the store refuses as COLUMN_UNRESOLVED before the walk reads it");
         }
-        // The lookup rail's binding gate. A LookupKeyField's admissibility used to be a type fact,
-        // but a reference carrier now qualifies per instance: the lookup shape is a VALUES join over
-        // columns on `rt`, and a Remote-bound carrier names none. This is the gate rather than
-        // TableInputArg.of (a pure factory on a model record, with no diagnostic channel and no verb
-        // to tell the lookup route from the INSERT one that shares it) or buildLookupBindings (which
-        // accumulates prose into a List<String> and cannot carry a typed rejection).
-        for (var f : resolvedFields) {
-            if (f instanceof InputField.ColumnBackedReferenceField crf) {
-                switch (crf.binding()) {
-                    case FilterBinding.Local ignored -> { }
-                    case FilterBinding.Remote ignored -> {
-                        return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
-                            Rejection.deferred("@lookupKey argument '" + name + "' "
-                                + FilterBinding.remoteBindingUnsupported(crf.name(),
-                                    "used as a @lookupKey column")));
-                    }
-                }
-            }
-        }
         var bindings = enumMappingResolver.buildLookupBindings(resolvedFields, errors);
         return ArgumentRef.InputTypeArg.TableInputArg.of(
             name, typeName, nonNull, list, rt, bindings, argCondition, resolvedFields);
@@ -1469,12 +1434,14 @@ class FieldBuilder {
         // Scalar NodeId @lookupKey args fold onto ColumnMapping carrying ScalarLookupArg
         // with NodeIdDecodeKeys.ThrowOnMismatch.
         if (hasLookupKeyAnywhere(fieldDef) && lookup instanceof LookupResolution.None) {
-            // Prefer the specific binding-failure reason (e.g. @lookupKey on a @reference field)
-            // when buildLookupBindings recorded one; fall back to the generic unresolved-key error.
-            Rejection r = errors.isEmpty()
-                ? Rejection.structural("@lookupKey is declared but no argument resolved to a lookup column")
-                : foldRejections(errors);
-            return new TableFieldComponents.Rejected(r);
+            // A binding failure buildLookupBindings recorded says why; a key naming no column is the
+            // store's.
+            if (errors.isEmpty()) {
+                throw new IllegalStateException("no @lookupKey argument of " + parentTypeName + "."
+                    + fieldDef.getName() + " names a column of '" + rt.tableName() + "', which the store refuses"
+                    + " as COLUMN_UNRESOLVED or LOOKUP_KEY_UNBOUND before the walk reads it");
+            }
+            return new TableFieldComponents.Rejected(foldRejections(errors));
         }
         // Recorded only for a surface that projects, with its final filter list, so a rejected
         // field leaves no row.
@@ -2460,11 +2427,10 @@ class FieldBuilder {
                     + " starting with @reference, which the store refuses as ROOT_REFERENCE_WITHOUT_ROUTINE"
                     + " before the walk reads it");
             }
-            // A second routine node needs the multi-lateral emit and stays typed Deferred, at
-            // root and child positions alike.
             if (routineApplications > 1) {
-                return new UnclassifiedField(parentTypeName, name, location, Rejection.deferred(
-                    "a table chain with more than one routine node classifies but does not emit yet"));
+                throw new IllegalStateException("the chain on " + parentTypeName + "." + name + " calls "
+                    + routineApplications + " routines, which the store refuses as MULTIPLE_ROUTINE_NODES"
+                    + " before the walk reads it");
             }
             if (isMutationWriteChain) {
                 return classifyMutationRoutineChain(fieldDef, parentTypeName, name, location);
@@ -2575,11 +2541,9 @@ class FieldBuilder {
      * classifies once, and the path's seat derives from it. A return that scans as a routine
      * carrier ({@link BuildContext#scanStructuralRoutineCarrierPayload}) with a
      * {@code Table}-element data field classifies as
-     * {@link MutationField.MutationRoutineWriteRecordField}; everything else keeps the typed
-     * {@code Deferred} ({@link #MUTATION_SINGLE_NODE_ROUTINE_DEFERRAL}). The captured pairs are
-     * read off the {@code RoutineEmitted} binding (derived once at grounding), never re-derived
-     * here; when no binding grounded, the pair derivation is re-invoked only to surface its
-     * typed failure as the field's rejection.
+     * {@link MutationField.MutationRoutineWriteRecordField}; every other return is a stored defect.
+     * The captured pairs are read off the {@code RoutineEmitted} binding (derived once at
+     * grounding), never re-derived here.
      */
     private GraphitronField classifyMutationRoutineCarrier(GraphQLFieldDefinition fieldDef,
             String parentTypeName, String name, SourceLocation location) {
@@ -2594,35 +2558,17 @@ class FieldBuilder {
                 + " returns a @table type with no step out of its routine's result, which the store"
                 + " defers as ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED before the walk reads it");
         }
-        return switch (ctx.scanStructuralRoutineCarrierPayload(elementTypeName)) {
-            case BuildContext.DmlPayloadScan.Admit admit ->
-                classifyAdmittedRoutineCarrier(fieldDef, parentTypeName, name, location,
-                    elementTypeName, returnType, admit);
-            case BuildContext.DmlPayloadScan.Reject reject ->
-                new UnclassifiedField(parentTypeName, name, location,
-                    Rejection.structural(reject.reason()));
-            case BuildContext.DmlPayloadScan.NotApplicable ignored -> {
-                // Would-admit-but-for-the-directive probe: @reference on the data field is the
-                // explicit path declaration, one follow-up question (single- and multi-hop
-                // alike), so it gets a pointed typed Deferred instead of the generic
-                // non-carrier fallthrough. The probe's family question ("would this admit as a
-                // DML carrier") transfers: the routine family shares the strict forbidden set.
-                var forbidden = ctx.diagnoseForbiddenCarrierDirective(elementTypeName);
-                if (forbidden.isPresent()
-                        && ("@" + DIR_REFERENCE).equals(forbidden.get().directiveName())) {
-                    yield new UnclassifiedField(parentTypeName, name, location,
-                        Rejection.deferred(
-                            "@reference on a routine carrier's data field ('"
-                            + forbidden.get().dataFieldName() + "') declares an explicit "
-                            + "data-field path, which is not yet supported at any hop count; "
-                            + "the shipped shape is the implicit single name-matched hop on a "
-                            + "directiveless data field — remove @reference, or wait for the "
-                            + "explicit-path follow-up"));
-                }
-                yield new UnclassifiedField(parentTypeName, name, location,
-                    Rejection.deferred(MUTATION_SINGLE_NODE_ROUTINE_DEFERRAL));
-            }
-        };
+        if (!(ctx.scanStructuralRoutineCarrierPayload(elementTypeName) instanceof BuildContext.DmlPayloadScan.Admit admit)) {
+            throw new IllegalStateException("the routine write " + parentTypeName + "." + name + " returns '"
+                + elementTypeName + "', which re-reads no one table of its own rows and the store refuses as"
+                + " WRITE_RETURN_UNSUPPORTED, RESULT_SHAPES_CONFLICT or, under it,"
+                + " WRITE_RESULT_HOLDS_ONLY_KEYS, WRITE_DATA_FIELD_DIRECTIVE,"
+                + " ROUTINE_WRITE_RE_READ_PATH_UNSUPPORTED,"
+                + " ROUTINE_WRITE_SEVERAL_RE_READS_UNSUPPORTED or ROUTINE_WRITE_NODE_ID_FROM_KEYS_UNSUPPORTED"
+                + " before the walk reads it");
+        }
+        return classifyAdmittedRoutineCarrier(fieldDef, parentTypeName, name, location,
+            elementTypeName, returnType, admit);
     }
 
     /**
@@ -2645,13 +2591,7 @@ class FieldBuilder {
                 + admit.element().getClass().getSimpleName());
         }
 
-        var node = routineResolver.resolveCarrierNode(parentTypeName, fieldDef);
-        if (node instanceof RoutineDirectiveResolver.NodeResolved.Rejected rejected) {
-            throw new IllegalStateException("@routine mutation field '" + parentTypeName + "." + name + "': "
-                + rejected.rejection().message() + ", which the store refuses at the root routine's binding"
-                + " before the walk reads it");
-        }
-        var resolvedNode = (RoutineDirectiveResolver.NodeResolved.Node) node;
+        var resolvedNode = routineResolver.resolveCarrierNode(parentTypeName, fieldDef);
 
         var binding = routineEmittedBinding(payloadName);
         if (binding.isEmpty()) {
@@ -2697,16 +2637,14 @@ class FieldBuilder {
      * inputs; see {@link #deriveSplitQuerySource}); the single-application case is the
      * degenerate chain {@code [Hop(RoutineCall, Lateral)]}.
      *
-     * <p>{@code @lookupKey} composition and non-table-backed parents classify as typed
-     * {@code Deferred} and do not emit.
+     * <p>{@code @lookupKey} composition is the store's to refuse. A field under a record handed over,
+     * whose parent is bound to no table here, is the store's whole: it reads the rows in a query of
+     * their own or refuses them.
      */
     private GraphitronField classifyChildRoutineChain(GraphQLFieldDefinition fieldDef,
             String parentTypeName, GraphitronType parentType, String name, SourceLocation location) {
-        // The walk needs the implicit head to start from, so this gate precedes it.
         if (!(parentType instanceof TableBackedType tbt) || parentType instanceof TableInterfaceType) {
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.deferred(
-                "a child-positioned @routine under a non-table-backed parent classifies "
-                + "but does not emit yet"));
+            return new StoreOwnedField(parentTypeName, name, location);
         }
         return switch (walkRoutineChain(fieldDef, parentTypeName, name, tbt.table(),
                 RoutineDirectiveResolver.Seat.READ)) {
@@ -2719,8 +2657,8 @@ class FieldBuilder {
                         + " table, which the store refuses as NO_ROUTE_TO_TARGET before the walk reads it");
                 }
                 if (hasLookupKeyAnywhere(fieldDef)) {
-                    yield new UnclassifiedField(parentTypeName, name, location, Rejection.deferred(
-                        "@lookupKey on a routine-backed child field classifies but does not emit yet"));
+                    throw new IllegalStateException("@lookupKey on the routine read " + parentTypeName + "." + name
+                        + ", which the store refuses as ROUTINE_LOOKUP_DEFERRED before the walk reads it");
                 }
                 // A child connection is always fetched in a query of its own, @splitQuery
                 // written or not, so the connection wrapper forces the batched keyed re-query
@@ -2774,7 +2712,7 @@ class FieldBuilder {
      * caller carries the routine as the chain's start node.
      */
     private sealed interface ChainWalk {
-        record Ok(List<JoinStep> steps, RoutineDirectiveResolver.Resolved.TableBound tb)
+        record Ok(List<JoinStep> steps, RoutineDirectiveResolver.TableBound tb)
                 implements ChainWalk {
             /** The chain's last node — the routine result when no hop follows the routine. */
             TableRef terminusTable() {
@@ -2800,7 +2738,7 @@ class FieldBuilder {
      * aliasing; the {@code @routine} application resolves with the running source as its
      * standing table (a parameter may bind one of its columns) and contributes the lateral
      * routine hop. Exactly one {@code @routine} application is the caller's guarantee
-     * (multi-routine chains land typed {@code Deferred} upstream).
+     * (the store refuses a chain of several).
      */
     private ChainWalk walkRoutineChain(GraphQLFieldDefinition fieldDef, String parentTypeName,
             String name, TableRef headTable, RoutineDirectiveResolver.Seat seat) {
@@ -2810,18 +2748,14 @@ class FieldBuilder {
         boolean isList = buildWrapper(fieldDef).isList();
         var steps = new ArrayList<JoinStep>();
         TableRef runningSource = headTable;
-        RoutineDirectiveResolver.Resolved.TableBound tb = null;
+        RoutineDirectiveResolver.TableBound tb = null;
         int stepIndex = 0;
         for (int i = 0; i < applications.size(); i++) {
             var application = applications.get(i);
             if (DIR_ROUTINE.equals(application.getName())) {
-                var resolved = routineResolver.resolve(parentTypeName, fieldDef,
+                tb = routineResolver.resolve(parentTypeName, fieldDef,
                     /*isRoot=*/headTable == null,
                     runningSource == null ? null : runningSource.tableName());
-                if (resolved instanceof RoutineDirectiveResolver.Resolved.Rejected r) {
-                    return new ChainWalk.Rejected(r.rejection());
-                }
-                tb = (RoutineDirectiveResolver.Resolved.TableBound) resolved;
                 if (runningSource != null) {
                     // A previous node exists: the routine joins in as a lateral hop, correlated
                     // through its call arguments against that node.
@@ -3235,9 +3169,8 @@ class FieldBuilder {
 
         // Only the hop-less shape reaches here (the multi-node chain classifies for real in
         // classifyField's interception, landing MutationRoutineWriteField). The carrier scan
-        // runs first: a payload-carrier return classifies as the new carrier shape
-        // (MutationRoutineWriteRecordField); everything else keeps the typed Deferred (see
-        // MUTATION_SINGLE_NODE_ROUTINE_DEFERRAL).
+        // reads the payload it returns, as a MutationRoutineWriteRecordField; every other return is
+        // the store's to refuse.
         if (fieldDef.hasAppliedDirective(DIR_ROUTINE)) {
             return classifyMutationRoutineCarrier(fieldDef, parentTypeName, name, location);
         }

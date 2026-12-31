@@ -599,8 +599,10 @@ final class RecordBindingResolver {
      * return the author bound with {@code @table}, a non-object return, a chain landing past the
      * routine (the walk's), a second routine node (deferred at classification anyway), the mutation
      * root (whose {@code @routine}-terminal seat is the payload carrier's, whose rows are what the
-     * data field re-reads rather than what the field returns), a carrier-shaped return reached from
-     * anywhere else, and a routine name that resolves to no table-valued function.
+     * data field re-reads rather than what the field returns), a payload returned at the query root,
+     * whose data field re-reads the routine's rows the same way, and a routine name that resolves to no
+     * table-valued function. Below the roots no return is a payload: one holding a table-bound field
+     * and nothing else is the routine's row, and the field a child of it.
      */
     private void groundRoutineReturnType(GraphQLObjectType parent, GraphQLFieldDefinition field) {
         if (ctx.isMutationRoot(parent.getName())) return;
@@ -614,7 +616,7 @@ final class RecordBindingResolver {
         if (returnSdl == null) return;
         if (!(ctx.schema.getType(returnSdl) instanceof GraphQLObjectType returnObj)) return;
         if (returnObj.hasAppliedDirective(DIR_TABLE)) return;
-        if (ctx.scanStructuralRoutineCarrierPayload(returnSdl)
+        if (ctx.isQueryRoot(parent.getName()) && ctx.scanStructuralRoutineCarrierPayload(returnSdl)
                 instanceof BuildContext.DmlPayloadScan.Admit) return;
 
         GraphQLAppliedDirective dir = field.getAppliedDirective(DIR_ROUTINE);

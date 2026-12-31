@@ -3489,6 +3489,13 @@ type FilmDetailsCarrier {
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ])
+    # A routine step off a film a @service handed over: the films its cast plays in of at least that
+    # length, read in a query of their own keyed on the handed film.
+    castRecentFilms(minLength: Int!): [Film!]
+        @reference(path: [{table: "film_actor"}])
+        @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+        @reference(path: [{table: "film"}])
+        @defaultOrder(primaryKey: true)
     # A path naming only the table: its one step rides inventory_film_id_fkey, inferred, and is
     # keyed on the handed film's primary key as a written key's path is.
     inventories: [Inventory!]! @reference(path: [{table: "inventory"}]) @defaultOrder(primaryKey: true)
@@ -4135,6 +4142,20 @@ type Actor implements Searchable @table(name: "actor") {
             argMapping: "pActorId: $source.actor_id, pMinLength: minLength"
         )
         @reference(path: [{table: "film"}])
+    # A list of ids and a list of enum values, each filling a routine's array parameter from inside the
+    # actor's own query: the ids as an array of them, the ratings as an array of the routine's enum.
+    filmsPicked(ids: [Int!]!): [Film!]
+        @routine(name: "films_by_ids", argMapping: "pFilmIds: ids")
+        @reference(path: [{table: "film"}])
+        @defaultOrder(primaryKey: true)
+    filmsRatedAny(ratings: [MpaaRating!]!): [Film!]
+        @routine(name: "films_rated_any", argMapping: "pRatings: ratings")
+        @reference(path: [{table: "film"}])
+        @defaultOrder(primaryKey: true)
+    # The routine's rows as a type whose one field is table-bound: a row of the result, not a payload.
+    filmRefs(minLength: Int!): [ActorFilmRef!]
+        @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+        @defaultOrder(fields: [{name: "film_id"}])
     # A field under a child routine's result that reaches a table: ActorFilmCard.film takes its film
     # off films_for_actor's rows by the name-matched film_id. A child @routine is a step of the path in
     # either spelling, so the inline list and its @splitQuery twin answer the same cards.
@@ -4216,6 +4237,11 @@ type KeyedCategoryFilmCountsEdge {
 type ActorFilmCard {
     filmId: Int  @field(name: "FILM_ID")
     film:   Film
+}
+
+# The result of films_for_actor under Actor.filmRefs, holding nothing but the film it reaches.
+type ActorFilmRef {
+    film: Film
 }
 
 # Plain-object nesting type. No @table, no @record. Nested under Film.summary; the

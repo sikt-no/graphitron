@@ -1,11 +1,9 @@
 package no.sikt.graphitron.rewrite;
 
 import graphql.schema.GraphQLFieldDefinition;
-import no.sikt.graphitron.model.diagnostics.ValidationError;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
 import no.sikt.graphitron.rewrite.model.ParamSource;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.rewrite.model.ReturnTypeRef;
 import no.sikt.graphitron.rewrite.model.RoutineRef;
 import no.sikt.graphitron.model.jooq.ColumnRef;
@@ -14,73 +12,40 @@ import no.sikt.graphitron.model.jooq.TableRef;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_ARGMAPPING;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_NAME;
-import static no.sikt.graphitron.rewrite.BuildContext.DIR_CONDITION;
-import static no.sikt.graphitron.rewrite.BuildContext.DIR_FIELD;
-import static no.sikt.graphitron.rewrite.BuildContext.DIR_REFERENCE;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_ROUTINE;
 import static no.sikt.graphitron.rewrite.BuildContext.baseTypeName;
 import no.sikt.graphitron.model.grammar.ArgMappingSigil;
 import no.sikt.graphitron.model.jooq.JooqCatalog;
 
 /**
- * Resolves {@code @routine} on a field into a sealed {@link Resolved} the caller switches on.
- * Day-one resolves the
- * table-valued read function:
- *
- * <ul>
- *   <li>Shape invariant: the return type must be table-bound (a
- *       {@link ReturnTypeRef.TableBoundReturnType}), which for a hop-less read the routine's own
- *       result already makes it ({@link TypeBuilder#routineReturnVerdict}), so {@code @table} on
- *       such a return is redundant rather than demanded. The Connection-wrapper verdicts and the
- *       terminus rule are chain-level facts, evaluated by the caller over the landed chain.</li>
- *   <li>{@link JooqCatalog#resolveTableValuedFunction} resolves the routine name to a catalog
- *       table-valued function and its {@code Routines}-class call surface. The deferred scalar-read
- *       and procedure-write forks reject here (they do not resolve as table-valued functions),
- *       honouring "validator mirrors classifier invariants" — they fail at validate time, not emit.</li>
- *   <li>IN-parameter binding: each routine parameter (in declaration order) binds to a GraphQL field
- *       argument via {@code argMapping} (identity for unmentioned). A parameter binding to an absent
- *       field argument is a typed rejection.</li>
- * </ul>
+ * Resolves {@code @routine} on a field the store has accepted into the routine call the walk's leaves
+ * carry: the return's table, the call and where each parameter's value comes from. It refuses
+ * nothing. A name no table-valued function answers, a parameter filled by what it does not take, a
+ * mapping no parameter carries, a spent input asked to filter as well, and a return no row binds are
+ * stored defects, raised before the walk reads the field.
  */
 final class RoutineDirectiveResolver {
 
     /**
-     * Outcome of {@link #resolve}. {@link TableBound} on success (the
-     * only success shape, since a read routine is {@code @table}-bound by construction);
-     * {@link Rejected} for every error path.
-     *
-     * <p>{@code resultTable} is the routine's own result table. On the single-node chain it equals
-     * {@code returnType.table()}; when hops follow the routine it is that node's position in the
-     * chain while {@code returnType.table()} is the terminus the chain must land on. Whether the
-     * two agree is the chain-level terminus rule, evaluated by the caller over the <em>landed</em>
-     * chain ({@code FieldBuilder.routineChainVerdict}), never here — this resolver knows the
-     * routine node, not the node's position.
+     * What {@link #resolve} resolves. {@code resultTable} is the routine's own result table. On the
+     * single-node chain it equals {@code returnType.table()}; when hops follow the routine it is that
+     * node's position in the chain while {@code returnType.table()} is the terminus the chain must
+     * land on. Whether the two agree is evaluated by the caller over the <em>landed</em> chain, never
+     * here: this resolver knows the routine node, not the node's position.
      */
-    sealed interface Resolved {
-        record TableBound(ReturnTypeRef.TableBoundReturnType returnType, RoutineRef routine,
-                TableRef resultTable) implements Resolved {}
-        record Rejected(Rejection rejection) implements Resolved {}
-    }
+    record TableBound(ReturnTypeRef.TableBoundReturnType returnType, RoutineRef routine, TableRef resultTable) {}
 
     /**
-     * Outcome of {@link #resolveCarrierNode}: the routine node alone — name, argument binding,
-     * result table — with the return-shape demand left on the chain path where it belongs. The
-     * carrier seat ({@code FieldBuilder.classifyMutationField}'s {@code @routine} fork) resolves
-     * the call off a payload-carrier return, which is by definition not {@code @table}-bound, so
-     * it consumes this node-only resolution; {@link #resolve} keeps the table-bound demand for
-     * the chain path.
+     * What {@link #resolveCarrierNode} resolves: the routine node alone, with no demand on the return,
+     * which at the carrier seat is an object and by definition not table-bound.
      */
-    sealed interface NodeResolved {
-        record Node(RoutineRef routine, TableRef resultTable) implements NodeResolved {}
-        record Rejected(Rejection rejection) implements NodeResolved {}
-    }
+    record Node(RoutineRef routine, TableRef resultTable) {}
 
     /**
      * Which seat a chain stands at: a read field, whose chain may take a step the return type
@@ -111,48 +76,25 @@ final class RoutineDirectiveResolver {
      * arguments bind) and under a parent without a catalog table, the parent type's table for a
      * routine heading a child chain, the preceding hop's target for a routine deeper in.
      */
-    Resolved resolve(String parentTypeName, GraphQLFieldDefinition fieldDef, boolean isRoot,
+    TableBound resolve(String parentTypeName, GraphQLFieldDefinition fieldDef, boolean isRoot,
             String standingTableSqlName) {
-        return switch (resolveNode(parentTypeName, fieldDef, isRoot, standingTableSqlName)) {
-            case NodeResolved.Rejected r -> new Resolved.Rejected(r.rejection());
-            case NodeResolved.Node n -> bindReturn(fieldDef, n);
-        };
-    }
-
-    /**
-     * The return-shape invariant, applied to a resolved node. Runs after the node so a field whose
-     * routine name is wrong hears about the name: the return binding of a hop-less chain is derived
-     * from the routine's own result, so an unresolvable name and an unbindable return would
-     * otherwise reach the author as the same complaint about the return type.
-     *
-     * <p>Nothing is derived here. A hop-less {@code @routine} read's return type is already bound to
-     * the routine's result by {@code TypeBuilder.routineReturnVerdict}, so it arrives as a
-     * {@link ReturnTypeRef.TableBoundReturnType} whether or not the author restated the routine's
-     * name in a {@code @table}; deriving at this seat instead would mean binding a return the
-     * mutation carrier fork tells apart by its <em>not</em> being table-bound.
-     */
-    private Resolved bindReturn(GraphQLFieldDefinition fieldDef, NodeResolved.Node node) {
+        var node = resolveNode(parentTypeName, fieldDef, isRoot, standingTableSqlName);
         String rawTypeName = baseTypeName(fieldDef);
         String elementTypeName = ctx.isConnectionType(rawTypeName)
             ? ctx.connectionElementTypeName(rawTypeName)
             : rawTypeName;
-        ReturnTypeRef returnType = ctx.resolveReturnType(elementTypeName, fb.buildWrapper(fieldDef));
-
-        if (returnType instanceof ReturnTypeRef.TableBoundReturnType tableBound) {
-            return new Resolved.TableBound(tableBound, node.routine(), node.resultTable());
+        // A hop-less read's return type is already bound to the routine's result by
+        // TypeBuilder.routineReturnVerdict, whether or not the author restated the routine's name in
+        // a @table.
+        if (!(ctx.resolveReturnType(elementTypeName, fb.buildWrapper(fieldDef))
+                instanceof ReturnTypeRef.TableBoundReturnType tableBound)) {
+            throw new IllegalStateException("@routine on " + parentTypeName + "." + fieldDef.getName()
+                + " returns '" + elementTypeName + "', which no row binds and the store refuses as"
+                + " ROUTINE_RETURN_NOT_OBJECT, REFERENCE_WITHOUT_TARGET_TABLE, RESULT_SHAPES_CONFLICT or"
+                + " WRITE_RETURN_UNSUPPORTED"
+                + " before the walk reads it");
         }
-        // Two shapes reach here and they fail for different reasons, so they say different things.
-        // A chain's landing is a catalog table the author names on the return type; a hop-less
-        // routine's landing is its own result, which binds the return type for them, and what is
-        // left to fail is the return not being a type a table binding can attach to.
-        return new Resolved.Rejected(Rejection.structural(
-            fieldDef.hasAppliedDirective(DIR_REFERENCE)
-                ? "@routine with @reference requires a @table-annotated return type — the chain "
-                    + "lands on a catalog table and the return type must name it"
-                : "@routine could not bind the return type '" + elementTypeName + "' to its result "
-                    + "table — the routine's result binds its return type, so no @table is needed, "
-                    + "but the return must be a plain object type; a scalar, an interface, a union "
-                    + "or a payload-carrier return has no binding to take"));
+        return new TableBound(tableBound, node.routine(), node.resultTable());
     }
 
     /**
@@ -161,7 +103,7 @@ final class RoutineDirectiveResolver {
      * fork is a Mutation root shape), so its parameters bind from arguments only. A read surface
      * written on the write is the store's {@code READ_SURFACE_ON_WRITE}.
      */
-    NodeResolved resolveCarrierNode(String parentTypeName, GraphQLFieldDefinition fieldDef) {
+    Node resolveCarrierNode(String parentTypeName, GraphQLFieldDefinition fieldDef) {
         return resolveNode(parentTypeName, fieldDef, /*isRoot=*/true, null);
     }
 
@@ -170,7 +112,7 @@ final class RoutineDirectiveResolver {
      * directive parsing, call-surface resolution against the catalog, and argument binding.
      * Knows nothing about the field's return shape.
      */
-    private NodeResolved resolveNode(String parentTypeName, GraphQLFieldDefinition fieldDef,
+    private Node resolveNode(String parentTypeName, GraphQLFieldDefinition fieldDef,
             boolean isRoot, String standingTableSqlName) {
         var dir = fieldDef.getAppliedDirective(DIR_ROUTINE);
         if (dir == null) {
@@ -192,27 +134,12 @@ final class RoutineDirectiveResolver {
         Map<String, List<String>> overrides = parsedOk.overrides();
         Map<String, ArgMappingSigil.Binding> sigils = parsedOk.sigilBindings();
 
-        return switch (ctx.catalog.resolveTableValuedFunction(routineName)) {
-            case JooqCatalog.RoutineResolution.NotInCatalog ignored -> throw unresolved(parentTypeName, fieldDef, routineName);
-            // The name exists as a database routine but is not table-valued (a procedure or
-            // scalar / void function): a capability gap, not a typo, so it signposts the
-            // non-table-valued call surface's follow-up item rather than the unknown-name rejection.
-            case JooqCatalog.RoutineResolution.NonTableValuedRoutine ntv -> new NodeResolved.Rejected(Rejection.deferred(
-                "@routine " + ntv.detail()
-                + "; the non-table-valued call surface (procedures, scalar and void routines) does not emit yet"));
-            case JooqCatalog.RoutineResolution.NotATableValuedFunction ignored -> throw unresolved(parentTypeName, fieldDef, routineName);
-            case JooqCatalog.RoutineResolution.NoConvenienceMethod ignored -> throw unresolved(parentTypeName, fieldDef, routineName);
-            case JooqCatalog.RoutineResolution.Resolved fn ->
-                bindArgs(parentTypeName, fieldDef, fn, overrides, sigils, isRoot, standingTableSqlName);
-        };
-    }
-
-    /** A name no table-valued function answers, which the store refuses at the @routine. */
-    private static IllegalStateException unresolved(String parentTypeName, GraphQLFieldDefinition fieldDef,
-            String routineName) {
-        return new IllegalStateException("@routine(name: \"" + routineName + "\") on " + parentTypeName + "."
-            + fieldDef.getName() + " names no table-valued function, which the store refuses as "
-            + "ELEMENT_UNRESOLVED before the walk reads it");
+        if (!(ctx.catalog.resolveTableValuedFunction(routineName) instanceof JooqCatalog.RoutineResolution.Resolved fn)) {
+            throw new IllegalStateException("@routine(name: \"" + routineName + "\") on " + parentTypeName + "."
+                + fieldDef.getName() + " names no table-valued function, which the store refuses as "
+                + "ELEMENT_UNRESOLVED before the walk reads it");
+        }
+        return bindArgs(parentTypeName, fieldDef, fn, overrides, sigils, isRoot, standingTableSqlName);
     }
 
     /**
@@ -223,25 +150,9 @@ final class RoutineDirectiveResolver {
      * it. A bare name never binds a column. Argument paths resolve through the shared
      * {@link ArgBindingMap#of} seam, by exactly the rules {@code @service} and {@code @condition} use.
      */
-    private NodeResolved bindArgs(String parentTypeName, GraphQLFieldDefinition fieldDef,
+    private Node bindArgs(String parentTypeName, GraphQLFieldDefinition fieldDef,
             JooqCatalog.RoutineResolution.Resolved fn, Map<String, List<String>> overrides,
             Map<String, ArgMappingSigil.Binding> sigils, boolean isRoot, String standingTableSqlName) {
-        // The left-hand side is per-directive and does not unify: a routine names catalog IN
-        // parameters, a @service method names reflected Java parameters. Without this check a
-        // misspelled target is silently dropped and the parameter it meant to claim falls through
-        // to the unbound rejection below, describing an entry the author did not write.
-        var claimedNames = new LinkedHashSet<String>(overrides.keySet());
-        claimedNames.addAll(sigils.keySet());
-        for (var claimed : claimedNames) {
-            if (fn.params().stream().noneMatch(p -> p.name().equals(claimed))) {
-                return new NodeResolved.Rejected(Rejection.structural(
-                    "@routine argMapping names parameter '" + claimed
-                    + "', which is not an IN parameter of routine '" + fn.methodName() + "'"
-                    + BuildContext.candidateHint(claimed,
-                        fn.params().stream().map(JooqCatalog.RoutineParam::name).toList())));
-            }
-        }
-
         var slotTypes = FieldBuilder.argSlotTypes(fieldDef);
         var columns = new HashMap<String, ColumnRef>();
         for (var param : fn.params()) {
@@ -259,16 +170,6 @@ final class RoutineDirectiveResolver {
                     throw new IllegalStateException("@routine on " + parentTypeName + "." + fieldDef.getName()
                         + " binds parameter '" + param.name() + "' to '" + columnName + "', no column of '"
                         + standingTableSqlName + "', which the store refuses as PARAMETER_UNFILLED before the walk reads it");
-                }
-                // The emitted call passes the column's Field directly to the routine's Field
-                // overload, so the column's boxed Java type must be the parameter's boxed Java
-                // type: a mismatch here would be a javac error in the generated source.
-                if (!column.get().columnClass().equals(param.typeName())) {
-                    return new NodeResolved.Rejected(Rejection.structural(
-                        "@routine binds parameter '" + param.name() + "' (" + param.typeName()
-                        + ") to column '" + columnName + "' of '" + standingTableSqlName + "' ("
-                        + column.get().columnClass() + "); the column's Java type must match the "
-                        + "routine parameter's"));
                 }
                 columns.put(param.name(), column.get());
                 continue;
@@ -309,92 +210,22 @@ final class RoutineDirectiveResolver {
             } else {
                 path = PathExpr.head(param.name()); // identity-bind, checked above
             }
-            var leafGate = leafTypeGate(param, path, fieldDef, slotTypes, isRoot);
-            if (leafGate != null) {
-                return new NodeResolved.Rejected(leafGate);
-            }
+            requireNoListWalked(param, path);
             // Which input element this parameter spends, decided here because this is the only
             // seat holding both the written path and the argument types it walks against. Every
             // consumer downstream reads the resolved coordinate instead of re-deriving one from
             // the path, which at argument grain is all a downstream seat could recover.
             var spent = ServiceCatalog.spentInput(path, parentTypeName, fieldDef, slotTypes);
-            // At a root the store judges a filter on a spent input: ROUTINE_BOUND_INPUT_FILTERED.
-            if (spent != null && !isRoot) {
-                var conflict = spentInputDirectiveConflict(param, spent, path);
-                if (conflict != null) {
-                    ctx.addDiagnostic(new ValidationError(
-                        spent.coordinate().errorCoordinate(), conflict,
-                        BuildContext.locationOf(spent.declaration())));
-                    return new NodeResolved.Rejected(conflict);
-                }
-            }
             bindings.add(new RoutineRef.ArgBinding(param.name(), CatalogRefs.typeName(param.typeName()),
                 new ParamSource.Arg(new CallSiteExtraction.Direct(), path),
                 spent == null ? null : spent.coordinate()));
         }
-        return new NodeResolved.Node(
+        return new Node(
             new RoutineRef(CatalogRefs.className(fn.routinesClassName()), fn.methodName(), bindings), fn.resultTable());
     }
 
-    /**
-     * The directive conflict on a spent input element, or {@code null} where there is none.
-     * {@code @field} or {@code @condition} there asks for a WHERE clause the element will never
-     * get: the routine parameter consumes it before any read surface is reached, so the filter
-     * would silently do nothing, which is the class of failure leaf-grain spending exists to
-     * remove, one level down.
-     *
-     * <p>{@code @nodeId} is deliberately not in the list, and the difference is what the directive
-     * asks for. On a spent element it is a decode instruction the key projection carries out, not
-     * a filter asked for and dropped.
-     */
-    private static Rejection spentInputDirectiveConflict(JooqCatalog.RoutineParam param,
-            ServiceCatalog.InputElement spent, PathExpr path) {
-        String directive = spent.declaration().hasAppliedDirective(DIR_FIELD) ? DIR_FIELD
-            : spent.declaration().hasAppliedDirective(DIR_CONDITION) ? DIR_CONDITION
-            : null;
-        if (directive == null) {
-            return null;
-        }
-        return Rejection.directiveConflict(List.of(DIR_ROUTINE, directive),
-            "@" + directive + " on '" + spent.coordinate().describe()
-            + "', which @routine spends on IN parameter '" + param.name() + "' (argMapping '"
-            + path.asString() + "') — a spent input feeds the routine call and never reaches the "
-            + "read surface, so the filter this asks for would silently do nothing; drop the "
-            + "directive, or bind the parameter to a different input and leave this one to filter");
-    }
-
-    /**
-     * The type gate on one argument-sourced routine parameter, or {@code null} when the binding
-     * is sound. Two checks, in the order an author meets them:
-     *
-     * <ol>
-     *   <li>A leaf that is neither scalar nor enum. Routine-specific: a jOOQ IN parameter has no
-     *       bean concept to instantiate the way {@code InputBeanResolver} does for
-     *       {@code @service}, so an input-object leaf can only ever emit a cast that fails at
-     *       request time. This is the rejection that closes {@code "pParam: input"}, which the
-     *       shared gate below passes through (the wire-coercion check has no opinion on a
-     *       non-scalar leaf).</li>
-     *   <li>The shared coercion-aware gate, {@link ServiceCatalog#argExtraction}. Three outcomes,
-     *       not two: a rejection is an authoring error, a {@link CallSiteExtraction.Direct}
-     *       extraction proceeds, and any other extraction is a deferral at a child field's
-     *       routine, whose call reads argument values directly. At a root the call is emitted
-     *       from the store, which reads an enum leaf as its constant, so the gate stands aside.</li>
-     * </ol>
-     *
-     * <p>Both checks stand aside on a leaf carrying {@code @nodeId}, because neither is about the
-     * value the parameter receives. Such a leaf is decoded first, so what arrives is a key column's
-     * own value rather than the {@code ID}'s coercion output, and a gate comparing the coercion
-     * output against the declared type rejects the binding the decode exists to make work. The
-     * checks below are also structurally unable to judge it: the key list and the column's binding
-     * type are captured facts, and this runs before capture. So the whole judgment is the store's,
-     * which refuses each way it fails as an entry defect at the pair, the {@code @nodeId} or the
-     * node type.
-     * Standing aside here rather than there is not a second copy of that rule: it is this gate
-     * declining to answer a question about a value it is not looking at.
-     */
-    private Rejection leafTypeGate(JooqCatalog.RoutineParam param, PathExpr path,
-            GraphQLFieldDefinition fieldDef,
-            Map<String, graphql.schema.GraphQLInputType> slotTypes, boolean isRoot) {
+    /** A path reads one value per parameter, so a list on the way to its leaf is the store's to refuse. */
+    private static void requireNoListWalked(JooqCatalog.RoutineParam param, PathExpr path) {
         var segments = path.segments();
         for (int i = 0; i < segments.size() - 1; i++) {
             if (segments.get(i).liftsList()) {
@@ -404,43 +235,5 @@ final class RoutineDirectiveResolver {
                     + " ROUTINE_ARGUMENT_PATH_UNSUPPORTED at an array parameter, before the walk reads it");
             }
         }
-        if (ServiceCatalog.pathLeafDeclaresNodeId(path, fieldDef, slotTypes)) {
-            return null; // a decoded value, not this leaf's own: the store judges it
-        }
-        var leafType = ServiceCatalog.resolvePathLeafType(path, slotTypes);
-        if (leafType == null) {
-            return null; // unresolvable leaf: pass through rather than over-reject
-        }
-        var named = graphql.schema.GraphQLTypeUtil.unwrapAll(leafType);
-        if (named instanceof graphql.schema.GraphQLInputObjectType && isRoot) {
-            return null; // the store's PARAMETER_MISMATCH at a root routine's parameter
-        }
-        if (!(named instanceof graphql.schema.GraphQLScalarType)
-                && !(named instanceof graphql.schema.GraphQLEnumType)) {
-            return Rejection.structural(
-                "@routine parameter '" + param.name() + "' binds to '" + path.asString()
-                + "', whose GraphQL type '" + graphql.schema.GraphQLTypeUtil.simplePrint(leafType)
-                + "' is not a scalar or enum; a routine IN parameter takes a single value, so bind "
-                + "a scalar field inside it (for example '" + param.name() + ": "
-                + path.asString() + ".<field>')");
-        }
-        if (ctx.svc == null) {
-            return null; // schema-free contexts carry no catalog to reflect against
-        }
-        var extraction = ctx.svc.argExtraction(param.typeName(), leafType,
-            "@routine parameter '" + param.name() + "'");
-        if (extraction instanceof ServiceCatalog.ArgExtraction.Rejected rejected) {
-            return isRoot ? null : rejected.rejection(); // at a root, the store's PARAMETER_MISMATCH
-        }
-        var resolved = ((ServiceCatalog.ArgExtraction.Resolved) extraction).extraction();
-        // At a root the store states the enum read, ENUM_VALUE_OF, one value or each in an array.
-        if (!(resolved instanceof CallSiteExtraction.Direct) && !isRoot) {
-            return Rejection.deferred(
-                "@routine parameter '" + param.name() + "' binds to '" + path.asString()
-                + "', which needs a " + resolved.getClass().getSimpleName()
-                + " extraction; the routine call emitter reads argument values directly, and the "
-                + "coercing read arms do not emit yet");
-        }
-        return null;
     }
 }

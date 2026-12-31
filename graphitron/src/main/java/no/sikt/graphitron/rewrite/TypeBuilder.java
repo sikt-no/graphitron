@@ -424,8 +424,8 @@ class TypeBuilder {
      * registry holds non-null, both bound at the producing edge rather than by the type's own
      * directives: the directiveless single-record carrier ({@link #carrierVerdict}), and the return
      * type of a hop-less {@code @routine} read, bound to the routine's result
-     * ({@link #routineReturnVerdict}). They cannot both answer, the routine grounding skipping a
-     * carrier-shaped return. A directiveless nesting target / orphan classifies to
+     * ({@link #routineReturnVerdict}). They cannot both answer, a type a producer hands back and a child
+     * routine's rows bind both being the store's {@code RESULT_SHAPES_CONFLICT}. A directiveless nesting target / orphan classifies to
      * {@code null} under both, matching the registry's absent entry; the nesting branch in
      * {@link FieldBuilder} is decided separately by {@link #isDirectivelessNestingTarget}, not by
      * this verdict.

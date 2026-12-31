@@ -477,32 +477,25 @@ public class GraphitronSchemaValidator {
 
     private void validateQueryTableField(no.sikt.graphitron.rewrite.model.QueryField.QueryTableField field, Map<String, GraphitronType> types, List<ValidationError> errors) {
         if (field.lookup() instanceof no.sikt.graphitron.rewrite.model.LookupResolution.Keyed keyed) {
-            validateRootLookup(field, keyed, errors);
+            requireLookupCardinality(field, keyed);
             return;
         }
         validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
     }
 
-    /** The lookup-gated rules of the root table read; reached only on a keyed resolution. */
-    private void validateRootLookup(no.sikt.graphitron.rewrite.model.QueryField.QueryTableField field,
-            no.sikt.graphitron.rewrite.model.LookupResolution.Keyed keyed, List<ValidationError> errors) {
-        // Lookup cardinality is the key axis alone: one output row per key, so a list of
-        // keys returns a list. The mapping is the single source of that fact — non-key
-        // filterable arguments compose in the WHERE beside the VALUES join and narrow the
-        // rows a key matches, never the number of keys.
+    /** A lookup answers one place per key, so a list of keys returns a list and one key one value. */
+    private static void requireLookupCardinality(no.sikt.graphitron.rewrite.model.QueryField.QueryTableField field,
+            no.sikt.graphitron.rewrite.model.LookupResolution.Keyed keyed) {
         boolean anyKeyIsList = switch (keyed.mapping()) {
-            case no.sikt.graphitron.rewrite.model.LookupMapping.ColumnMapping cm ->
-                cm.hasListArg();
+            case no.sikt.graphitron.rewrite.model.LookupMapping.ColumnMapping cm -> cm.hasListArg();
         };
-        boolean returnIsList = field.returnType().wrapper() instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.List;
-        if (anyKeyIsList != returnIsList) {
-            errors.add(new ValidationError(
-                field.qualifiedName(),
-        Rejection.invalidSchema("Field '" + field.qualifiedName() + "': result type does not match input cardinality"),
-                field.location()
-            ));
+        if (anyKeyIsList != field.returnType().wrapper() instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.List) {
+            throw new IllegalStateException("the lookup " + field.qualifiedName() + " answers more or fewer places"
+                + " than it has keys, which the store refuses as LOOKUP_CARDINALITY_DISAGREES before the walk"
+                + " reads it");
         }
     }
+
     private void validateQueryNodeField(no.sikt.graphitron.rewrite.model.QueryField.QueryNodeField field, List<ValidationError> errors) {}
     private void validateQueryTableInterfaceField(no.sikt.graphitron.rewrite.model.QueryField.QueryTableInterfaceField field, List<ValidationError> errors) {
         validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
