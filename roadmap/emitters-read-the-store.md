@@ -178,13 +178,13 @@ The walk's read path is gone
     ├── A narrowed inline list is emitted from the store (done)
     ├── An inline child whose path steps by a routine is emitted from the store
     ├── A lookup key that does not identify a row is refused (done)
-    ├── A lookup whose path fans out is judged by what the path binds
+    ├── A lookup whose path fans out is judged by what the path binds (done)
     ├── A child looked up by keys is loaded by the child load (done)
     ├── A node id down a path is projected from the store (done)
     ├── A node id carried back past a condition on its step answers as if the condition held
     ├── An inner nesting field's fetcher reads the store's row (done)
     ├── A path whose first hop lands on a key is loaded by the store, and a non-null nesting field off the row is never absent (done)
-    ├── Every projection unit is the store's, and `ProjectionFlip` is gone
+    ├── Every projection unit is the store's, and `ProjectionFlip` is gone (done)
     ├── A pivot is stated at its occurrence and projected inline
     ├── An order is one emitted method, called by the root's helper and by a child's query
     │   ├── A root list in its default order calls its order's method (done)
@@ -919,8 +919,12 @@ consider an sql query a private thing and each emitter should have its own").
     unique `(holder_id, role_code)`, `role_assignment` staying the keyless fixture; `CustomerAddressKey`
     gains the customer's id; `Query.customersByEmailAndAddress` is deleted. Left open, and filed below:
     a path fanning out and back to one target row per key is still accepted.
-  * **A lookup whose path fans out is judged by what the path binds** `open` (R1228 session's, filed
-    2026-12-30). The rule above accepts a list whose keys alone cover the target's primary key, even
+  * **A lookup whose path fans out is judged by what the path binds** `done` (R1228 session's, filed
+    2026-12-30; landed with the switch 2026-12-31). A path reaching the same target row twice for one
+    key is the same row, the keys covering its primary key (`LOOKUP_KEY_NOT_IDENTIFYING` refuses the
+    rest), so it is placed once per key, at the root, inline and in a child load, as the walk answered
+    (`RepeatedTablePathExecutionTest`, inline and split); the stop-gap and its resting place are the
+    open node "A fanning lookup is a semi-join the store states". As filed: The rule above accepts a list whose keys alone cover the target's primary key, even
     where the path fans out and can reach the same target row twice for one parent, as
     `Language -> film -> film_actor -> actor` keyed by `actor_id`. The load then meets two rows in one
     slot and fails the field with an invariant throw at run time, a failure rather than a wrong answer,
@@ -1021,7 +1025,7 @@ consider an sql query a private thing and each emitter should have its own").
     generated sources unchanged. Left for the switch: an inner `@construct` under a flipped unit still
     throws in `requireEveryConstructEmitted`. `compareNestedFieldsShape` stays until the walk's nesting
     path is gone, its relaxation a `feat` after the switch.
-  * **Every projection unit is the store's, and `ProjectionFlip` is gone** `open` (R1228 session's,
+  * **Every projection unit is the store's, and `ProjectionFlip` is gone** `done` (R1228 session's,
     filed on Alf's rulings 2026-12-30, "la oss få på plass flippen."). With the emitter's refusal
     census empty on the example, the holds left are the ones `ProjectionFlip` keeps because the
     generator chooses per unit (`NestsNothing`, `InlineChildHeld`, `NestingTypeHeld`,
@@ -1064,6 +1068,54 @@ consider an sql query a private thing and each emitter should have its own").
     nesting holding only `@externalField`s, a reference whose target row is missing, null columns
     beside an empty list: each an object, not null), seven expectations changing as a `feat` with a
     changelog entry; and a non-null nesting field is never absent, fixed in the store.
+    Landed 2026-12-31 as one `feat!`, after the three store gaps the first attempt met were closed
+    (node below). Every unit is rendered by `ProjectionEmitter.emitEvery`, which renders a unit only
+    where something live reaches it (a field of a type with no unit, the entity or node dispatch, or a
+    live unit) and fails the run naming any live unit it cannot render; over all 827 fact documents no
+    scenario reaches that throw, each document that does carrying its own stored defect. Gone:
+    `ProjectionFlip`, `ProjectionRelation`, `ProjectionUnitRenderer`, `ProjectionCommand`,
+    `Contribution`, `PresenceProbes` and the presence fragments, `ExternalFieldCall`, most of
+    `ProjectionCommands`, the launcher's cross-table terms and three `SelectTerm` arms; `plan` lost
+    some 890 lines net. Seven sakila execution answers changed to the absence model, as ruled; no
+    other answer changed. `ParticipantColumnReferenceField` reads the alias the unit writes, carrying
+    its owner and scope itself rather than adding an arm to `ProjectionCommands.projectionIdentity`.
+    The launcher-ordering refusal had a stored defect already (`ORDER_CHOICE_ON_INLINE_LIST`); the
+    node and entity path's missing `dsl` is unreachable (`SESSION_PROJECTION_PATH_UNSUPPORTED`). The
+    fact documents now pin the source the store keeps at a connection's node level over a routine's
+    rows (R1299, absorbed). Raised by the principles architect before handover and filed below, each
+    naming what dissolves: `addressCollisions` refusing a nesting type's name the store no longer
+    mints; a fanning lookup's dedupe; liveness computed in Java; the inline-capture gate counting one
+    wrapper; the participant reference's carried owner.
+  * **`addressCollisions` refuses a name the store no longer mints** `open` (R1228 session's, filed
+    2026-12-31, a regression of the switch). `ProjectionCommands.addressCollisions` still counts a
+    nesting type as minting `types.<Anchor><Nesting>`, so a nesting type `Meta` under `Film` beside a
+    table type `FilmMeta` is refused though nothing collides; pivots still mint such a class. Per
+    `defects-as-facts.adoc` ("A defect raised on a valid schema is a regression ... as its own
+    commit") it is fixed next, as a `fix`: the nesting arm goes, the recursion that finds pivots under
+    a nesting stays. Its resting place is a store defect over the case-folded names of the units
+    `ProjectionQuery` states.
+  * **A fanning lookup is a semi-join the store states** `open` (R1228 session's, filed 2026-12-31,
+    the architect's). `LookupKeyset.scatter` places a row met again at its slot once, so the database
+    still returns a row per route and the safety throw cannot tell a fan-out from a duplicated key
+    match. The store should state at occurrence grain that a lookup's path fans out, each emitter
+    rendering it as `EXISTS`; then the dedupe goes and the throw stands alone. Whether the fact
+    model's "a `DISTINCT` that hides a fan-out" binds the SQL we emit is the architect's extension,
+    for Alf or Filip to rule.
+  * **A unit's liveness is a stored relation** `open` (R1228 session's, filed 2026-12-31, the
+    architect's). `ProjectionEmitter.emitEvery` computes liveness by a fixed point in Java, parsing
+    coordinates, and `PlanCompileGraph` renders every unit to learn the same set. A derived relation
+    at type grain (a recursive statement over occurrences) read by each consumer replaces both, and a
+    live unit that cannot be emitted becomes a defect `validate` stops on instead of a throw at
+    `generate`.
+  * **The projection render tests are counted by the inline-capture gate** `open` (R1228 session's,
+    filed 2026-12-31, the architect's). `ProjectionRenderTestSupport.renderProjections` captures
+    inline SDL through `TestSchemaHelper.withStoreOver` for some 15 walk-era pipeline tests, counted
+    once by `InlineCaptures`. Either the wrapper joins `InlineCaptures.ARMS` or the subjects move onto
+    fact documents; the ceiling is not raised.
+  * **The participant reference reads its owner from the store** `open` (R1228 session's, filed
+    2026-12-31). `ParticipantColumnReferenceField` carries `aliasOwner` and `aliasScope`; when its
+    fetcher reads the arm's owner from the store (`ProjectionQuery.aliasOwnerName`), the two
+    components and `ProjectionWalkAgreementTest`'s participant branch go.
   * **A path whose first hop lands on a key is loaded by the store, and a non-null nesting field off
     the row is never absent** `done` (R1228 session, 2026-12-30). The switch's batched-child
     mismatch: `FilmBookmark.inventories` (two hops off the global `film_bookmark`, the first landing on
