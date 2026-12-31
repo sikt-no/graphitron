@@ -300,12 +300,12 @@ consider an sql query a private thing and each emitter should have its own").
   `<maxAllowedPageSize>`, is restated from `PaginationResolver` and computed twice in
   `RootQuery.read`; with each root emitter reading its own, it is a fact several readers need, so it
   moves into the model as a relation they each read.
-* **An enum's runtime value is stated by coordinate** `open`. It is stated already:
+* **An enum's runtime value is stated by coordinate** `done`. It is stated already:
   `graphitron_enum_value.runtime_name` is the value's `@field(name:)`, else its name, and
   `EnumTypeGenerator` reads it (`EnumRuntimeNameQuery`). `EnumMappingResolver.checkEnumConstants`,
   the one reader of the walk's `EnumValueSpec.runtimeValue`, is deleted, the store refusing what it
-  compared. What is left: `EnumValueSpec`, `EnumType.values` and their derivation in `TypeBuilder`
-  go, with the `FieldBuilder` javadoc that links `runtimeValue`. An `@enum` reference
+  compared, and `EnumValueSpec`, `EnumType.values` and their derivation in `TypeBuilder` with it.
+  An `@enum` reference
   (`graphitron_ast_code_reference_entry` under `enumReference`) answers another question, the Java enum a call's argument converts
   to, and goes with the call node that reads it.
 * **A scalar's resolution is stated** `open`. A relation of its own beside `graphitron_scalar_class`,
@@ -2368,7 +2368,7 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       service and condition catalogs, `ExternalField`, TB:1016), enums (`EnumMappingResolver` and
       its readers) and tenants (`TenantIndex`, FB:916, V:287) are R876 C's. Landing order: (1) the
       covered and the dead sites, done; (2), done but for what is named below, `@asFacet`, `@error`, scalars, types, `@splitQuery`,
-      array keys; (3) a child's and a mutation's `@routine`, `@lookupKey`; (4) `@nodeId`, paths,
+      array keys; (3), done for its groups, a child's and a mutation's `@routine`, `@lookupKey`; (4) `@nodeId`, paths,
       polymorphic children; (5) the shared nested type. Name collisions, classes, advisories and
       assembly go in landing 2 where a SQL rule with no new mechanism says them. The cap of 22
       columns is ruled gone by Alf: each site goes once the code it guards bears more.
@@ -2404,9 +2404,10 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       `SPLIT_QUERY_ON_NESTING_UNSUPPORTED` and `TYPE_NAME_CASE_COLLISION`, widened to two minted
       names; `@defaultOrder(fields: null)`, a crash, is `ORDER_SURFACES`. Newly refused are an
       `@error` type and a connection-shaped type of an ill shape that no field reaches, which the
-      walk never looked at. Newly accepted is a federation scalar the `@link` imports by name or
-      alias. Left of its groups: the two `DATABASE` handler checks, taken by
-      `outbox-refusal-claimed-by-error-handler`; V:376, which no table reaches; V:113; the types
+      walk never looked at. Ruled by Alf: refusing a type of the wrong form that nothing uses is
+      fine, which holds for the `@error` and the connection-shape defects here. Newly accepted is a
+      federation scalar the `@link` imports by name or alias. Left of its groups: the two
+      `DATABASE` handler checks, taken by `outbox-refusal-claimed-by-error-handler`; V:376, which no table reaches; V:113; the types
       SB:839, FB:844, TB:1080, where the walk takes the same unbound member under a plain interface,
       and TB:1135; a class with no member (FB:4282), which needs the store to tell a class read and
       found empty from one not read; V:1182; the advisories; and assembly, unplaced.
@@ -2416,21 +2417,59 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       no `@field` where the field's own name is the column. The seven advisories follow
       `excludedTypes` as the other lint rules do, in landing 3, where they become rules of
       `lint-findings` and `LintSuppressionPipelineTest`, which pins the opposite, changes.
-      Left, 98, by line at `e75f52ba07` (FB `FieldBuilder`, BC `BuildContext`, NL
+      Landing 3 took 21 sites, the whole of a child's and a mutation's `@routine` and of
+      `@lookupKey`. New are `ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED`, a routine's own rows as a type
+      with no `@table` under what code handed over, `ROUTINE_WRITE_RE_READ_PATH_UNSUPPORTED`,
+      `LOOKUP_KEY_REFERENCE_UNSUPPORTED`, `LOOKUP_KEY_LIST_FIELD_UNSUPPORTED` and
+      `LOOKUP_CARDINALITY_DISAGREES`; twelve codes a root had are widened to the child or the
+      mutation, and `RESULT_SHAPES_CONFLICT` to a type a routine's rows are read as and had from
+      elsewhere too; `LOOKUP_KEY_UNBOUND` no longer stands beside
+      `LOOKUP_KEY_NESTED_INPUT_UNSUPPORTED`. Ruled by Alf: the root's rule that a list of keys
+      answers a list and one key one value holds below the root as well, `done`.
+      Refused though it generated: a list field beside another key and a child's key over a path,
+      code that failed or read wrong rows; a child's `@lookupKey` argument only its overriding
+      condition reads, the root's own rule; a lookup below the root whose keys and answer disagree on
+      being many; a type two routines' rows are read as, whose code did not compile; and an enum
+      value the routine's Java enum lacks. Accepted though the walk refused it: `@splitQuery` on the
+      field a routine write's payload re-reads, a routine step under a handed record that ends on a
+      table, and a routine's rows as a type holding one table-bound field; an array parameter in a
+      routine read inside its parent's query generates since the store's renderer converts it. A node
+      id key over a foreign key back to its own table keys on that column, where it keyed on the
+      primary key. A type undeclared under a connection or a `@splitQuery` is no longer a crash.
+      Stored where the emitter threw, on trunk before it as well: a `@lookupKey` below the root
+      answering one value in a query of its own with no `@splitQuery` written, under a handed record or
+      behind a voucher (`LOOKUP_SINGLE_SPLIT_UNSUPPORTED`); one over participants, a list or one value
+      (`LOOKUP_KEY_ON_UNBOUND_TYPE`, `LOOKUP_DISCRIMINATED_UNSUPPORTED`, which were the root's); and a
+      routine write's payload that is a row and an object elsewhere (`RESULT_SHAPES_CONFLICT`).
+      Not begun: the seven advisories as lint rules.
+      Found and not taken, both thrown on before landing 3 as well and for the next landing: a list
+      `@lookupKey` on the data field of a payload a query-root `@routine` hands over, and by reading
+      of one a `@service` hands over as records, whose key is read by `COLUMNS` where
+      `LOOKUP_KEY_UNDER_OBJECT` asks for `ACCESSOR`, so that `ChildLoadQuery` throws; and an UPDATE's
+      payload a `@service` returns too, a `StoreOwnedField` the walk's type dispatch has no arm for.
+      Ruled by Alf on the sites the store accepts or are needless, for landing 4: the walk's refusal
+      goes at BC:2239, FB:606, NL:274 and V:183, each after a test against the database, V:183 only
+      once the root reads the store's names; TB:936, 948 and 972, raised only where no field reaches
+      the interface, are deleted; and a stored "not supported yet" stands for a nested type whose
+      field reads or leads differently under two tables (V:924, V:1011) and for `@pivot` over a type
+      a `@routine` also returns (FB:875), support for them coming in landing 5. Not ruled: whether a
+      member without `@table` is refused under a field read from tables, for interfaces as for
+      unions (TB:1080). Run through the whole pipeline, no field in the example, the documents or the
+      walk's tests generates with one, `@error` types are exempt already, and an interface of a table
+      and a plain type does generate, its plain member never answered.
+      Left, 75, counted again after landing 3 and R876 C's methods, by line at `e75f52ba07` (FB
+      `FieldBuilder`, BC `BuildContext`, NL
       `NodeIdLeafResolver`, V `GraphitronSchemaValidator`, TB `TypeBuilder`, SB
-      `GraphitronSchemaBuilder`, RD `RoutineDirectiveResolver`, OB `OrderByResolver`, IB
+      `GraphitronSchemaBuilder`, OB `OrderByResolver`, IB
       `InputBeanResolver`): PK step in a path, 7 (BC:2212, BC:2251, BC:2472, BC:2477, BC
       primaryKeyColumnsHop; accepted by the store or needless: BC:2239, FB:606). Paths, 13
       (BC:1601-1667, BC:2035-2058, BC:2261, BC:2347, BC:2226, 2298, 2328, 2366, 2398, BC:2404,
-      V:580, NL:534, FB:617, FB:3718, TB:859, NL:583, BC:2321). `@referenceFor`, 2 (accepted by the
-      store or needless: FB:2523-2538, FB:1127-1135). `@nodeId`, 16 (FB:4893, FB:4908, NL:550,
+      V:580, NL:534, FB:617, FB:3718, TB:859, NL:583, BC:2321). `@referenceFor`, none, its two
+      gone in `e45f50c6f6`. `@nodeId`, 16 (FB:4893, FB:4908, NL:550,
       FB:1315, FB:5021, FB:3882, FB:3541, FB:3572, NL:304, V:602, V:89, NodeIdDecodeCoverage:70;
       accepted by the store or needless: NL:274, IB:615; covered, staying: FB:3877). More than 22
       columns, 4 (accepted by the store or needless: FB:2068, NL:325, V:570, V:589). Array column as
-      key, 1 (V:376). Child `@routine`, 11 (RD:148, RD:199, RD:237, RD:267, RD:325/358, RD:422,
-      RD:434, RD:440, FB:2617, FB:2856, FB:2871). Mutation's `@routine`, 5 (FB:2754 (BC:1185),
-      FB:2754 (BC:1205), FB:2765, FB:2774; covered, staying: FB:2754 (BC:1220)). `@lookupKey`, 5
-      (FB:1472, FB:1599, EM:231, EM:287, V:553). `@pivot`, 1 (accepted by the store or needless: FB:875). Polymorphic children, 4
+      key, 1 (V:376). `@pivot`, 1 (accepted by the store or needless: FB:875). Polymorphic children, 4
       (V:146; accepted by the store or needless: TB:936, TB:948, TB:972); seven more went with the
       walk's children over participants, `e45f50c6f6`. Shared nested type, 9 (V:669, V:753, V:985,
       V:1042; accepted by the store or needless: V:831, V:909, V:913, V:924, V:1011). Name
@@ -2438,7 +2477,8 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       TB:1080, TB:1135). `@error` types, 2 (TB:1591 (DATABASE, both), TB:1591 (DATABASE, class)).
       Classes, 3 (FB:4282, V:1182; covered, staying: FB:3876). Sorting, 1 (covered, staying:
       OB:668). Advisories, 7 (FB:476, FB:3143, FB:3761, SB:1207, TB:659, TB:676, TB:684). Assembly,
-      1 (SB:1367, 1370). Follow-on lines of another refusal are not counted.
+      1 (SB:1367, 1370). Follow-on lines of another refusal are not counted, nor are
+      the four below that R876 C leaves.
       Methods, R876 C's, censused at `476d4b5397`, each site tried on a small schema through the
       store. Covered and now a throw naming the code: a path step's condition no declaration of
       which takes two tables (`CONDITION_NO_OVERLOAD_FOR_PAIR`), and an argument's argMapping path
@@ -2459,9 +2499,8 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       key whose column a Java enum binds, and to a `@condition` parameter and a member of a class a
       condition builds; a filter input field and a `@condition` parameter the walk never checked
       are refused for the first time. The walk's comparison of a GraphQL enum's values with a Java
-      enum's constants is deleted, `WireCoercionError.EnumConstantDivergence` with it. Left: the
-      never-produced `EnumValidation.Mismatch` arms in `FieldBuilder` and the `@lookupKey` part, and
-      a child `@routine`'s enum parameter, which the walk defers and the store accepts.
+      enum's constants is deleted, `WireCoercionError.EnumConstantDivergence` and `EnumValidation.Mismatch` with it, and
+      a child `@routine`'s enum parameter, which the walk deferred, generates.
     * **The walk's dead refusals are deleted** `done`, held by R876 C (Alf, 2026-12-29: "C kan ta de
       døde avvisningene"), which deleted 37 of the walk's 44 duplicated refusals in `e9178027ec` and
       `91ebcbcb46` and keeps seven with grounds. Weakest grounds first:
@@ -2540,13 +2579,14 @@ generated Java or SQL as text.
   left in the walk's packages is the walk's. (2) The certain are deleted, with the walk's own tests
   whose subject is already gone. (3) `GraphitronSchemaBuilderTest`, some 258 cases, is read case by
   case against the documents, a case with no document becoming one; the sidekick's, with "Each group
-  of gaps gets its stored defect", whose groups it follows. `TenantBindingClassificationTest` and
+  of gaps gets its stored defect", whose groups it follows, done for the refusals of `@routine` and
+  `@lookupKey` its landing 3 deleted and not for the rest of its groups nor those of landing 2. `TenantBindingClassificationTest` and
   the node id tests go the same way. (4) The rest of the covered are deleted group by group with the
   refusals they test, never ahead of them. To carry over before their test goes: the warnings and
   fixes (`@table` on an input, an ignored `@record`, `@asConnection` over the same table, the lint
-  fix that deletes), which the documents cover least; refusals with no defect document (a declared
-  connection whose `totalCount` is not `Int`, an array column as a key, an accessor of the wrong
-  return type); the three tests of the dev loop's recompile graph, under "The recompile graph is
+  fix that deletes), which the documents cover least; the one refusal left with no defect document,
+  an accessor of the wrong return type, a declared connection whose `totalCount` is not `Int` and an
+  array column as a node's key having theirs since landing 2; the three tests of the dev loop's recompile graph, under "The recompile graph is
   read from the store"; and the 51 documents of the old corpus, each needing a scenario, under "The
   corpus goes". A generator that stays and takes the walk's `GraphitronSchema`
   (`GraphitronFacadeGenerator`, `GraphitronDevExecutorGenerator`,
