@@ -633,10 +633,9 @@ public final class Diagnostics {
      * settled in the walk: a value with no dot cannot be resolved at codegen whatever the classpath
      * holds, and saying so before the first build costs nothing.
      *
-     * <p>Field-level validation ({@code FieldNotFound}, {@code NotAScalarType},
-     * {@code CoercingErased}) requires reflection on the actual class and lives in the
-     * build-tier resolver; the LSP surfaces those errors via the build pipeline's diagnostics,
-     * not inline.
+     * <p>What the constant itself is wrong about ({@code SCALAR_TYPE_CONSTANT_NOT_FOUND},
+     * {@code SCALAR_TYPE_INPUT_UNRESOLVED}) requires the class to be loaded, so it is a stored defect
+     * and not a finding of this walk.
      */
     private static void collectScalarType(
         Node valueNode, FileSnapshot file, List<Finding> findings,

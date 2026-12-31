@@ -1,0 +1,23 @@
+# A node keyed on a column holding an array, which Java compares by identity: Flagged, whose @node names
+# it, and Blob, a node with no @node, implementing Node over a table that publishes its bytea as the
+# key. Near misses: Film, keyed on its primary key, and FilmActor, a node by its table's metadata too.
+
+interface Node { id: ID! }
+type Flagged implements Node @table(name: "array_holder") @node(keyColumns: ["flags"]) { id: ID! @nodeId }
+type Blob implements Node @table(name: "cursor_blob_b") { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! }
+type FilmActor implements Node @table(name: "film_actor") { id: ID! }
+
+type Query { flagged: Flagged blob: Blob film: Film filmActor: FilmActor }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                  coordinate
+  NODE_KEY_COLUMN_ARRAY, Blob
+  NODE_KEY_COLUMN_ARRAY, Flagged
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code <> 'SESSION_STATE_MISSING'", rows: """
+  code,                  detail
+  NODE_KEY_COLUMN_ARRAY, blob_key
+  NODE_KEY_COLUMN_ARRAY, flags
+  """)

@@ -569,6 +569,13 @@ public final class EntryDefects {
     public static final Rule MUTATIONS =
         Rule.file("graphitron", "anchor", "graphitron_mutation_entry_defect_rule");
 
+    /** A scalar nothing gives a Java type. */
+    public static final Rule SCALARS = Rule.file("graphitron", "anchor", "graphitron_scalar_entry_defect_rule");
+
+    /** What an {@code @error} type declares that no error fills, and a handler that its kind does not take. */
+    public static final Rule ERROR_TYPES =
+        Rule.file("graphitron", "anchor", "graphitron_error_type_entry_defect_rule");
+
     /** A @discriminator no container reads or two members share. */
     public static final Rule DISCRIMINATORS =
         Rule.file("graphitron", "anchor", "graphitron_discriminator_entry_defect_rule");
@@ -576,6 +583,14 @@ public final class EntryDefects {
     /** The macro-expansion stage's rule, judging the expanded schema's fields, connections and carriers. */
     public static final Rule MACRO_EXPANSION =
         Rule.file("graphitron", "macro-expansion", "graphitron_macro_expansion_entry_defect_rule");
+
+    /** An {@code @asFacet} that counts nothing, a facet name used twice, and a declared count of another type. */
+    public static final Rule FACET_SHAPES =
+        Rule.file("graphitron", "macro-expansion", "graphitron_facet_entry_defect_rule");
+
+    /** A node whose key holds an array. */
+    public static final Rule NODE_KEY_COLUMN_ARRAYS =
+        Rule.file("graphitron", "node-key-columns", "graphitron_node_key_column_array_entry_defect_rule");
 
     /** The assert-types stage's rule, {@link AssertTypes}: what an {@code @assertType} names that is not there. */
     public static final Rule ASSERT_TYPES =

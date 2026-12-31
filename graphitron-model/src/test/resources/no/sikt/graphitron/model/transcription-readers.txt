@@ -59,6 +59,10 @@ graphitron_occurrence_need_entry_defect_rule graphql_field
 # and reports at the field's own line, which a minted field does not have.
 graphitron_binding_claim_entry_defect_rule graphql_field
 
+# graphitron_error_type_entry_defect_rule judges the fields an author declared on an @error type, and
+# reports at their lines. No macro mints a field on one.
+graphitron_error_type_entry_defect_rule graphql_field
+
 # Adjudicated and kept: the tags the configuration applies.
 #
 # graphitron_configured_tag_rule reads graphql_field for the file each field was declared in, which is the

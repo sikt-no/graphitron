@@ -1,0 +1,18 @@
+# A fields list written as null is no list written, so the @defaultOrder and the @order sort by nothing.
+# Near miss: null beside primaryKey: true, which is the one surface.
+
+type Film @table(name: "film") { title: String }
+enum FilmSort { NOTHING @order(fields: null) KEY @order(primaryKey: true, fields: null) }
+input FilmOrder { by: FilmSort! direction: SortDirection }
+
+type Query {
+  films: [Film!] @defaultOrder(fields: null)
+  keyed: [Film!] @defaultOrder(primaryKey: true, fields: null)
+  sorted(orderBy: FilmOrder @orderBy): [Film!] @defaultOrder(primaryKey: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,           coordinate
+  ORDER_SURFACES, FilmSort.NOTHING
+  ORDER_SURFACES, Query.films
+  """)

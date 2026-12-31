@@ -1,0 +1,5 @@
+Reported at the `@splitQuery`.
+
+An object type with no `@table` groups fields of its parent's row, which are read in the same query as the parent. There are no rows of its own to fetch, so a query of its own would read the parent's row again, and graphitron does not generate that.
+
+*Next step.* Remove the `@splitQuery`. If a field inside the object returns another table's rows, write it on that field. Where a xref:directives/service.adoc[`@service`] elsewhere returns the same type and this field should return such an object rather than group the parent's columns, give the field a `@service` or an xref:directives/externalField.adoc[`@externalField`] of its own. See xref:directives/splitQuery.adoc[`@splitQuery`].

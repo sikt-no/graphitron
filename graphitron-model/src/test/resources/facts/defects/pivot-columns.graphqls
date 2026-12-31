@@ -23,7 +23,7 @@
 # value of the vocabulary has a token of its own.
 
 enum Lang { nn @field(name: "nno") nb @field(name: "nob") bokmaal @field(name: "nob") }
-scalar Money
+scalar Money @scalarType(scalar: "graphql.scalars.ExtendedScalars.GraphQLBigDecimal")
 type Texts { nob: String nno: String }
 type Whole { nob: Int }
 type Decimal { NOK: Float }

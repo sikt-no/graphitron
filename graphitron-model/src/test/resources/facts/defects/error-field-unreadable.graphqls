@@ -18,6 +18,9 @@
 # Integer like film_id, is read, and getLocalizedMessage, a String as an encoded id would be, is not;
 # FilmActor's key has two columns and FilmOrActor is two nodes, neither of which one getter fills, and
 # bogusFilm has no getter at all.
+# A blank @field(name:) names no getter, whatever the handlers, none included, and with a @nodeId
+# beside it. FilmMixed's two handlers name two classes, neither of which answers bogus: one row, the
+# first class by name told.
 
 extend schema @withConfiguration(
   outputPackage: "no.sikt.graphitron.generated.facts.error_field_unreadable",
@@ -67,6 +70,16 @@ type Handlerless @error(handlers: []) {
   path: [String!]!
   message: String!
   detail: FilmLookupDetail
+  blank: String @field(name: "")
+  blankId: ID @field(name: " ") @nodeId(typeName: "Film")
+}
+
+type FilmMixed @error(handlers: [{handler: VALIDATION}, {handler: DATABASE}]) {
+  path: [String!]!
+  message: String!
+  bogus: String
+  blank: String @field(name: "")
+  blankId: ID @field(name: "") @nodeId(typeName: "Film")
 }
 
 type RateOverflow @error(handlers: [{handler: DATABASE, sqlState: "22003"}]) {
@@ -113,6 +126,11 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
   ERROR_FIELD_UNREADABLE, FilmRated.bogusRating
   ERROR_FIELD_UNREADABLE, FilmRated.detail
   ERROR_FIELD_UNREADABLE, Handlerless.detail
+  ERROR_FIELD_UNREADABLE, Handlerless.blank
+  ERROR_FIELD_UNREADABLE, Handlerless.blankId
+  ERROR_FIELD_UNREADABLE, FilmMixed.bogus
+  ERROR_FIELD_UNREADABLE, FilmMixed.blank
+  ERROR_FIELD_UNREADABLE, FilmMixed.blankId
   ERROR_FIELD_UNREADABLE, RateOverflow.sqlState
   ERROR_FIELD_UNREADABLE, ClientMistake.bogus
   ERROR_FIELD_UNREADABLE, FilmInvalid.messageFilm
@@ -129,6 +147,7 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   ERROR_FIELD_UNREADABLE, no.sikt.graphitron.rewrite.test.services.FilmLookupCodedException
   ERROR_FIELD_UNREADABLE, no.sikt.graphitron.rewrite.test.services.FilmLookupRatedException
   ERROR_FIELD_UNREADABLE, FilmLookupDetail is no scalar or enum
+  ERROR_FIELD_UNREADABLE, its @field(name:) is blank
   ERROR_FIELD_UNREADABLE, java.sql.SQLException
   ERROR_FIELD_UNREADABLE, graphql.GraphqlErrorException
   ERROR_FIELD_UNREADABLE, "no.sikt.graphitron.rewrite.test.services.FilmLookupInvalidIdException.getLocalizedMessage() returns java.lang.String, and key column film_id of Film is java.lang.Integer"

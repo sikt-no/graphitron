@@ -4,7 +4,8 @@
 
 # One handler.
 type Lone @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalStateException"}]) {
-  message: String
+  path: [String!]!
+  message: String!
 }
 
 # All three kinds, in an order that is not the declaration order of the kinds.
@@ -13,23 +14,27 @@ type Mixed @error(handlers: [
   {handler: VALIDATION},
   {handler: GENERIC, className: "java.lang.IllegalArgumentException", matches: "boom"}
 ]) {
-  message: String
+  path: [String!]!
+  message: String!
 }
 
 # A GENERIC handler naming no class is still a row of its kind's relation, so what it does say is
-# kept; that it names none is a detection's business.
+# kept; that it names none is a defect of its own.
 type Classless @error(handlers: [{handler: VALIDATION}, {handler: GENERIC, matches: "no class named"}]) {
-  message: String
+  path: [String!]!
+  message: String!
 }
 
 # A handlers value written as one object rather than a list is a list of that one object.
 type Single @error(handlers: {handler: GENERIC, className: "java.lang.UnsupportedOperationException"}) {
-  message: String
+  path: [String!]!
+  message: String!
 }
 
 # An empty list is still an application: a row, with no handlers under it.
 type Empty @error(handlers: []) {
-  message: String
+  path: [String!]!
+  message: String!
 }
 
 type Query {

@@ -12,7 +12,7 @@ input FilmFilter {
   languages: [String] @field(name: "language") @asFacet
   "Admitted: an enum leaf binds as ordinarily as a scalar one."
   ratingEnum: Rating @field(name: "rating_enum") @asFacet
-  "Declined: an application binding no column has nothing to group by."
+  "Admitted: with no @field, the column is the field's own name."
   noColumn: String @asFacet
   "Declined: a non-null filter field is always active, so its counts are the whole population."
   alwaysActive: String! @field(name: "always") @asFacet
@@ -36,4 +36,5 @@ extend schema @expectEquals(relation: "graphitron_facet_binding", rows: """
   FilmFilter, ratings,     1,       rating,      String,          FALSE
   FilmFilter, languages,   2,       language,    String,          TRUE
   FilmFilter, ratingEnum,  3,       rating_enum, Rating,          TRUE
+  FilmFilter, noColumn,    4,       noColumn,    String,          TRUE
   """)

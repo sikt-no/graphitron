@@ -1,0 +1,5 @@
+Reported at the `@node`, the detail naming the column. A type that is a node without one, by implementing `Node` over a table whose generated class publishes a key, has it at its `@table`.
+
+A node's id is the values of its key columns, and a lookup by id finds the row whose values equal those the id holds. Java compares two arrays by identity, so two arrays with the same elements are never equal, and the lookup would find nothing.
+
+*Next step.* Name other columns with `@node(keyColumns:)`, each holding one value and together unique for a row. See xref:directives/node.adoc[`@node`].

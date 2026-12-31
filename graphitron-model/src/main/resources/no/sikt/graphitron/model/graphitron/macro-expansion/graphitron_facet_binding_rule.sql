@@ -1,5 +1,5 @@
 SELECT f.graph_name, f.type_name, f.field_name, f.ordinal,
-       fb.name_ref AS column_name,
+       COALESCE(fb.name_ref, f.field_name) AS column_name,
        f.named_type AS value_type_name,
        CASE WHEN f.is_list THEN NOT f.item_non_null ELSE TRUE END AS value_nullable,
        -- A @reference written beside the facet marker, asked of the marker's siblings for the
@@ -20,7 +20,7 @@ SELECT f.graph_name, f.type_name, f.field_name, f.ordinal,
                   AND mark.source_column = fc.source_column
                   AND d.name = 'reference') AS reference_bound,
        fc.source_name, fc.source_line, fc.source_column
-  -- The field's first @asFacet, and the name its first @field binds.
+  -- The field's first @asFacet, and the name its first @field binds, the field's own where it has none.
   FROM graphql_directive_application fc
   JOIN graphql_field_element fe
     ON fe.graph_name = fc.graph_name AND fe.coordinate = fc.coordinate
@@ -30,10 +30,10 @@ SELECT f.graph_name, f.type_name, f.field_name, f.ordinal,
   JOIN graphql_type owner
     ON owner.graph_name = f.graph_name AND owner.type_name = f.type_name
    AND owner.kind = 'INPUT_OBJECT'
-  JOIN graphql_directive_application fa
+  LEFT JOIN graphql_directive_application fa
     ON fa.graph_name = fc.graph_name AND fa.coordinate = fc.coordinate
    AND fa.directive_name = 'field' AND fa.ordinal = 0
-  JOIN graphitron_ast_binding_entry fb
+  LEFT JOIN graphitron_ast_binding_entry fb
     ON fb.graph_name = fa.graph_name AND fb.source_name = fa.source_name
    AND fb.source_line = fa.source_line AND fb.source_column = fa.source_column
  WHERE f.graph_name = ?1 AND (fc.directive_name = 'asFacet' AND fc.ordinal = 0
@@ -55,7 +55,7 @@ SELECT f.graph_name, f.type_name, f.field_name, f.ordinal,
    -- author never wrote it on.
    --
    -- @reference is not among them: it does not replace the column binding, it says which table the
-   -- @field(name:) column is on, so a reference-bound facet is a row here like any other.
+   -- column is on, so a reference-bound facet is a row here like any other.
    AND NOT EXISTS (SELECT 1
                      FROM graphql_ast_entry mark
                      JOIN graphql_ast_entry de

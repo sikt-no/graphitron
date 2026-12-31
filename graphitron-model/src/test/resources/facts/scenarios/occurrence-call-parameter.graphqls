@@ -17,7 +17,7 @@ extend schema @withConfiguration(
   sessionHandle: "no.sikt.graphitron.rewrite.test.services.FilmKeySummary"
 )
 
-scalar Date
+scalar Date @scalarType(scalar: "graphql.scalars.ExtendedScalars.Date")
 scalar Day @scalarType(scalar: "graphql.scalars.ExtendedScalars.Date")
 
 type Film @table(name: "film") {

@@ -1,0 +1,5 @@
+Reported at the `@error` where a field is missing, at the field where its type is wrong, and at the `@field` where that is what does not fit. The detail says which.
+
+Graphitron fills `path` and `message` itself, for every error and never with null, so an `@error` type declares `path: [String!]!` and `message: String!`, and a `@field` on either would change nothing. Every other field is read off the matched exception, by its own name or the one `@field(name:)` gives.
+
+*Next step.* Declare the two fields with those types, and remove the `@field` from them. See xref:directives/error.adoc[`@error`].

@@ -10,7 +10,10 @@ interface Content @table(name: "film") { title: String }
 
 input FilmInput @table(name: "film") { title: String }
 
-type FilmNotFound @error(handlers: [{handler: DATABASE}]) { message: String }
+type FilmNotFound @error(handlers: [{handler: DATABASE}]) {
+  path: [String!]!
+  message: String!
+}
 
 type Extended { title: String }
 extend type Extended @table(name: "film")

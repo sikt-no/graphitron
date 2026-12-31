@@ -16,7 +16,8 @@ import java.util.HexFormat;
  * regenerates exactly when one of them changes and nobody keeps a version by hand. The files are the
  * comma-separated paths of the {@code catalogInputs} property in the codegen execution's
  * {@code <database><properties>}, read in the order given; graphitron-sakila-db names its
- * {@code init.sql} and its own pom, whose codegen configuration is an input too.
+ * {@code init.sql}, its own pom, whose codegen configuration is an input too, and
+ * {@link NodeIdFixtureGenerator}, whose metadata the generated tables carry.
  */
 public class CatalogInputsSchemaVersionProvider implements SchemaVersionProvider {
 

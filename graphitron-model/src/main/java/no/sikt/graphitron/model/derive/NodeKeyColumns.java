@@ -147,7 +147,7 @@ public final class NodeKeyColumns {
             noCondition(), "graphitron", "node-key-columns", "graphitron_node_key_is_primary_rule",
             graphName);
         EntryDefects.derive(dsl, graphName, EntryDefects.NODE_KEY_COLUMN_PARTS,
-            EntryDefects.NODE_KEY_COLUMNS_UNRESOLVED, EntryDefects.NODE_CONSTRUCTED_KEYS);
+            EntryDefects.NODE_KEY_COLUMNS_UNRESOLVED, EntryDefects.NODE_CONSTRUCTED_KEYS, EntryDefects.NODE_KEY_COLUMN_ARRAYS);
     }
 
     private static Field<?> at(String alias, Field<?> column) {

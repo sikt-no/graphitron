@@ -3,7 +3,8 @@
 -- Two types whose names differ only in case, among the types the generator writes a file for, which
 -- is every kind but a scalar and includes what a macro minted. On a filesystem that folds case the
 -- two files are one, and neither name is the right one to keep. Reported at each authored type's
--- base declaration; a minted type has none, and its authored sibling carries the row. The detail
+-- base declaration; a minted type has none, so its authored sibling carries the row, or the arm below
+-- where every sibling is minted too. The detail
 -- names a sibling, the first by name where there are several, the rest being rows of their own.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
        'TYPE_NAME_CASE_COLLISION' AS code,
@@ -17,6 +18,39 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
    AND EXISTS (SELECT 1 FROM graphitron_type o
                 WHERE o.graph_name = g.graph_name AND o.type_name_folded = g.type_name_folded
                   AND o.kind <> 'SCALAR' AND o.type_name <> g.type_name))
+UNION ALL
+-- The same between two minted types, which nobody declared, at each @asConnection naming one of them:
+-- the connection, its edge and its facets take their names from the carrier, so its connectionName, or
+-- the field the name is taken from, is what the author changes. PageInfo's name is no carrier's, so the
+-- connection it collides with is the one told. Two facet value types take theirs from their scalars or
+-- enums, which the detail then names, at each @asConnection surfacing one. The detail is the first pair
+-- by name.
+SELECT p.graph_name, c.source_name, c.source_line, c.source_column,
+       'TYPE_NAME_CASE_COLLISION', MIN(p.names), 'federation-vocabulary'
+  FROM (SELECT t.graph_name, t.carrier_coordinate, t.type_name || ' beside ' || o.type_name AS names
+          FROM graphitron_type_minted_candidate t
+          JOIN graphitron_type g
+            ON g.graph_name = t.graph_name AND g.type_name = t.type_name AND g.origin = 'MINTED'
+          JOIN graphitron_type o
+            ON o.graph_name = g.graph_name AND o.type_name_folded = g.type_name_folded
+           AND o.origin = 'MINTED' AND o.type_name <> g.type_name
+         WHERE t.arm IN ('CONNECTION', 'EDGE', 'FACETS')
+        UNION ALL
+        SELECT f.graph_name, f.type_name || '.' || f.field_name,
+               f.bucket_type_name || ' beside ' || o.bucket_type_name || ', named for ' || f.value_type_name
+                 || ' and ' || o.value_type_name
+          FROM graphitron_connection_facet f
+          JOIN graphitron_type g
+            ON g.graph_name = f.graph_name AND g.type_name = f.bucket_type_name AND g.origin = 'MINTED'
+          JOIN graphitron_type og
+            ON og.graph_name = g.graph_name AND og.type_name_folded = g.type_name_folded
+           AND og.origin = 'MINTED' AND og.type_name <> g.type_name
+          JOIN graphitron_connection_facet o
+            ON o.graph_name = og.graph_name AND o.bucket_type_name = og.type_name) p
+  JOIN graphitron_connection_carrier c
+    ON c.graph_name = p.graph_name AND c.coordinate = p.carrier_coordinate
+ WHERE p.graph_name = ?1
+ GROUP BY p.graph_name, c.source_name, c.source_line, c.source_column
 UNION ALL
 -- A type the expansion would mint that the author declared instead, judged here because this stage
 -- is the last to write graphitron_type, whose authored rows are the declaration. The declaration stands and the

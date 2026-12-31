@@ -1,0 +1,5 @@
+Reported at the `@asConnection`, the detail giving the name.
+
+A connection has one `facets` object, with a field per `@asFacet` field its arguments' input types declare, named as the field is. Two of one name, on two input types or on one input type taken by two arguments, would be one field with two counts.
+
+*Next step.* Rename one of the fields, keeping its column with `@field(name:)`. See xref:directives/asFacet.adoc[`@asFacet`].

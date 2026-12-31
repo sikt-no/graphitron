@@ -398,8 +398,8 @@ public final class CodeCapture {
      * <p>Exactly, rather than assignable to it: the reference an author writes is resolved by
      * reading the field, and a field declared as a supertype would admit a value that is not one.
      * The admission is read from the classfile; the input type beside it cannot be, the coercing
-     * being a live object rather than a signature, so that column alone costs a class load and is
-     * null wherever the load or the read does not reach one.
+     * being a live object rather than a signature, so what it answers costs a class load, and where
+     * it names no one Java type the reason is stored in its place.
      */
     private static void scalarConstants(Staged staged, List<ClassfileCensus.ClassAt> classes,
                                         ClassLoader loader) {
@@ -413,8 +413,10 @@ public final class CodeCapture {
             }
         }
         for (Constant c : found) {
+            var input = ScalarConstantInput.of(c.className(), c.fieldName(), loader);
             staged.add(CODE_SCALAR_CONSTANT, c.source(), c.className(), c.fieldName(),
-                ScalarConstantInput.of(c.className(), c.fieldName(), loader));
+                input.erased() == null ? null : input.erased().getName(), input.declaredName(),
+                input.unresolved() == null ? null : input.unresolved().name());
         }
     }
 
@@ -1565,7 +1567,8 @@ public final class CodeCapture {
         new Level(CODE_THROWABLE_SUPERTYPE, CODE_THROWABLE_SUPERTYPE.SOURCE_NAME,
             CODE_THROWABLE_SUPERTYPE.CLASS_NAME, CODE_THROWABLE_SUPERTYPE.SUPERTYPE_NAME),
         new Level(CODE_SCALAR_CONSTANT, CODE_SCALAR_CONSTANT.SOURCE_NAME, CODE_SCALAR_CONSTANT.CLASS_NAME,
-            CODE_SCALAR_CONSTANT.FIELD_NAME, CODE_SCALAR_CONSTANT.INPUT_TYPE),
+            CODE_SCALAR_CONSTANT.FIELD_NAME, CODE_SCALAR_CONSTANT.INPUT_TYPE,
+            CODE_SCALAR_CONSTANT.DECLARED_INPUT, CODE_SCALAR_CONSTANT.UNRESOLVED),
         new Level(CODE_ENUM_CONSTANT, CODE_ENUM_CONSTANT.SOURCE_NAME, CODE_ENUM_CONSTANT.CLASS_NAME,
             CODE_ENUM_CONSTANT.CONSTANT_NAME),
         new Level(CODE_METHOD, CODE_METHOD.SOURCE_NAME, CODE_METHOD.CLASS_NAME, CODE_METHOD.METHOD_NAME,

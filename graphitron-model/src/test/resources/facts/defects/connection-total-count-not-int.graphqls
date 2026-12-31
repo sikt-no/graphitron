@@ -1,0 +1,43 @@
+# A totalCount declared as a string, a list of Int and a scalar of the schema's own, on connection types
+# the author wrote: one a field returns as it is and two standing in for the type @asConnection asks for.
+# Near misses: Int, Int! and no totalCount at all, and a totalCount on a type that is no connection.
+
+scalar Money @scalarType(scalar: "graphql.scalars.ExtendedScalars.GraphQLBigDecimal")
+type Film @table(name: "film") { title: String totalCount: String @field(name: "title") }
+type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: String endCursor: String }
+
+type TextConnection { edges: [TextEdge!]! pageInfo: PageInfo! totalCount: String }
+type TextEdge { cursor: String! node: Film! }
+type ListedConnection { edges: [ListedEdge!]! pageInfo: PageInfo! totalCount: [Int] }
+type ListedEdge { cursor: String! node: Film! }
+type ScaledConnection { edges: [ScaledEdge!]! pageInfo: PageInfo! totalCount: Money }
+type ScaledEdge { cursor: String! node: Film! }
+type PlainConnection { edges: [PlainEdge!]! pageInfo: PageInfo! totalCount: Int }
+type PlainEdge { cursor: String! node: Film! }
+type SureConnection { edges: [SureEdge!]! pageInfo: PageInfo! totalCount: Int! }
+type SureEdge { cursor: String! node: Film! }
+type UncountedConnection { edges: [UncountedEdge!]! pageInfo: PageInfo!  }
+type UncountedEdge { cursor: String! node: Film! }
+
+type Query {
+  text: TextConnection @defaultOrder(primaryKey: true)
+  listed: [Film!]! @asConnection(connectionName: "ListedConnection") @defaultOrder(primaryKey: true)
+  scaled: [Film!]! @asConnection(connectionName: "ScaledConnection") @defaultOrder(primaryKey: true)
+  plain: PlainConnection @defaultOrder(primaryKey: true)
+  sure: [Film!]! @asConnection(connectionName: "SureConnection") @defaultOrder(primaryKey: true)
+  uncounted: UncountedConnection @defaultOrder(primaryKey: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'CONNECTION_TOTAL_COUNT_NOT_INT'", rows: """
+  code,                           coordinate
+  CONNECTION_TOTAL_COUNT_NOT_INT, ListedConnection.totalCount
+  CONNECTION_TOTAL_COUNT_NOT_INT, ScaledConnection.totalCount
+  CONNECTION_TOTAL_COUNT_NOT_INT, TextConnection.totalCount
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'CONNECTION_TOTAL_COUNT_NOT_INT'", rows: """
+  code,                           detail
+  CONNECTION_TOTAL_COUNT_NOT_INT, [Int]
+  CONNECTION_TOTAL_COUNT_NOT_INT, Money
+  CONNECTION_TOTAL_COUNT_NOT_INT, String
+  """)

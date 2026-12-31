@@ -1,0 +1,42 @@
+# A handler that does not fit its kind: a GENERIC one naming no class, nothing written, blank or null,
+# or carrying what only a DATABASE one reads, and a VALIDATION one carrying what it never reads. One
+# handler is one row, however many arguments it writes. Near misses: a GENERIC handler with matches and
+# description, a DATABASE one with a state, and a null and a blank argument, which count as none.
+
+type Bad @error(handlers: [
+  {handler: GENERIC},
+  {handler: GENERIC, className: "  "},
+  {handler: GENERIC, className: null},
+  {handler: GENERIC, className: "java.lang.IllegalStateException", sqlState: "23503"},
+  {handler: GENERIC, className: "java.lang.IllegalStateException", code: "1"},
+  {handler: VALIDATION, matches: "x", description: "y"},
+  {handler: VALIDATION, sqlState: "23503"},
+  {handler: GENERIC, className: "java.lang.IllegalArgumentException", matches: "x", description: "y", sqlState: null, code: ""},
+  {handler: DATABASE, sqlState: "23503", description: "y"},
+  {handler: VALIDATION, description: " ", matches: null}
+]) { path: [String!]! message: String! }
+
+type Film @table(name: "film") { title: String }
+type Query { film: Film }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                coordinate
+  ERROR_HANDLER_SHAPE, Bad
+  ERROR_HANDLER_SHAPE, Bad
+  ERROR_HANDLER_SHAPE, Bad
+  ERROR_HANDLER_SHAPE, Bad
+  ERROR_HANDLER_SHAPE, Bad
+  ERROR_HANDLER_SHAPE, Bad
+  ERROR_HANDLER_SHAPE, Bad
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code <> 'SESSION_STATE_MISSING'", rows: """
+  code,                detail
+  ERROR_HANDLER_SHAPE, GENERIC without className
+  ERROR_HANDLER_SHAPE, GENERIC without className
+  ERROR_HANDLER_SHAPE, GENERIC without className
+  ERROR_HANDLER_SHAPE, GENERIC with sqlState
+  ERROR_HANDLER_SHAPE, GENERIC with code
+  ERROR_HANDLER_SHAPE, VALIDATION with description
+  ERROR_HANDLER_SHAPE, VALIDATION with sqlState
+  """)

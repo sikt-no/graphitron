@@ -189,7 +189,7 @@ final class DirectiveLegality {
      *
      * <p>The list case admits a lone value as well as a list of them, because the specification
      * coerces a single value into a one-element list and refusing it here would be stricter than
-     * assembly. The unknown-type case admits anything: a custom scalar's literal is the scalar's
+     * assembly; a null there is no list, not a list of one null. The unknown-type case admits anything: a custom scalar's literal is the scalar's
      * business, and a type name the bundled vocabulary does not declare belongs to the author's
      * corpus rather than to the definition being judged.
      */
@@ -197,6 +197,7 @@ final class DirectiveLegality {
         return switch (declared) {
             case NonNullType nonNull -> !(value instanceof NullValue)
                 && conforms(value, nonNull.getType());
+            case ListType ignored when value instanceof NullValue -> true;
             case ListType list -> value instanceof graphql.language.ArrayValue array
                 ? array.getValues().stream().allMatch(element -> conforms(element, list.getType()))
                 : conforms(value, list.getType());

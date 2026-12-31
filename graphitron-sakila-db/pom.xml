@@ -158,12 +158,13 @@
                                     <name>no.sikt.graphitron.rewrite.fixtures.codegen.ViewForeignKeyDatabase</name>
                                     <includes>public\..*|nodeidfixture\..*|idreffixture\..*|multischema_a\..*|multischema_b\..*</includes>
                                     <!-- The catalog's version is a hash of what it is generated from, so jOOQ
-                                         regenerates exactly when init.sql or this pom changes. -->
+                                         regenerates exactly when init.sql, this pom or the fixture generator
+                                         changes. -->
                                     <schemaVersionProvider>no.sikt.graphitron.rewrite.fixtures.codegen.CatalogInputsSchemaVersionProvider</schemaVersionProvider>
                                     <properties>
                                         <property>
                                             <key>catalogInputs</key>
-                                            <value>${project.basedir}/src/main/resources/init.sql,${project.basedir}/pom.xml</value>
+                                            <value>${project.basedir}/src/main/resources/init.sql,${project.basedir}/pom.xml,${project.basedir}/../graphitron-fixtures-codegen/src/main/java/no/sikt/graphitron/rewrite/fixtures/codegen/NodeIdFixtureGenerator.java</value>
                                         </property>
                                         <property>
                                             <key>viewForeignKeys</key>
@@ -281,12 +282,13 @@
                                     <inputSchema>singleschema</inputSchema>
                                     <includes>singleschema\..*</includes>
                                     <!-- The catalog's version is a hash of what it is generated from, so jOOQ
-                                         regenerates exactly when init.sql or this pom changes. -->
+                                         regenerates exactly when init.sql, this pom or the fixture generator
+                                         changes. -->
                                     <schemaVersionProvider>no.sikt.graphitron.rewrite.fixtures.codegen.CatalogInputsSchemaVersionProvider</schemaVersionProvider>
                                     <properties>
                                         <property>
                                             <key>catalogInputs</key>
-                                            <value>${project.basedir}/src/main/resources/init.sql,${project.basedir}/pom.xml</value>
+                                            <value>${project.basedir}/src/main/resources/init.sql,${project.basedir}/pom.xml,${project.basedir}/../graphitron-fixtures-codegen/src/main/java/no/sikt/graphitron/rewrite/fixtures/codegen/NodeIdFixtureGenerator.java</value>
                                         </property>
                                     </properties>
                                     <includeIndexes>true</includeIndexes>

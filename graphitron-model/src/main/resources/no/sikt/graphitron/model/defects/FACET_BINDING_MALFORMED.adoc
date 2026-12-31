@@ -1,0 +1,5 @@
+Reported at the `@asFacet`, the detail saying what does not fit.
+
+A facet groups the connection's rows by one column and counts them, once with every other filter applied and never with its own. That needs a field graphitron can leave unset, so a nullable one; a value that is one column's, so a scalar or an enum and not an input object or an `ID`; and a column to count, which the field's own name or its `@field(name:)` names. A `@condition` or a `@nodeId` beside it filters by something other than the column. A name no column has is xref:#column-unresolved[`COLUMN_UNRESOLVED`], as on any filter field.
+
+*Next step.* Change the field to fit, or remove `@asFacet` from it. See xref:directives/asFacet.adoc[`@asFacet`].

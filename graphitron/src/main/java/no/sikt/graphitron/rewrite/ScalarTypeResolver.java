@@ -4,15 +4,13 @@ import graphql.schema.Coercing;
 import graphql.schema.GraphQLScalarType;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.TypeName;
+import no.sikt.graphitron.model.classpath.ScalarConstantInput;
 import no.sikt.graphitron.rewrite.model.CoercingDeclarationKind;
 import no.sikt.graphitron.rewrite.model.ScalarResolution;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.Modifier;
-import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
-import java.lang.reflect.TypeVariable;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -50,7 +48,7 @@ import no.sikt.graphitron.model.grammar.ConstantReferenceGrammar;
  * <ul>
  *   <li>Never {@code Object}, a wildcard or a type variable at any depth. For built-ins this
  *       is a closed table; for consumer scalars this is the post-condition of
- *       {@link #recoverInputType(Coercing)}, guarded by the
+ *       {@link ScalarConstantInput#input}, guarded by the
  *       {@link ScalarResolution.Rejected.CoercingErased} arm at the top level and the
  *       {@link ScalarResolution.Rejected.CoercingInputNotConcrete} arm inside a generic or
  *       array. Arrays and parameterized types of concrete types are kept whole, so the type
@@ -182,20 +180,16 @@ public final class ScalarTypeResolver {
             return check.rejection();
         }
         Coercing<?, ?> coercing = check.scalar().getCoercing();
-        TypeName javaType;
-        switch (recoverInputType(coercing)) {
-            case InputRecovery.Erased ignored -> {
-                return new ScalarResolution.Rejected.CoercingErased(
-                    coercing.getClass().getName(),
-                    describeCoercingDeclaration(coercing)
-                );
-            }
-            case InputRecovery.NotConcrete nc -> {
-                return new ScalarResolution.Rejected.CoercingInputNotConcrete(
-                    coercing.getClass().getName(), nc.declaredInput());
-            }
-            case InputRecovery.Found found -> javaType = found.javaType();
+        var input = ScalarConstantInput.input(coercing);
+        if (input.unresolved() == ScalarConstantInput.Unresolved.ERASED) {
+            return new ScalarResolution.Rejected.CoercingErased(
+                coercing.getClass().getName(), describeCoercingDeclaration(coercing));
         }
+        if (input.unresolved() != null) {
+            return new ScalarResolution.Rejected.CoercingInputNotConcrete(
+                coercing.getClass().getName(), input.declaredName());
+        }
+        TypeName javaType = TypeName.get(input.declared());
         Class<?> owner = check.owner();
         ClassName ownerName = ClassName.get(owner.getPackageName(), owner.getSimpleName());
         if (sdlName != null && !sdlName.equals(check.scalar().getName())) {
@@ -262,96 +256,6 @@ public final class ScalarTypeResolver {
                 null, null);
         }
         return new ConstantCheck(null, owner, scalar);
-    }
-
-    /**
-     * Outcome of reading the Coercing's {@code I} parameter: a nameable Java type, a top-level
-     * erasure (raw, anonymous, {@code Object}, or a bare type variable), or a well-declared
-     * parameter whose shape holds a wildcard, a type variable or {@code Object} at depth.
-     */
-    private sealed interface InputRecovery {
-        record Found(TypeName javaType) implements InputRecovery {}
-        record Erased() implements InputRecovery {}
-        record NotConcrete(String declaredInput) implements InputRecovery {}
-    }
-
-    /**
-     * Recovers the Java type the Coercing's {@code I} parameter names. Walks the implementing
-     * type's interface list and supertype chain to the first {@code Coercing<I, O>}
-     * parameterisation, then converts {@code I} once with {@link TypeName#get(Type)}, so an
-     * array ({@code String[]}, {@code int[]}), a parameterized type ({@code List<String>},
-     * {@code Map<String, Integer>}) and any nesting of the two keep their full shape. A bare
-     * top-level class is boxed.
-     */
-    private static InputRecovery recoverInputType(Coercing<?, ?> coercing) {
-        Type input = findCoercingInputType(coercing.getClass());
-        if (input == null || input == Object.class || input instanceof TypeVariable<?>) {
-            return new InputRecovery.Erased();
-        }
-        if (!isConcrete(input, false)) {
-            return new InputRecovery.NotConcrete(input.getTypeName());
-        }
-        if (input instanceof Class<?> c && !c.isArray()) {
-            return new InputRecovery.Found(ClassName.get(box(c)));
-        }
-        return new InputRecovery.Found(TypeName.get(input));
-    }
-
-    /**
-     * True when {@code t} names one concrete Java type: no wildcard and no type variable at any
-     * depth, and no {@code Object} as a generic argument or array element ({@code nested}).
-     */
-    private static boolean isConcrete(Type t, boolean nested) {
-        return switch (t) {
-            case Class<?> c when c.isArray() -> isConcrete(c.getComponentType(), true);
-            case Class<?> c -> !(nested && c == Object.class);
-            case ParameterizedType pt -> {
-                for (Type arg : pt.getActualTypeArguments()) {
-                    if (!isConcrete(arg, true)) yield false;
-                }
-                yield true;
-            }
-            case GenericArrayType gat -> isConcrete(gat.getGenericComponentType(), true);
-            default -> false;
-        };
-    }
-
-    private static Type findCoercingInputType(Class<?> startClass) {
-        // Walk interface + supertype edges, capturing the first Coercing<I, ?> parameterisation.
-        Class<?> cls = startClass;
-        while (cls != null && cls != Object.class) {
-            for (Type iface : cls.getGenericInterfaces()) {
-                Type found = inputFromInterface(iface);
-                if (found != null) return found;
-            }
-            Type superInput = inputFromInterface(cls.getGenericSuperclass());
-            if (superInput != null) return superInput;
-            cls = cls.getSuperclass();
-        }
-        return null;
-    }
-
-    private static Type inputFromInterface(Type t) {
-        if (t instanceof ParameterizedType pt && pt.getRawType() == Coercing.class) {
-            Type[] args = pt.getActualTypeArguments();
-            if (args.length == 2) {
-                return args[0];
-            }
-        }
-        return null;
-    }
-
-    private static Class<?> box(Class<?> c) {
-        if (!c.isPrimitive()) return c;
-        if (c == int.class) return Integer.class;
-        if (c == long.class) return Long.class;
-        if (c == double.class) return Double.class;
-        if (c == float.class) return Float.class;
-        if (c == boolean.class) return Boolean.class;
-        if (c == byte.class) return Byte.class;
-        if (c == short.class) return Short.class;
-        if (c == char.class) return Character.class;
-        return c;
     }
 
     /**

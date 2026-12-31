@@ -1,0 +1,5 @@
+Reported at the scalar's declaration, the detail naming it.
+
+The generated code hands each value of a scalar over as a Java object, and a scalar declared with nothing on it does not say of which class. It is refused whether or not anything returns it. The scalars GraphQL and the federation specification define need no directive.
+
+*Next step.* Add `@scalarType(scalar:)` naming the constant that holds the scalar's coercing, such as `graphql.scalars.ExtendedScalars.Date`. See xref:directives/scalarType.adoc[`@scalarType`].

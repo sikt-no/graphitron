@@ -1,0 +1,47 @@
+# An @error type that does not declare the two fields graphitron fills, or reads one through a @field:
+# Pathless and Messageless lack one each and Empty both, Loose declares both as other types, and Misread
+# writes a @field on each. Its state names a blank getter, which is ERROR_FIELD_UNREADABLE's, as any
+# getter the class lacks is. Near misses: Sound, with a field read by its own name and one by its
+# getter's, and Plain, a table's type with fields of the same names.
+
+type Pathless @error(handlers: [{handler: DATABASE}]) { message: String! }
+type Messageless @error(handlers: [{handler: DATABASE}]) { path: [String!]! }
+type Empty @error(handlers: [{handler: DATABASE}]) { localizedMessage: String }
+type Loose @error(handlers: [{handler: DATABASE}]) { path: [String] message: String }
+type Misread @error(handlers: [{handler: DATABASE}]) {
+  path: [String!]! @field(name: "sqlState")
+  message: String! @field(name: "localizedMessage")
+  state: String @field(name: " ")
+}
+type Sound @error(handlers: [{handler: DATABASE}]) {
+  path: [String!]!
+  message: String!
+  localizedMessage: String
+  state: String @field(name: "SQLState")
+}
+
+type Plain @table(name: "film") { path: String @field(name: "description") message: String @field(name: "title") }
+type Query { plain: Plain }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,             coordinate
+  ERROR_TYPE_SHAPE, Empty
+  ERROR_TYPE_SHAPE, Loose.message
+  ERROR_TYPE_SHAPE, Loose.path
+  ERROR_TYPE_SHAPE, Messageless
+  ERROR_TYPE_SHAPE, Misread.message
+  ERROR_TYPE_SHAPE, Misread.path
+  ERROR_TYPE_SHAPE, Pathless
+  ERROR_FIELD_UNREADABLE, Misread.state
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'ERROR_TYPE_SHAPE'", rows: """
+  code,             detail
+  ERROR_TYPE_SHAPE, lacks path: [String!]! and message: String!
+  ERROR_TYPE_SHAPE, message is not String!
+  ERROR_TYPE_SHAPE, path is not [String!]!
+  ERROR_TYPE_SHAPE, lacks message: String!
+  ERROR_TYPE_SHAPE, @field on message
+  ERROR_TYPE_SHAPE, @field on path
+  ERROR_TYPE_SHAPE, lacks path: [String!]!
+  """)

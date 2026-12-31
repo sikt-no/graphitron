@@ -1,0 +1,29 @@
+# Two facets of one connection with one name: twoInputs reaches title through two input types, and
+# twice takes one input type twice, which repeats both its facets. The first by name is told. Near
+# misses: one, taking each input alone, and other, whose second input declares title without @asFacet.
+
+type Film @table(name: "film") { title: String }
+
+input ByTitle { title: String @field(name: "title") @asFacet length: Int @field(name: "length") @asFacet }
+input ByTitleToo { title: String @field(name: "title") @asFacet }
+input Uncounted { title: String @field(name: "title") }
+
+type Query {
+  twoInputs(a: ByTitle, b: ByTitleToo): [Film!]! @asConnection @defaultOrder(primaryKey: true)
+  twice(a: ByTitle, b: ByTitle): [Film!]! @asConnection @defaultOrder(primaryKey: true)
+  one(a: ByTitle): [Film!]! @asConnection @defaultOrder(primaryKey: true)
+  oneToo(a: ByTitleToo): [Film!]! @asConnection @defaultOrder(primaryKey: true)
+  other(a: ByTitle, b: Uncounted): [Film!]! @asConnection @defaultOrder(primaryKey: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                coordinate
+  FACET_NAME_REPEATED, Query.twice
+  FACET_NAME_REPEATED, Query.twoInputs
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code <> 'SESSION_STATE_MISSING'", rows: """
+  code,                detail
+  FACET_NAME_REPEATED, length
+  FACET_NAME_REPEATED, title
+  """)

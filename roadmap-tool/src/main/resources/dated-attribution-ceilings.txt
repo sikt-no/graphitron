@@ -31,7 +31,6 @@
 1 graphitron-model/src/main/resources/no/sikt/graphitron/model/graphitron/occurrence-builds/graphitron_occurrence_binding_extraction_rule.sql
 2 graphitron-model/src/main/resources/no/sikt/graphitron/model/graphitron/occurrence-depth-defects/graphitron_occurrence_column_entry_defect_rule.sql
 1 graphitron-model/src/main/resources/no/sikt/graphitron/model/graphitron/occurrence-depth-defects/graphitron_occurrence_depth_entry_defect_rule.sql
-2 graphitron-model/src/main/resources/no/sikt/graphitron/model/graphitron/occurrence-depth-defects/graphitron_occurrence_split_query_entry_defect_rule.sql
 2 graphitron-model/src/main/resources/no/sikt/graphitron/model/graphitron/occurrence-orderings/graphitron_occurrence_read_order_entry_defect_rule.sql
 1 graphitron-model/src/main/resources/no/sikt/graphitron/model/graphitron/occurrence-producers/graphitron_occurrence_producer_entry_defect_rule.sql
 1 graphitron-model/src/main/resources/no/sikt/graphitron/model/graphitron/occurrence-producers/graphitron_occurrence_producer_node_rule.sql

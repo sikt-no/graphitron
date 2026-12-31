@@ -1,0 +1,43 @@
+# A @scalarType naming a constant that is there and says no one Java type: null, a raw coercing, one of
+# Object, one of a list of no stated class and one of an array of Object. Near misses: Money, whose
+# coercing names both its types, and the array, the list and the array of lists of one class, which
+# arrive as that array or as java.util.List.
+
+scalar Nothing @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.UntypedScalars.NOTHING")
+scalar Raw @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.UntypedScalars.RAW")
+scalar Anything @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.UntypedScalars.ANYTHING")
+scalar WildcardList @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.UntypedScalars.WILDCARD_LIST")
+scalar ObjectArray @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.UntypedScalars.OBJECT_ARRAY")
+scalar Money @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.Scalars.MONEY")
+scalar Tags @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.UntypedScalars.TAGS")
+scalar TagList @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.UntypedScalars.TAG_LIST")
+scalar TagLists @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.UntypedScalars.TAG_LISTS")
+
+type Film @table(name: "film") { title: String }
+type Query { film: Film }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                         coordinate
+  SCALAR_TYPE_INPUT_UNRESOLVED, Anything
+  SCALAR_TYPE_INPUT_UNRESOLVED, Nothing
+  SCALAR_TYPE_INPUT_UNRESOLVED, ObjectArray
+  SCALAR_TYPE_INPUT_UNRESOLVED, Raw
+  SCALAR_TYPE_INPUT_UNRESOLVED, WildcardList
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code <> 'SESSION_STATE_MISSING'", rows: """
+  code,                         detail
+  SCALAR_TYPE_INPUT_UNRESOLVED, no.sikt.graphitron.rewrite.test.scalars.UntypedScalars.ANYTHING has a Coercing of java.lang.Object
+  SCALAR_TYPE_INPUT_UNRESOLVED, no.sikt.graphitron.rewrite.test.scalars.UntypedScalars.NOTHING is null
+  SCALAR_TYPE_INPUT_UNRESOLVED, no.sikt.graphitron.rewrite.test.scalars.UntypedScalars.OBJECT_ARRAY has a Coercing of java.lang.Object[]
+  SCALAR_TYPE_INPUT_UNRESOLVED, no.sikt.graphitron.rewrite.test.scalars.UntypedScalars.RAW has a Coercing that names no input type
+  SCALAR_TYPE_INPUT_UNRESOLVED, no.sikt.graphitron.rewrite.test.scalars.UntypedScalars.WILDCARD_LIST has a Coercing of java.util.List<?>
+  """)
+
+# The class each accepted one arrives as, its type arguments left out.
+extend schema @assertContains(relation: "graphitron_scalar_class", rows: """
+  type_name, java_class
+  Tags,      [Ljava.lang.String;
+  TagList,   java.util.List
+  TagLists,  [Ljava.util.List;
+  """)

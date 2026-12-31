@@ -227,10 +227,11 @@ UNION ALL
 -- which is known from node-key-columns on, and binding-claims judges it. Nor is a field carrying
 -- @construct, which is built from its mapping and read from no getter, nor one of an object type,
 -- which the arm below refuses. Each handler's class is read off graphitron_error_handler_source; a
--- handler resolving to no class is judged nowhere. The detail is the class.
-SELECT DISTINCT hs.graph_name, el.source_name, el.source_line, el.source_column,
+-- handler resolving to no class is judged nowhere, and a blank @field(name:) is the arm below's. The
+-- detail is the class, the first by name where several handlers' lack it.
+SELECT hs.graph_name, el.source_name, el.source_line, el.source_column,
        'ERROR_FIELD_UNREADABLE' AS code,
-       hs.class_name AS detail, 'code-references' AS stage
+       MIN(hs.class_name) AS detail, 'code-references' AS stage
   FROM graphitron_error_handler_source hs
   JOIN graphitron_ast_error_handler_entry h
     ON h.graph_name = hs.graph_name AND h.source_name = hs.source_name
@@ -276,21 +277,26 @@ SELECT DISTINCT hs.graph_name, el.source_name, el.source_line, el.source_column,
                                            AND x.arrival_kind = 'EXACT' AND x.type_kind = 'SCALAR')
                          OR EXISTS (SELECT 1 FROM graphitron_type_arrival x
                                      WHERE x.graph_name = f.graph_name AND x.type_name = f.named_type
-                                       AND x.arrival_kind = 'EXACT' AND x.type_kind = 'SCALAR' AND x.arrival_class = c.erased_class))))
+                                       AND x.arrival_kind = 'EXACT' AND x.type_kind = 'SCALAR' AND x.arrival_class = c.erased_class)))
+   AND TRIM(COALESCE(b.name_ref, f.field_name)) <> '')
+ GROUP BY hs.graph_name, el.source_name, el.source_line, el.source_column
 UNION ALL
--- An @error type's field of an object, interface or union type that no @construct builds, at the
--- field: an error's getter fills a scalar or an enum, so no handler's class can answer it, whichever
--- the handlers are and where there is none. path and message are judged with the type's shape. The
--- detail names the type.
+-- An @error type's field no handler's class can answer, whichever the handlers are and where there is
+-- none, at the field, where no @construct builds it: one of an object, interface or union type, since
+-- an error's getter fills a scalar or an enum, and one whose @field(name:) is blank, which names no
+-- getter. path and message are judged with the type's shape. The detail says which.
 SELECT ea.graph_name, el.source_name, el.source_line, el.source_column,
-       'ERROR_FIELD_UNREADABLE' AS code, gt.type_name || ' is no scalar or enum' AS detail, 'code-references' AS stage
+       'ERROR_FIELD_UNREADABLE' AS code,
+       CASE WHEN gt.kind NOT IN ('SCALAR', 'ENUM') THEN gt.type_name || ' is no scalar or enum'
+            ELSE 'its @field(name:) is blank' END AS detail, 'code-references' AS stage
   FROM graphql_directive_application ea
   JOIN graphitron_field f
     ON f.graph_name = ea.graph_name AND f.type_name = ea.coordinate AND f.field_name NOT IN ('path', 'message')
   JOIN graphitron_type gt
-    ON gt.graph_name = f.graph_name AND gt.type_name = f.named_type AND gt.kind NOT IN ('SCALAR', 'ENUM')
+    ON gt.graph_name = f.graph_name AND gt.type_name = f.named_type
   JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
  WHERE ea.graph_name = ?1 AND (ea.directive_name = 'error'
+   AND (gt.kind NOT IN ('SCALAR', 'ENUM') OR TRIM(f.bound_name) = '')
    AND NOT EXISTS (SELECT 1 FROM graphql_directive_application ca
                     WHERE ca.graph_name = f.graph_name AND ca.coordinate = f.coordinate
                       AND ca.directive_name = 'construct'))

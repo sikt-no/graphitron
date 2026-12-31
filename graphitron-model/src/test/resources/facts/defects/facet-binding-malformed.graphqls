@@ -1,0 +1,57 @@
+# An @asFacet that cannot count one column's values: on a non-null field, an ID, an input object, and
+# one with a @condition or a @nodeId beside it. Near misses: rating and the list ratings, length, whose
+# own name is the column, language, which reaches its column through a @reference, and unknown, whose
+# name no column has: it binds that name, and COLUMN_UNRESOLVED refuses it as it does any filter's.
+
+type Film implements Node @table(name: "film") @node { id: ID! title: String }
+interface Node { id: ID! }
+input Span { length: Int rental_duration: Int }
+
+input FilmFilter {
+  required: Int! @field(name: "language_id") @asFacet
+  identifier: ID @field(name: "language_id") @asFacet
+  span: Span @field(name: "length") @asFacet
+  length: Int @asFacet
+  unknown: Int @asFacet
+  conditioned: Int @field(name: "language_id") @asFacet
+    @condition(condition: {className: "no.example.Conditions", method: "rated"})
+  node: [String!] @field(name: "language_id") @asFacet @nodeId(typeName: "Film")
+  rating: String @field(name: "rating") @asFacet
+  ratings: [String!] @field(name: "rating") @asFacet
+  language: String @field(name: "name") @asFacet @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+type Query { films(filter: FilmFilter): [Film!]! @asConnection @defaultOrder(primaryKey: true) }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'FACET_BINDING_MALFORMED'", rows: """
+  code,                    coordinate
+  FACET_BINDING_MALFORMED, FilmFilter.conditioned
+  FACET_BINDING_MALFORMED, FilmFilter.identifier
+  FACET_BINDING_MALFORMED, FilmFilter.node
+  FACET_BINDING_MALFORMED, FilmFilter.required
+  FACET_BINDING_MALFORMED, FilmFilter.span
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'FACET_BINDING_MALFORMED'", rows: """
+  code,                    detail
+  FACET_BINDING_MALFORMED, @condition beside it
+  FACET_BINDING_MALFORMED, @nodeId beside it
+  FACET_BINDING_MALFORMED, the field is an ID
+  FACET_BINDING_MALFORMED, the field is non-null
+  FACET_BINDING_MALFORMED, the field is an input object
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'COLUMN_UNRESOLVED'", rows: """
+  code,              coordinate
+  COLUMN_UNRESOLVED, FilmFilter.unknown
+  """)
+
+# What the refused ones are not: the facets that bind, by the column each names.
+extend schema @expectEquals(relation: "graphitron_facet_binding", rows: """
+  type_name,  field_name, column_name
+  FilmFilter, language,   name
+  FilmFilter, length,     length
+  FilmFilter, rating,     rating
+  FilmFilter, ratings,    rating
+  FilmFilter, unknown,    unknown
+  """)

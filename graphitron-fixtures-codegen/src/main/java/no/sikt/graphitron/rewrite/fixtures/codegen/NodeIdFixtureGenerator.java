@@ -95,6 +95,9 @@ public class NodeIdFixtureGenerator extends JavaGenerator {
         // @nodeId leaf decoding from catalog metadata. Table definitions and seed rows are in
         // `init.sql`.
         Map.entry("study_level", new Metadata("StudyLevel", List.of("CODE"))),
+        // A published key of an array column, a bytea: a type over it that implements Node and carries
+        // no @node is a node by this metadata alone, keyed on values Java compares by identity.
+        Map.entry("cursor_blob_b", new Metadata("CursorBlobB", List.of("BLOB_KEY"))),
         // Arity > 22 rejection fixture. NodeIdLeafResolver.resolve rejects any
         // NodeType with > 22 key columns (jOOQ's typed Record/Row caps at Row22); this
         // 23-column composite-PK table is the smallest case that exercises that guard.

@@ -1,0 +1,5 @@
+Reported at the handler, the detail naming its kind and the argument it lacks or does not take.
+
+A `GENERIC` handler matches an exception by its class, so it needs `className`, and it reads no `sqlState` or `code`. A `VALIDATION` handler matches nothing: it answers one error per constraint violation, each with the violation's own message, so `sqlState`, `code`, `matches` and `description` would be ignored. An argument written as `null` or blank counts as not written.
+
+*Next step.* Add the class, remove the argument, or use a `DATABASE` handler to match on an SQL state or a vendor code. The message of a validation error is set on the constraint annotation. See xref:directives/error.adoc[`@error`].

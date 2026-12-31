@@ -3526,7 +3526,7 @@ COMMENT ON COLUMN graphitron_facet_binding.graph_name IS 'the owning graph''s pa
 COMMENT ON COLUMN graphitron_facet_binding.type_name IS 'the input object type the facet field is declared on';
 COMMENT ON COLUMN graphitron_facet_binding.field_name IS 'the facet field''s name within that input type; with the two columns above, the grain';
 COMMENT ON COLUMN graphitron_facet_binding.ordinal IS 'the field''s declaration order within its input type, carried from graphql_field; the inner half of the order one carrier''s facets surface in';
-COMMENT ON COLUMN graphitron_facet_binding.column_name IS 'the @field(name:) binding as written: the column the counts group by. Which table it resolves on, the consuming carrier''s table or the table a @reference path on the field ends at, is resolved against the catalog at the use site and is not here';
+COMMENT ON COLUMN graphitron_facet_binding.column_name IS 'the column the counts group by, as spelled: the @field(name:) binding as written, or the field''s own name where it carries no @field. Which table it resolves on, the consuming carrier''s table or the table a @reference path on the field ends at, is resolved against the catalog at the use site and is not here';
 COMMENT ON COLUMN graphitron_facet_binding.value_type_name IS 'the named type a facet key carries, the filter field''s leaf; a scalar or an enum, an input object being a decline above';
 COMMENT ON COLUMN graphitron_facet_binding.value_nullable IS 'whether a facet key may be null: the list element''s nullability where the filter field is a list, TRUE otherwise. With value_type_name it decides both the synthesized FacetValue type the counts surface through and whether the aggregate scrubs a null key';
 COMMENT ON COLUMN graphitron_facet_binding.reference_bound IS 'whether a @reference is written beside the marker, so the column sits on the table the path ends at rather than on the consuming connection''s own table';
@@ -3573,6 +3573,9 @@ COMMENT ON COLUMN graphitron_connection_facet.bucket_type_name IS 'the bucket ty
 COMMENT ON COLUMN graphitron_connection_facet.source_name IS 'the @asFacet application''s own file, carried from graphitron_facet_binding: a diagnostic about a facet points at the application and not at the carrier that consumes it';
 COMMENT ON COLUMN graphitron_connection_facet.source_line IS 'source line of the application, 1-based';
 COMMENT ON COLUMN graphitron_connection_facet.source_column IS 'source column of the application, 1-based';
+CREATE INDEX graphitron_connection_facet_bucket_ix
+  ON graphitron_connection_facet (graph_name, bucket_type_name);
+COMMENT ON INDEX graphitron_connection_facet_bucket_ix IS 'The case collision rule holds a minted bucket type and asks which scalars it is named for, and the primary key, which leads with the carrier, serves none of that.';
 
 CREATE TABLE graphitron_type_minted_candidate (
   graph_name         VARCHAR   NOT NULL,
@@ -6523,9 +6526,13 @@ CREATE TABLE code_scalar_constant (
   class_name  VARCHAR NOT NULL,
   field_name  VARCHAR NOT NULL,
   input_type  VARCHAR,
+  declared_input VARCHAR,
+  unresolved  VARCHAR,
   PRIMARY KEY (source_name, class_name, field_name),
   FOREIGN KEY (source_name, class_name)
-    REFERENCES code_class (source_name, class_name) ON DELETE CASCADE
+    REFERENCES code_class (source_name, class_name) ON DELETE CASCADE,
+  CHECK ((input_type IS NULL) = (unresolved IS NOT NULL)),
+  CHECK (unresolved IN ('UNREADABLE', 'NULL_CONSTANT', 'ERASED', 'NOT_CONCRETE'))
 );
 -- What a @scalarType reference names, the class and the field, read without the classpath entry
 -- the reference does not carry.
@@ -6535,7 +6542,9 @@ COMMENT ON TABLE code_scalar_constant IS 'One constant an author may name in @sc
 COMMENT ON COLUMN code_scalar_constant.source_name IS 'the classpath entry the owning class was read from, anchored by store_source; the key''s leading dimension, and what a reader joins through to scope by the graph''s own source set, or by how the graph''s build reached the entry on store_graph_dependency';
 COMMENT ON COLUMN code_scalar_constant.class_name IS 'the owning class''s binary name, the left part of the reference an author writes';
 COMMENT ON COLUMN code_scalar_constant.field_name IS 'the constant''s own name, the right part of that reference; completing the key';
-COMMENT ON COLUMN code_scalar_constant.input_type IS 'the fully-qualified Java type a value of this constant''s scalar arrives as, the input parameter of the Coercing it holds, boxed where that is primitive. NULL where the constant does not resolve to one, which folds four cases this arm does not tell apart: the class does not load, the field is not a public static GraphQLScalarType, its initialiser throws, or the coercing declares no usable input. The one column here that a classfile cannot answer, read by loading the class instead, so absence is unresolved and never not-a-scalar';
+COMMENT ON COLUMN code_scalar_constant.input_type IS 'the binary name of the Java class a value of this constant''s scalar arrives as: the input parameter of the Coercing it holds, boxed where that is primitive, and erased to its class where it is parameterized, java.util.List for List<String>. NULL where the constant names no one Java type, unresolved saying why. Read by loading the class, which no classfile can answer, so absence is unresolved and never not-a-scalar';
+COMMENT ON COLUMN code_scalar_constant.declared_input IS 'that input parameter as declared, type arguments and all: java.util.List<java.lang.String>, java.lang.Object[]. NULL where the coercing names none, being raw or not read';
+COMMENT ON COLUMN code_scalar_constant.unresolved IS 'why the constant names no one Java type: UNREADABLE, its class does not load or initialise or the field does not read as a scalar; NULL_CONSTANT, it holds nothing; ERASED, the coercing is raw or its input is Object or a type variable; NOT_CONCRETE, the input holds a wildcard, a type variable or Object inside a generic or an array. NULL exactly where input_type is not';
 
 CREATE TABLE code_enum_constant (
   source_name   VARCHAR NOT NULL,
@@ -18995,7 +19004,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('NODE_LEGACY_METADATA_UNREADABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_LEGACY_METADATA_UNREADABLE',
    'The table''s generated class declares __NODE_LEGACY_KEY_COLUMNS graphitron cannot use, and no fallback reads ids issued in the old shape; fix the generator configuration that writes it.'),
   ('TYPE_NAME_CASE_COLLISION', 'error', 'GRAPHITRON', 'GRAPHITRON_TYPE_NAME_CASE_COLLISION',
-   'Two types the generator writes a file for have names that differ only in case, which on a filesystem that folds case is one file; rename one of them.'),
+   'Two types the generator writes a file for have names that differ only in case, which on a filesystem that folds case is one file: rename one of them. A type @asConnection generates is renamed with connectionName, and a facet''s value type by renaming the scalar it is named for.'),
   ('KEY_TYPE_NOT_TABLE_BOUND', 'error', 'GRAPHITRON', 'GRAPHITRON_KEY_TYPE_NOT_TABLE_BOUND',
    'A resolvable federation @key is on a type with no @table, and this subgraph resolves an entity by selecting its row from its table: bind the type to a table, or mark every key resolvable: false if another subgraph resolves it.'),
   ('KEY_ON_INTERFACE', 'error', 'GRAPHITRON', 'GRAPHITRON_KEY_ON_INTERFACE',
@@ -19042,6 +19051,24 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A field reads a column, an input field writes one of the jOOQ record its input object is built into, or a @discriminate(on:) names the column its interface''s rows are told apart by, or a @pivot''s on: or value: names one of the table its path reaches, by a name that several columns of its table fold onto, by SQL name or generated name regardless of case, so there is no one column to select, write or compare.'),
   ('ORDERING_ACROSS_PARTICIPANTS', 'error', 'UNSUPPORTED', 'GRAPHITRON_ORDERING_ACROSS_PARTICIPANTS',
    'A field returning a union or an interface with no table of its own is read as one statement per participant, combined on their primary keys, so an ordering declared on it is not applied and rows arrive in participant primary-key order: remove the declaration, or return a single @table type.'),
+  ('SCALAR_TYPE_INPUT_UNRESOLVED', 'error', 'GRAPHITRON', 'GRAPHITRON_SCALAR_TYPE_INPUT_UNRESOLVED',
+   'A @scalarType names a constant whose scalar has no one Java type: the constant is null or its class does not initialise, or its Coercing is declared raw, with Object, or with a type variable or wildcard. Declare the Coercing as a class of its own with both type arguments written out.'),
+  ('SCALAR_TYPE_MISSING', 'error', 'GRAPHITRON', 'GRAPHITRON_SCALAR_TYPE_MISSING',
+   'A scalar the schema declares carries neither @scalarType nor @generatedScalar, so nothing says which Java type its values are: add @scalarType(scalar:) naming a public static GraphQLScalarType constant.'),
+  ('ERROR_TYPE_SHAPE', 'error', 'GRAPHITRON', 'GRAPHITRON_ERROR_TYPE_SHAPE',
+   'An @error type declares path: [String!]! and message: String!, which graphitron fills for every error. This one lacks one of the two, declares it as another type or puts a @field on it, which nothing would read.'),
+  ('ERROR_HANDLER_SHAPE', 'error', 'GRAPHITRON', 'GRAPHITRON_ERROR_HANDLER_SHAPE',
+   'An @error handler does not fit its kind: a GENERIC handler names the exception class it matches with className and takes no sqlState or code, and a VALIDATION handler matches nothing and takes each violation''s own message, so it takes none of sqlState, code, matches and description.'),
+  ('FACET_BINDING_MALFORMED', 'error', 'GRAPHITRON', 'GRAPHITRON_FACET_BINDING_MALFORMED',
+   'An @asFacet counts the values of one column and is left out of its own count by being left unset, so it sits on a nullable scalar or enum field bound to a column, by its own name or its @field(name:), with neither @condition nor @nodeId beside it.'),
+  ('FACET_NAME_REPEATED', 'error', 'GRAPHITRON', 'GRAPHITRON_FACET_NAME_REPEATED',
+   'Two @asFacet fields the arguments of one @asConnection field reach have one name, and each facet is a field of that name on the one facets object: rename one of them.'),
+  ('CONNECTION_TOTAL_COUNT_NOT_INT', 'error', 'GRAPHITRON', 'GRAPHITRON_CONNECTION_TOTAL_COUNT_NOT_INT',
+   'A connection type declares totalCount as something other than one Int, and graphitron fills it with the number of rows: declare it Int, or leave it out.'),
+  ('NODE_KEY_COLUMN_ARRAY', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_KEY_COLUMN_ARRAY',
+   'A node''s key has a column that holds an array, and two arrays with the same elements are not equal in Java, so an id would never find its row: key the node on columns that each hold one value.'),
+  ('SPLIT_QUERY_ON_NESTING_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_SPLIT_QUERY_ON_NESTING_UNSUPPORTED',
+   'A @splitQuery sits on a field returning an object with no table of its own, whose fields are read off the parent''s row, and reading that row again in a query of its own is not generated: remove the directive.'),
   ('CONNECTION_FACETS_FIELD_DECLARED', 'error', 'GRAPHITRON', 'GRAPHITRON_CONNECTION_FACETS_FIELD_DECLARED',
    'A connection type declares a facets field, which is graphitron''s to generate from the @asFacet fields of the filters of an @asConnection field returning the connection; a connection type an author declared does not gain one yet. Remove the facets field, or let @asConnection generate the connection.'),
   ('CONNECTION_FACETS_DISAGREE', 'error', 'GRAPHITRON', 'GRAPHITRON_CONNECTION_FACETS_DISAGREE',

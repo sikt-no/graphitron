@@ -1,0 +1,5 @@
+Reported at the `totalCount` field's declaration, the detail giving its type.
+
+Graphitron recognizes `totalCount` on a connection type you declare yourself and fills it with the number of rows the connection covers, an `Int`. `Int!` is fine too, and so is leaving the field out.
+
+*Next step.* Declare it `Int`, or remove it. See xref:directives/asConnection.adoc[`@asConnection`].

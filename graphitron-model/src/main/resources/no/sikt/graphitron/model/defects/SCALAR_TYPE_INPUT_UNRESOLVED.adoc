@@ -1,0 +1,5 @@
+Reported at the `@scalarType`, the detail giving the reference and why the constant names no type.
+
+The generated code reads each value of the scalar as the Java type the constant's coercing takes in, so graphitron loads the class and reads the type argument off the coercing. It finds none where the constant is null, where initialising its class throws or the class cannot be loaded, where the coercing is declared raw or with `Object`, where a generic method built it so the type argument is a variable, and where the type holds a wildcard, a type variable or an `Object` inside a generic or an array, `List<?>` or `Object[]`. An array or a generic of named classes, `String[]` or `List<String>`, is a type like any other.
+
+*Next step.* Declare the coercing as a named class with both type arguments written out, such as `Coercing<Money, String>`, and see that the constant holds a scalar once its class is initialised. See xref:directives/scalarType.adoc[`@scalarType`].

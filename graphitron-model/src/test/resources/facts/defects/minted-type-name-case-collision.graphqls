@@ -1,0 +1,40 @@
+# Types @asConnection generates whose names differ only in case, at each @asConnection naming one of
+# them. The edge types of upper and lower collide as their connections do, and the first pair by name
+# is told. info's connection collides with the PageInfo every connection has, and is told alone. cheap
+# and dear each surface a facet over a scalar, and the scalars differ only in case, as their facet value
+# types then do. Near miss: alone, whose name has no twin.
+
+scalar Money @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.Scalars.MONEY")
+scalar MONEY @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.Scalars.MONEY")
+
+type Film @table(name: "film") { title: String }
+
+input Cheap { rate: Money @field(name: "rental_rate") @asFacet }
+input Dear { cost: MONEY @field(name: "replacement_cost") @asFacet }
+
+type Query {
+  upper: [Film!]! @asConnection(connectionName: "FilmsPage") @defaultOrder(primaryKey: true)
+  lower: [Film!]! @asConnection(connectionName: "filmsPage") @defaultOrder(primaryKey: true)
+  info: [Film!]! @asConnection(connectionName: "pageinfo") @defaultOrder(primaryKey: true)
+  cheap(filter: Cheap): [Film!]! @asConnection @defaultOrder(primaryKey: true)
+  dear(filter: Dear): [Film!]! @asConnection @defaultOrder(primaryKey: true)
+  alone: [Film!]! @asConnection @defaultOrder(primaryKey: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                     coordinate
+  TYPE_NAME_CASE_COLLISION, Query.cheap
+  TYPE_NAME_CASE_COLLISION, Query.dear
+  TYPE_NAME_CASE_COLLISION, Query.info
+  TYPE_NAME_CASE_COLLISION, Query.lower
+  TYPE_NAME_CASE_COLLISION, Query.upper
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code <> 'SESSION_STATE_MISSING'", rows: """
+  code,                     detail
+  TYPE_NAME_CASE_COLLISION, FilmsPage beside filmsPage
+  TYPE_NAME_CASE_COLLISION, "MONEYFacetValueOrNull beside MoneyFacetValueOrNull, named for MONEY and Money"
+  TYPE_NAME_CASE_COLLISION, "MoneyFacetValueOrNull beside MONEYFacetValueOrNull, named for Money and MONEY"
+  TYPE_NAME_CASE_COLLISION, filmsPage beside FilmsPage
+  TYPE_NAME_CASE_COLLISION, pageinfo beside PageInfo
+  """)

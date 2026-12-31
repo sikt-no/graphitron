@@ -1,0 +1,24 @@
+# A @splitQuery on a field returning an object with no table of its own, under a table's row and under
+# such an object. Near misses: Shown.language, a table's rows read inside such an object, and shown, a
+# field returning one without the directive.
+
+type Film @table(name: "film") {
+  details: Details @splitQuery
+  shown: Shown
+}
+type Details { length: Int }
+type Shown {
+  title: String
+  inner: Inner @splitQuery
+  language: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+}
+type Inner { title: String }
+type Language @table(name: "language") { name: String }
+
+type Query { film: Film }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                               coordinate
+  SPLIT_QUERY_ON_NESTING_UNSUPPORTED, Film.details
+  SPLIT_QUERY_ON_NESTING_UNSUPPORTED, Shown.inner
+  """)

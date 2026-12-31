@@ -141,7 +141,7 @@ UNION ALL
 -- An @error type's field carrying @nodeId(typeName:), at the field, which ERROR_FIELD_UNREADABLE's
 -- code-references arm leaves here: the field encodes what its getter yields into the id, so the
 -- getter has to yield the node's one key column, and the key columns are known from node-key-columns
--- on. Judged against each handler's source class, the getter named as that arm names it. Refused
+-- on. A blank @field(name:) is that stage's too. Judged against each handler's source class, the getter named as that arm names it. Refused
 -- where the type named is several node types or a node whose key has more than one column, the field
 -- reading one value, and otherwise where no get or is getter returns the key column's class, or the
 -- primitive of a boxed one: an accessor already yielding the encoded id, a String, is the case this
@@ -178,7 +178,7 @@ SELECT r.graph_name, r.source_name, r.source_line, r.source_column,
           FROM graphitron_binding_claim cl
           JOIN graphitron_field f
             ON f.graph_name = cl.graph_name AND f.coordinate = cl.coordinate
-           AND f.field_name NOT IN ('path', 'message')
+           AND f.field_name NOT IN ('path', 'message') AND TRIM(f.bound_name) <> ''
           JOIN graphql_directive_application ea
             ON ea.graph_name = f.graph_name AND ea.coordinate = f.type_name AND ea.directive_name = 'error'
           JOIN graphitron_ast_error_handler_entry h
