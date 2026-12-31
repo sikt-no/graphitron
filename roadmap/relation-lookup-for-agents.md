@@ -1,7 +1,7 @@
 ---
 id: R1308
 title: "A session asks who writes and reads a relation or a column of the fact store, instead of grepping for its name"
-status: Spec
+status: Ready
 bucket: dx
 priority: 6
 theme: tooling
@@ -105,3 +105,9 @@ The goal is shown by the command in the skill answering for `graphitron_occurren
 ## Architect consult
 
 Consulted 2026-12-31 at the design fork and on the draft. It recommended leaving out what follows further on, and raised that a rename misses bare columns, foreign keys and columns of views, that a broken view between makes a false reader, that `ViewReferences` must stay the one statement of what reads a relation, and that a capture can write beside a stage. All taken; the bare columns were then measured over the whole store.
+
+## Reviewer findings
+
+Round 1, Spec → Ready review (session_01WkW2JErmufMqqybPxtLDkm), 2026-12-31: sign off.
+
+One command says who writes and reads a relation or a column before it is changed. It is test-side tooling over what the tree has, `ViewReferences`, `StageRuleFiles` and the `meta_` roster, and adds no second reading of SQL. Tried again on today's schema: `graphitron_occurrence_binding.kind` is read by ten rules, in under three seconds in the JVM, and the schema is the same after the rename is undone.
