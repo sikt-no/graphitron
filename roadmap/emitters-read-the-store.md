@@ -1505,7 +1505,9 @@ consider an sql query a private thing and each emitter should have its own").
       was absorbed here (Alf, 2026-12-31: "Ja, absorber."), its pins on the kept source landing with
       the switch.
     * **A child over participants on tables of their own is one narrow `UNION ALL` page per
-      parent.** `open`. R1274's landing 7k, ruling Z; it is the slice of L5's page a keyed load
+      parent.** `done` (list, record and connection, `TABLE_PARTICIPANTS` gone; the walk hands every
+      child over participants to the store at `e45f50c6f6`, and root and child render through one
+      renderer at `a2276ad2e3`). R1274's landing 7k, ruling Z; it is the slice of L5's page a keyed load
       needs. each parent's page a narrow `UNION ALL` keyed per parent, one branch per participant
       table answering the participant's type, its key on its own table and the order's columns, the
       slice of R1228's L5 page a keyed load needs; the participant selection and lookups are 7a's
@@ -1724,11 +1726,12 @@ consider an sql query a private thing and each emitter should have its own").
         page request once, a sealed `Scope` (`Root` with its order slots, `Child` with the paths)
         telling where rows are read from; `root` and `child` keep only their framing.
         `ChildLoadEmitter`'s own participant renderer is gone. `ParticipantsPageExecutionTest`
-        compiles and calls both scopes over `scenarios/participants-page`. Left for the deletion
-        landing: the child still joins its lift rows to the participants in Java
-        (`ChildLoadQuery.query` reads participants off its lift query and reconciles them with
-        `ParticipantsQuery` by type); reading each participant's lift path keyed by participant from
-        the store removes that, and `RootQuery.Branch` moves beside `ParticipantsQuery`.
+        compiles and calls both scopes over `scenarios/participants-page`. In the deletion commit
+        after it, `RootQuery.Branch` folded into `ParticipantsQuery.Member`, one record per
+        participant, and the child keys each lift's path by the participant it lands as, its
+        reconciliation checks of facts the store already holds (a participant's lift lands on its
+        table; every such lift is a participant's) gone; the load's own check of a path per
+        participant its page selects is the one left.
         Split in two landings by the R1274 session (2026-12-29). The first is the list and the
         single child over participants: one load with a branch per lift in `ChildLoadQuery`, a
         narrow `UNION ALL` of rank, type name, key and index per branch and a typed lookup per

@@ -1,5 +1,6 @@
 package no.sikt.graphitron.emit;
 
+import no.sikt.graphitron.model.jooq.TableRef;
 import no.sikt.graphitron.model.read.StoreHandle;
 
 import java.util.ArrayList;
@@ -32,28 +33,22 @@ public record ParticipantsQuery(List<Member> members, List<RootQuery.Dispatch> d
     }
 
     /**
-     * One participant: its type, table and that table's condition method ({@code branch}), how its rows
-     * are selected ({@code typed}), and the table it is bound to as the store names it, {@code schema.table}.
+     * One participant: its type, its table and the condition method that table has, {@code null} where it
+     * has none, whether its type's projection reads the session, and the table it is bound to as the store
+     * names it, {@code schema.table}.
      */
-    public record Member(RootQuery.Branch branch, PageValues.Typed typed, String bound) {
+    public record Member(String typeName, TableRef table, RootQuery.Signature condition, boolean takesSession,
+                         String bound) {
         public Member {
-            Objects.requireNonNull(branch, "branch");
-            Objects.requireNonNull(typed, "typed");
+            Objects.requireNonNull(typeName, "typeName");
+            Objects.requireNonNull(table, "table");
             Objects.requireNonNull(bound, "bound");
-            if (!branch.typeName().equals(typed.typeName())) {
-                throw new IllegalArgumentException("a participant is selected as itself: " + branch.typeName());
-            }
         }
 
-        /** The participant's type name. */
-        public String typeName() {
-            return branch.typeName();
+        /** How the participant's rows are selected: as its own type. */
+        public PageValues.Typed typed() {
+            return new PageValues.Typed(typeName, takesSession);
         }
-    }
-
-    /** Each participant's type, table and condition method, in rank order. */
-    public List<RootQuery.Branch> branches() {
-        return members.stream().map(Member::branch).toList();
     }
 
     /** How each participant's rows are selected, in rank order. */
@@ -62,9 +57,9 @@ public record ParticipantsQuery(List<Member> members, List<RootQuery.Dispatch> d
     }
 
     /** Each participant by the table it is bound to, {@code schema.table}, in rank order. */
-    public java.util.Map<String, RootQuery.Branch> byBound() {
-        var out = new LinkedHashMap<String, RootQuery.Branch>();
-        members.forEach(member -> out.put(member.bound(), member.branch()));
+    public java.util.Map<String, Member> byBound() {
+        var out = new LinkedHashMap<String, Member>();
+        members.forEach(member -> out.put(member.bound(), member));
         return out;
     }
 
@@ -91,8 +86,7 @@ public record ParticipantsQuery(List<Member> members, List<RootQuery.Dispatch> d
                     "participant table");
                 var condition = row.value5() == null ? null
                     : new RootQuery.Signature(row.value5(), row.value6(), row.value7());
-                members.add(new Member(new RootQuery.Branch(row.value1(), table, condition),
-                    new PageValues.Typed(row.value1(), Boolean.TRUE.equals(row.value8())),
+                members.add(new Member(row.value1(), table, condition, Boolean.TRUE.equals(row.value8()),
                     row.value3() + "." + row.value4()));
                 typeByBound.put(row.value3() + "." + row.value4(), row.value1());
             });

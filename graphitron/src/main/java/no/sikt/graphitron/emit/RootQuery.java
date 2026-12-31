@@ -222,10 +222,6 @@ public final class RootQuery {
             Objects.requireNonNull(participants, "participants");
         }
 
-        /** Each participant with its table and the condition method that table has. */
-        public List<Branch> branches() {
-            return participants.branches();
-        }
     }
 
     /**
@@ -281,14 +277,6 @@ public final class RootQuery {
     public record Position(Map<String, Key> keyByType, String direction, String collation) {
         public Position {
             keyByType = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(keyByType));
-        }
-    }
-
-    /** One participant of a root over several tables: its type, its table and that table's condition method. */
-    public record Branch(String typeName, TableRef table, Signature condition) {
-        public Branch {
-            Objects.requireNonNull(typeName, "typeName");
-            Objects.requireNonNull(table, "table");
         }
     }
 
@@ -894,7 +882,7 @@ public final class RootQuery {
         var participants = ParticipantsQuery.read(store, coordinate);
         // A root over participants none of which is on a table of its own has no fetcher, which the store
         // refuses as FIELD_WITHOUT_FETCHER.
-        if (participants.branches().isEmpty()) {
+        if (participants.members().isEmpty()) {
             throw new IllegalStateException("Graphitron generator bug (root over participants): the store states "
                 + coordinate + " no participant on a table of its own, where it refuses such a root as having no fetcher");
         }
@@ -968,7 +956,7 @@ public final class RootQuery {
      * any other its keys by position, which line up across the tables, {@code ORDER_POSITIONS_DISAGREE}
      * refusing an order whose do not.
      */
-    private static Ordered ordered(StoreHandle store, String coordinate, Map<String, Branch> typeByBound,
+    private static Ordered ordered(StoreHandle store, String coordinate, Map<String, ParticipantsQuery.Member> typeByBound,
                                    boolean connection) {
         var graph = store.graphName();
         var ch = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
@@ -1063,7 +1051,7 @@ public final class RootQuery {
 
     /** One order over several tables from its keys by bound: on every table's own key, or by position. */
     private static Order order(String coordinate, String name, Map<String, List<Key>> byBound,
-                               Map<String, Branch> typeByBound) {
+                               Map<String, ParticipantsQuery.Member> typeByBound) {
         String keyDirection = null;
         boolean onKeys = true;
         for (var entry : byBound.entrySet()) {

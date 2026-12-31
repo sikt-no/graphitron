@@ -970,7 +970,7 @@ public final class PlanCompileGraph {
                 var units = new GeneratedUnits(owner.packageName().substring(0,
                     owner.packageName().length() - GeneratedUnits.SUB_FETCHERS.length() - 1));
                 root.participants().typed().forEach(typed -> precise(owner, units.typeClass(typed.typeName())));
-                if (root.branches().stream().anyMatch(branch -> branch.condition() != null)) {
+                if (root.participants().members().stream().anyMatch(member -> member.condition() != null)) {
                     precise(owner, units.conditions(root.parentType()));
                 }
                 declared(owner, require(GlobalUnitKind.SELECTION_OCCURRENCES));

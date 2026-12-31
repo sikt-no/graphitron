@@ -289,26 +289,26 @@ public final class ParticipantsPage {
                                          String fieldName, ParticipantsQuery participants, Scope scope,
                                          RootReadEmitter.Names names, String bodyName, boolean paged,
                                          Set<String> locals) {
-        int arity = participants.branches().getFirst().table().primaryKeyColumns().size();
+        int arity = participants.members().getFirst().table().primaryKeyColumns().size();
         var selects = new ArrayList<CodeBlock>();
         var counts = new ArrayList<CodeBlock>();
         var helpers = new ArrayList<MethodSpec>();
-        for (int i = 0; i < participants.branches().size(); i++) {
-            var branch = participants.branches().get(i);
-            var keyColumns = branch.table().primaryKeyColumns();
+        for (int i = 0; i < participants.members().size(); i++) {
+            var member = participants.members().get(i);
+            var keyColumns = member.table().primaryKeyColumns();
             if (keyColumns.size() != arity || arity == 0) {
                 throw new IllegalStateException("Graphitron generator bug (read over participants): the participants of "
                     + coordinate + " have keys of different arity, or none, which the store refuses as"
                     + " PARTICIPANT_KEYS_DIFFER_IN_ARITY");
             }
-            String prefix = Character.toLowerCase(branch.typeName().charAt(0)) + branch.typeName().substring(1);
+            String prefix = Character.toLowerCase(member.typeName().charAt(0)) + member.typeName().substring(1);
             var declarations = CodeBlock.builder();
             String table;
             String anchor = null;
             CodeBlock from;
             if (scope instanceof Scope.Child child) {
                 // The table the participant's lift binds, then the hops on to the participant's own table.
-                var path = child.reads().pathOf(branch.typeName());
+                var path = child.reads().pathOf(member.typeName());
                 var start = RootReadEmitter.table(path.anchor(), locals, String.valueOf(i));
                 declarations.add(start.declarations());
                 anchor = start.terminal();
@@ -316,21 +316,21 @@ public final class ParticipantsPage {
                 table = joined.terminal();
                 from = joined.from();
             } else {
-                var start = RootReadEmitter.table(branch.table(), locals, String.valueOf(i));
+                var start = RootReadEmitter.table(member.table(), locals, String.valueOf(i));
                 declarations.add(start.declarations());
                 table = start.terminal();
                 from = start.from();
             }
-            declarations.addStatement("$T $LCondition = $L", CONDITION, prefix, branch.condition() == null
+            declarations.addStatement("$T $LCondition = $L", CONDITION, prefix, member.condition() == null
                 ? CodeBlock.of("$T.noCondition()", DSL)
-                : RootReadEmitter.participantConditionCall(parentType, fieldName, branch.typeName(), branch.condition(),
+                : RootReadEmitter.participantConditionCall(parentType, fieldName, member.typeName(), member.condition(),
                     names, table, scope instanceof Scope.Child));
             var fields = new ArrayList<CodeBlock>();
             var slotColumns = new ArrayList<ColumnRef>();
             var joinInput = CodeBlock.of("");
             if (scope instanceof Scope.Child child) {
                 var on = new ArrayList<CodeBlock>();
-                for (var pair : child.reads().pathOf(branch.typeName()).correlation()) {
+                for (var pair : child.reads().pathOf(member.typeName()).correlation()) {
                     on.add(CodeBlock.of("$L.$L.eq($L.field($S, $L.$L.getDataType()))", anchor, pair.base().javaName(),
                         ChildLoadEmitter.INPUT, pair.key().sqlName(), anchor, pair.base().javaName()));
                 }
@@ -343,13 +343,13 @@ public final class ParticipantsPage {
                 counts.add(CodeBlock.of("dsl.select($L)\n.from($L)$L\n.where($LCondition)", index, from, joinInput,
                     prefix));
             }
-            fields.add(CodeBlock.of("$T.inline($S).as($S)", DSL, branch.typeName(), QueryNodeEmitter.TYPENAME_COLUMN));
+            fields.add(CodeBlock.of("$T.inline($S).as($S)", DSL, member.typeName(), QueryNodeEmitter.TYPENAME_COLUMN));
             for (int k = 0; k < arity; k++) {
                 fields.add(CodeBlock.of("$L.$L.as($S)", table, keyColumns.get(k).javaName(), keyLabel(k)));
             }
             if (scope instanceof Scope.Root(var slots)) {
                 for (var slot : slots) {
-                    var column = slot.columnOf(branch.typeName(), coordinate);
+                    var column = slot.columnOf(member.typeName(), coordinate);
                     slotColumns.add(column);
                     fields.add(CodeBlock.of("$L.$L.as($S)", table, column.javaName(), slotLabel(slot.ordinal())));
                 }
@@ -357,7 +357,7 @@ public final class ParticipantsPage {
             method.addCode(declarations.build());
             selects.add(CodeBlock.of("dsl.select($L)\n.from($L)$L\n.where($LCondition)", CodeBlock.join(fields, ", "),
                 from, joinInput, prefix));
-            helpers.add(lookup(branch, participants.typed().get(i), names, bodyName + "$" + branch.typeName(),
+            helpers.add(lookup(member, names, bodyName + "$" + member.typeName(),
                 paged ? Cursor.PAGE : Cursor.NONE, slotColumns));
         }
         return new Statements(selects, counts, helpers);
@@ -370,7 +370,7 @@ public final class ParticipantsPage {
      */
     private static int columns(MethodSpec.Builder method, String coordinate, ParticipantsQuery participants,
                                List<Slot> slots, RootReadEmitter.Names names) {
-        var first = participants.branches().getFirst();
+        var first = participants.members().getFirst();
         var keyTypes = first.table().primaryKeyColumns();
         var helper = names.connectionHelper();
         method.addStatement("$T<$T> typeName = $T.field($T.name($S), $T.class)", FIELD, String.class, DSL, DSL,
@@ -609,7 +609,7 @@ public final class ParticipantsPage {
     }
 
     /**
-     * One participant's lookup: the rows of the first statement that are {@code branch}'s participant's,
+     * One participant's lookup: the rows of the first statement that are {@code member}'s,
      * looked up on its table by their keys in one statement and selected as {@link PageValues.Typed}
      * selects them, each written into {@code looked} at its position in the first statement; no
      * statement where there are none. On a page the rows are its nodes, selected under the connection,
@@ -617,12 +617,12 @@ public final class ParticipantsPage {
      * sorts by under its slot's label ({@code slots}, the participant's column at each), and the
      * database's text of each the database writes, as {@code ConnectionHelper.cursorTexts} selects it.
      */
-    static MethodSpec lookup(RootQuery.Branch branch, PageValues.Typed typed, RootReadEmitter.Names names,
+    static MethodSpec lookup(ParticipantsQuery.Member member, RootReadEmitter.Names names,
                              String name, Cursor cursor, List<ColumnRef> slots) {
         boolean paged = cursor == Cursor.PAGE;
-        var start = RootReadEmitter.table(branch.table());
+        var start = RootReadEmitter.table(member.table());
         String table = start.terminal();
-        var keyColumns = branch.table().primaryKeyColumns();
+        var keyColumns = member.table().primaryKeyColumns();
         var keyed = new KeyedValues(name.replace("$", "") + "Keys", CodeBlock.of("$L", table), keyColumns);
         var cells = new ArrayList<CodeBlock>();
         for (int k = 0; k < keyColumns.size(); k++) {
@@ -630,7 +630,7 @@ public final class ParticipantsPage {
         }
         var scope = ProjectionCalls.SelectionScope.of(paged);
         var own = CodeBlock.of("$T.restrictTo($L, $S)", names.selectionOccurrences(),
-            ProjectionCalls.envSelection(names.selectionOccurrences(), scope), typed.typeName());
+            ProjectionCalls.envSelection(names.selectionOccurrences(), scope), member.typeName());
         var method = MethodSpec.methodBuilder(name)
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
             .addParameter(STAGE, "stage")
@@ -642,18 +642,18 @@ public final class ParticipantsPage {
         }
         method.addStatement("$T<$T> at = new $T<>()", LIST, Integer.class, ARRAY_LIST)
             .addStatement("for (int s = 0; s < stage.size(); s++) if ($S.equals(stage.get(s).get($S, $T.class))) at.add(s)",
-                typed.typeName(), QueryNodeEmitter.TYPENAME_COLUMN, String.class)
+                member.typeName(), QueryNodeEmitter.TYPENAME_COLUMN, String.class)
             .addStatement("if (at.isEmpty()) return")
             .addCode(start.declarations())
             .addStatement("$T<$T> keys = new $T<>(at.size())", LIST, keyed.keyRowType(), ARRAY_LIST)
             .addStatement("for (int s : at) keys.add($L)", keyed.keyRow(cells))
             .addCode(keyed.declare("keyed", CodeBlock.of("at.size()"), CodeBlock.of("at.get(i)"), "keys"))
             .addStatement("$T<$T> fields = new $T<>($L)", LINKED_HASH_SET, ANY_FIELD, LINKED_HASH_SET,
-                ProjectionCalls.fromGrouped(names.projectionUnit(typed.typeName()), own, CodeBlock.of("$L", table),
-                    ProjectionCalls.NO_ROW_GATE, typed.takesSession()))
-            .addStatement("fields.add($T.inline($S).as($S))", DSL, typed.typeName(), QueryNodeEmitter.TYPENAME_COLUMN);
+                ProjectionCalls.fromGrouped(names.projectionUnit(member.typeName()), own, CodeBlock.of("$L", table),
+                    ProjectionCalls.NO_ROW_GATE, member.takesSession()))
+            .addStatement("fields.add($T.inline($S).as($S))", DSL, member.typeName(), QueryNodeEmitter.TYPENAME_COLUMN);
         if (paged) {
-            method.addCode(cursorFields(names, typed, table, keyColumns, slots));
+            method.addCode(cursorFields(names, member.typed(), table, keyColumns, slots));
         }
         return method.addStatement("$T<$T> position = $L", FIELD, Integer.class, KeyedValues.index("keyed"))
             .addStatement("fields.add(position)")

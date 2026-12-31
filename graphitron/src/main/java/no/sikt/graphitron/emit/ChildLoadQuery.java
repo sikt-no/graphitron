@@ -429,7 +429,7 @@ public final class ChildLoadQuery {
     /** One participant's lift of a read over participants on tables of their own, before its load is gathered. */
     private record Part(Shape shape, String parentType, String fieldName, String returnType,
                         OrderDispatchQuery.Dispatch order, Integer pageSize, TableRef parent, String participant,
-                        TableRef table, Path path, Optional<FrameQuery.Row> frame,
+                        Path path, Optional<FrameQuery.Row> frame,
                         Optional<ConnectionQuery.Row> connection, boolean manyKeys, boolean slotted) {}
 
     /**
@@ -609,7 +609,7 @@ public final class ChildLoadQuery {
                     // One participant's query of a load over participants on tables of their own,
                     // gathered with the others by coordinate below.
                     overTables.computeIfAbsent(coordinate, k -> new ArrayList<>()).add(new Part(shape, row.value2(),
-                        row.value3(), row.value4(), order, pageSize, parent, participant, table,
+                        row.value3(), row.value4(), order, pageSize, parent, participant,
                         new Path(anchor, row.value12(), hops), frame, connection, manyKeys, slotted));
                     return;
                 }
@@ -645,22 +645,11 @@ public final class ChildLoadQuery {
             }
             // A key answers one slot only where every participant's lift reaches at most one row by it.
             boolean slotted = parts.stream().allMatch(Part::slotted);
-            // The participants as a root over them reads them, each with its lift's path to its table.
+            // The participants as a root over them reads them; each lift, the one landing as a participant,
+            // is that participant's path to its table.
             var participants = ParticipantsQuery.read(store, coordinate);
             var paths = new LinkedHashMap<String, Path>();
-            for (var branch : participants.branches()) {
-                var part = parts.stream().filter(p -> p.participant().equals(branch.typeName())).findFirst();
-                if (part.isEmpty() || !part.get().table().equals(branch.table())) {
-                    throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
-                        + coordinate + " over participants on tables of their own and states no lift reaching "
-                        + branch.typeName() + "'s table; every participant's lift from the source key is one query");
-                }
-                paths.put(branch.typeName(), part.get().path());
-            }
-            if (parts.size() != paths.size()) {
-                throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
-                    + coordinate + " with a lift landing as a type that is no participant on a table of its own");
-            }
+            parts.forEach(part -> paths.put(part.participant(), part.path()));
             out.add(new Load(first.shape(), new PageValues(coordinate, first.parentType(), first.fieldName(),
                     first.returnType(), null, first.order(), first.pageSize(),
                     new PageValues.OnTables(participants),
