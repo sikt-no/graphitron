@@ -7,7 +7,7 @@ priority: 2
 theme: tooling
 depends-on: []
 created: 2026-08-21
-last-updated: 2026-12-30
+last-updated: 2026-12-31
 ---
 
 # An agent cannot run SQL against the fact store, only the queries we anticipated
@@ -19,6 +19,10 @@ An agent can ask the *fact store* any question in SQL and get rows back in the t
 Today the way to those is `store.console`: an agent gets the coordinates of a PostgreSQL-protocol port and must have `psql` and a shell to use it, and the port is off unless the developer started the session with it on. When this item lands the agent calls `store.query` with a statement, with nothing to install, enable or connect to. The console stays, for people and for results too large for a tool's answer.
 
 R1310 "An agent can capture any Maven project's graph and ask about it, from any directory" rests on this: SQL is how its server is asked about several graphs at once.
+
+## Decided
+
+Alf, 2026-12-31, asked whether `store.query` may read a graph whose capture has not finished, if the answer names that graph: "I agree with allowing queries against a graph while it's being captured." The question put to him covered a capture under way and one that failed.
 
 ## What the tree already has
 
@@ -56,7 +60,13 @@ Three checks before running close them:
 
 It fetches one row more than asked for to know whether any were left. `OutOfBudget` stays as it is.
 
-The unfinished graphs are named rather than refused, pending the ruling under Open questions. `StoreWideReadCensusTest` scans for this door too, and lists `StoreQueryTool` as its one caller with the reason.
+The unfinished graphs are named rather than refused. The database cannot tell a question about one graph from one about the store, and with ten graphs in a store a single failed capture would otherwise close the tool for all of them.
+
+`docs/architecture/explanation/fact-model.adoc`, in the paragraph "No reader assumes deletion is deferred", has a graph's read refused while its capture is unfinished. It gains the exception in the same change, after the sentence on the door that reads the store whole:
+
+> SQL that comes from outside is answered even where a graph's capture is unfinished, since the store cannot tell which graphs it is about; the answer names every such graph beside its rows.
+
+`StoreWideReadCensusTest` scans for this door too, and lists `StoreQueryTool` as its one caller with the reason.
 
 `StoreReader`'s javadoc says a commit is safe because its user holds `SELECT` and nothing else. That holds for queries written here and not for SQL from outside, and is reworded to say which.
 
@@ -102,15 +112,8 @@ The section `store-console` of `docs/manual/how-to/mcp-agent-context.adoc` opens
 
 - **`store.console` alone.** It needs `psql`, a shell and a session started with it, and R1310's server offers no console.
 - **Wrapping the text in `SELECT * FROM (...)`,** which refuses a second statement without counting. It loses the order of the rows, refuses columns that share a name, and lets a nested `FOR UPDATE` through.
-- **Refusing while any graph is unfinished,** as `read(graphName, ...)` does for its one graph; see Open questions.
-
-## Open questions
-
-For Alf or Filip: may a query from outside read a graph whose capture is unfinished, if the answer says so? `docs/architecture/explanation/fact-model.adoc` ("No reader assumes deletion is deferred") has a graph's read refused while its capture is unfinished, and excepts only questions about the store as a whole. The database cannot tell which kind a piece of SQL is.
-
-- *Name them, recommended.* A query may be about the store as a whole, or about the capture that failed, and with ten graphs in a store one failed capture would otherwise close the tool for all of them. `store.console` already reads this way. The page then states the exception, and the change lands with this item.
-- *Refuse while any graph is unfinished.* The page stands as written, and the tool is unavailable during every capture and after every failed one.
+- **Refusing while any graph is unfinished,** as `read(graphName, ...)` does for its one graph; see Decided.
 
 ## Architect consult
 
-Consulted 2026-12-30 on this revision. It found that naming unfinished graphs departs from the page above (now an open question), that a third door on `StoreReader` would hand SQL from outside to every holder (now a type of its own), that the census test would not see the door, and that the text check on `FOR UPDATE` is a hand-kept filter and must say so: all taken. It asked for more statements to be measured; they are in the lists above.
+Consulted 2026-12-30 on this revision. It found that naming unfinished graphs departs from the page above (since ruled on, under Decided), that a third door on `StoreReader` would hand SQL from outside to every holder (now a type of its own), that the census test would not see the door, and that the text check on `FOR UPDATE` is a hand-kept filter and must say so: all taken. It asked for more statements to be measured; they are in the lists above.
