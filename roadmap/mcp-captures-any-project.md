@@ -1,7 +1,7 @@
 ---
 id: R1310
 title: "An agent can capture any Maven project's graph and ask about it, from any directory"
-status: Spec
+status: Ready
 bucket: architecture
 priority: 2
 theme: tooling
@@ -149,3 +149,5 @@ Non-blocking:
 > *Author, 2026-12-31:* both taken. The version comes from the jar's `pom.properties`; the `directives` resource is not offered by this server.
 
 Ready once 1 and 2 are settled in the plan.
+
+Round 2 (session_01WkW2JErmufMqqybPxtLDkm), 2026-12-31: sign off. The store is named by a user property that no pom can set, so a pinned `<storeDirectory>` means nothing to `capture`; the refusal compares whole blocks on the merged model, so a project configured at plugin level is captured without an id. Each has its invoker tests, and both non-blocking points are answered.
