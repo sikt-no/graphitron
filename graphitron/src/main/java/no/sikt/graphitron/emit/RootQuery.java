@@ -35,6 +35,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_TABL
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONNECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SEVERAL_TYPES;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_COMPLETION;
@@ -917,7 +918,9 @@ public final class RootQuery {
             throw new IllegalStateException("Graphitron generator bug (root over participants): the store states "
                 + coordinate + " no participant on a table of its own, where it refuses such a root as having no fetcher");
         }
-        var dispatches = dispatches(store, coordinate, byBound);
+        var dispatches = dispatches(store, coordinate, byBound.entrySet().stream()
+            .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, e -> e.getValue().typeName(),
+                (a, b) -> a, LinkedHashMap::new)));
         return new MultiTable(coordinate, at.parentType(), at.fieldName(),
             connection || "RECORD_LIST".equals(at.shape()), branches,
             branches.stream().map(b -> new PageValues.Typed(b.typeName(), sessionTypes.contains(b.typeName()))).toList(),
@@ -925,22 +928,27 @@ public final class RootQuery {
     }
 
     /**
-     * The node-id arguments of a root over several tables that its participants decode as more than one
-     * node type, in the arguments' declared order, each participant's decode read off the id's key
-     * columns at its table; an argument every participant decodes as one node type is a filter alone.
+     * The node-id arguments of a field over participants on tables of their own, root or child, that its
+     * participants decode as more than one node type ({@code graphitron_occurrence_node_id_several_types}),
+     * in the arguments' declared order, each participant's decode read off the id's key columns at its
+     * table; an argument every participant decodes as one node type is a filter alone. {@code typeByBound}
+     * names each participant by its table, {@code schema.table}, in the order the field reads them.
      */
-    private static List<Dispatch> dispatches(StoreHandle store, String coordinate, Map<String, Branch> byBound) {
+    static List<Dispatch> dispatches(StoreHandle store, String coordinate, Map<String, String> typeByBound) {
         var ni = GRAPHITRON_OCCURRENCE_NODE_ID;
         var oa = GRAPHITRON_OCCURRENCE;
         var ga = GRAPHITRON_ARGUMENT;
         var gn = GRAPHITRON_NODE;
         var c = SQL_COLUMN;
+        var several = GRAPHITRON_OCCURRENCE_NODE_ID_SEVERAL_TYPES;
         record Read(String argument, boolean list, String bound, String nodeType, String typeId, String source,
                     String schema, String table, ColumnRef column) {}
         var reads = store.dsl()
             .select(ga.ARGUMENT_NAME, ga.LIST_DEPTH, ni.BOUND, ni.NODE_TYPE_NAME, gn.TYPE_ID, ni.TABLE_SOURCE_NAME,
                 ni.TABLE_SCHEMA, ni.TABLE_NAME, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE)
             .from(ni)
+            // Only an id the participants decode as more than one node type is told apart by its type.
+            .join(several).on(several.GRAPH_NAME.eq(ni.GRAPH_NAME), several.COORDINATE.eq(ni.COORDINATE))
             .join(oa).on(oa.GRAPH_NAME.eq(ni.GRAPH_NAME), oa.COORDINATE.eq(ni.COORDINATE))
             .join(ga).on(ga.GRAPH_NAME.eq(oa.GRAPH_NAME), ga.COORDINATE.eq(oa.ELEMENT_COORDINATE))
             .join(c).on(c.SOURCE_NAME.eq(ni.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(ni.TABLE_SCHEMA),
@@ -955,13 +963,8 @@ public final class RootQuery {
         reads.forEach(read -> byArgument.computeIfAbsent(read.argument(), k -> new ArrayList<>()).add(read));
         var out = new ArrayList<Dispatch>();
         for (var argument : byArgument.values()) {
-            // The participants told apart by the id's type: more than one node type among them.
-            if (argument.stream().filter(read -> byBound.containsKey(read.bound())).map(Read::nodeType).distinct()
-                    .count() < 2) {
-                continue;
-            }
             var byParticipant = new LinkedHashMap<String, NodeDecode>();
-            for (var entry : byBound.entrySet()) {
+            for (var entry : typeByBound.entrySet()) {
                 var keys = argument.stream().filter(read -> read.bound().equals(entry.getKey())).toList();
                 if (keys.isEmpty()) {
                     continue;
@@ -972,10 +975,12 @@ public final class RootQuery {
                 var table = Objects.requireNonNull(tableRef(store, first.source(), first.schema(), first.table()),
                     "node table");
                 Objects.requireNonNull(first.typeId(), "node type id");
-                byParticipant.put(entry.getValue().typeName(), new NodeDecode(first.nodeType(), first.typeId(), table,
+                byParticipant.put(entry.getValue(), new NodeDecode(first.nodeType(), first.typeId(), table,
                     keys.stream().map(Read::column).toList()));
             }
-            out.add(new Dispatch(argument.getFirst().argument(), argument.getFirst().list(), byParticipant));
+            if (!byParticipant.isEmpty()) {
+                out.add(new Dispatch(argument.getFirst().argument(), argument.getFirst().list(), byParticipant));
+            }
         }
         return out;
     }

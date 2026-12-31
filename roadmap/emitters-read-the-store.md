@@ -1689,6 +1689,13 @@ consider an sql query a private thing and each emitter should have its own").
         other child read over participants the store holds back, naming the refusal that keeps each
         reason out: a routine's or a service's rows of several types, a `@pivot` returning a union,
         and a routing by the parent row's tenant, which has no first key of the field to fan out by.
+        A child over participants checks a node-id argument its participants decode as more than
+        one node type as the root does (Alf, 2026-12-31: "Yes, give the child the same guard."): an id
+        no participant decodes is the client error naming them, as the `@nodeId` reference promises
+        for any field over participants, where the child answered an empty list. Whether an argument
+        is told apart by its type is the stored `graphitron_occurrence_node_id_several_types`, which
+        the root counted again in Java; root and child read it through one `RootQuery.dispatches`,
+        and the walk's decode coverage leaves every field the store owns whole to the store.
         Next the one query for root and child.
         Split in two landings by the R1274 session (2026-12-29). The first is the list and the
         single child over participants: one load with a branch per lift in `ChildLoadQuery`, a

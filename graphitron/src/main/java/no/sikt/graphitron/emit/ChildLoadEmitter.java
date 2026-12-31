@@ -189,6 +189,8 @@ public final class ChildLoadEmitter {
         method.addStatement("for ($T k : parents) $L.add($L)", keyType, RootReadEmitter.KEY_ROWS, values.keyRow(cells));
         method.addCode(values.declare(INPUT, CodeBlock.of("parents.size()"), CodeBlock.of("i"), RootReadEmitter.KEY_ROWS));
         if (load.reads() instanceof ChildLoadQuery.OnTables over) {
+            // An id no participant decodes is refused before any statement runs, as at the root.
+            method.addCode(ParticipantsPage.guard(over.dispatches(), names.outputPackage()));
             return onTables(method, load, over, (PageValues.OnTables) root.selection(), names, connection, bodyName,
                 keyType, valueType);
         }

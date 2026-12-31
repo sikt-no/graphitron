@@ -419,13 +419,13 @@ public class GraphQLRewriteGenerator {
         // store's census of authored decoding @nodeId instructions, and the walk's own ledger of
         // what it did about each. See NodeIdDecodeCoverage. A violation is keyed by its use site and
         // attaches to the field there, so one under a service's arguments sits at the service and
-        // is the store's to judge, the walk installing no decode for a field it does not emit. A root
-        // over participants on tables of their own is the store's in the same way: its read decodes
-        // each id per participant.
+        // is the store's to judge, the walk installing no decode for a field it does not emit. A field
+        // the store owns whole is the store's in the same way, a root or a child over participants on
+        // tables of their own among them: its read decodes each id per participant.
         fused.addAll(NodeIdDecodeCoverage.violations(
                 storeFacts.nodeIdDecodeCoverage(), bundle.decodeLedger()).stream()
             .filter(error -> !silenced.contains(error.coordinate()))
-            .filter(error -> !participantRoots.contains(error.coordinate()))
+            .filter(error -> !storeOwnedField(schema, error.coordinate()))
             .toList());
         var errors = List.copyOf(fused);
         if (!errors.isEmpty() || !projection.emit()) {
@@ -1133,6 +1133,13 @@ public class GraphQLRewriteGenerator {
         Path abs = src.normalize();
         if (!abs.startsWith(base)) return sourceName;
         return base.relativize(abs).toString();
+    }
+
+    /** Whether {@code coordinate}, {@code Type.field}, is a field the store owns whole. */
+    private static boolean storeOwnedField(GraphitronSchema schema, String coordinate) {
+        int dot = coordinate == null ? -1 : coordinate.indexOf('.');
+        return dot > 0 && schema.field(coordinate.substring(0, dot), coordinate.substring(dot + 1))
+            instanceof no.sikt.graphitron.rewrite.model.GraphitronField.StoreOwnedField;
     }
 
     /** Whether the store loads the child connection or list at {@code coordinate}, a type's field. */

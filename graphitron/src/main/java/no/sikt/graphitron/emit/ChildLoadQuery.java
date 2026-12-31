@@ -122,11 +122,14 @@ public final class ChildLoadQuery {
      * rank order ({@code graphitron_occurrence_participant.participant_rank}): each a participant as a
      * root over several tables states it, with its table and that table's condition method, and the path
      * its lift reaches that table along. Every lift of an occurrence binds its one source key, so every
-     * query reads its keys off the same columns.
+     * query reads its keys off the same columns. {@code dispatches} are the node-id arguments the
+     * participants decode as more than one node type, each checked before the first statement as a root
+     * over several tables checks it.
      */
-    public record OnTables(List<Participant> participants) implements Reads {
+    public record OnTables(List<Participant> participants, List<RootQuery.Dispatch> dispatches) implements Reads {
         public OnTables {
             participants = List.copyOf(participants);
+            dispatches = List.copyOf(dispatches);
             if (participants.isEmpty()) {
                 throw new IllegalArgumentException("A read over participants on tables of their own has a participant");
             }
@@ -429,6 +432,20 @@ public final class ChildLoadQuery {
         return out;
     }
 
+    /**
+     * The participants on tables of their own of the occurrence at {@code coordinate}, each by its table,
+     * {@code schema.table}, in rank order.
+     */
+    private static Map<String, String> participantsByTable(StoreHandle store, String coordinate) {
+        var x = GRAPHITRON_OCCURRENCE_PARTICIPANT;
+        var out = new java.util.LinkedHashMap<String, String>();
+        store.dsl().select(x.TABLE_SCHEMA, x.TABLE_NAME, x.PARTICIPANT_TYPE).from(x)
+            .where(x.GRAPH_NAME.eq(store.graphName()), x.COORDINATE.eq(coordinate), x.RECOGNIZED_BY.eq("TABLE"))
+            .orderBy(x.PARTICIPANT_RANK)
+            .forEach(r -> out.put(r.value1() + "." + r.value2(), r.value3()));
+        return out;
+    }
+
     /** One participant's lift of a read over participants on tables of their own, before its load is gathered. */
     private record Part(Shape shape, String parentType, String fieldName, String returnType,
                         OrderDispatchQuery.Dispatch order, Integer pageSize, TableRef parent, Participant participant,
@@ -655,7 +672,8 @@ public final class ChildLoadQuery {
                     new PageValues.OnTables(parts.stream().map(Part::typed).toList()),
                     first.connection().map(ConnectionQuery.Row::outcome).orElse(null), null,
                     facets.getOrDefault(coordinate, List.of())),
-                first.parent(), new OnTables(parts.stream().map(Part::participant).toList()), first.frame(),
+                first.parent(), new OnTables(parts.stream().map(Part::participant).toList(),
+                    RootQuery.dispatches(store, coordinate, participantsByTable(store, coordinate))), first.frame(),
                 first.connection(), first.manyKeys(), slotted, List.of()));
         });
         return List.copyOf(out);

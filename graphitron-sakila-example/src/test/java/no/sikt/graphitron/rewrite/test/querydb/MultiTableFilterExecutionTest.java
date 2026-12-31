@@ -386,6 +386,44 @@ class MultiTableFilterExecutionTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void childDispatch_eachBranchMatchesOnlyItsOwnIds() {
+        // Address 3 holds Customer 3 (Linda) and Staff 1 (Mike): a Staff id matches the staff branch
+        // alone under the parent, as it does at the root.
+        Map<String, Object> data = execute("""
+            { customerById(customer_id: ["3"], store_id: "2") {
+                address { occupantById(id: "%s") {
+                    __typename
+                    ... on Staff { firstName }
+                } }
+            } }
+            """.formatted(staffId(1)));
+        var customer = ((List<Map<String, Object>>) data.get("customerById")).getFirst();
+        var occupants = (List<Map<String, Object>>) ((Map<String, Object>) customer.get("address")).get("occupantById");
+        assertThat(occupants).singleElement().satisfies(r -> {
+            assertThat(r.get("__typename")).isEqualTo("Staff");
+            assertThat(r.get("firstName")).isEqualTo("Mike");
+        });
+    }
+
+    @Test
+    void childDispatch_idOfNoParticipant_surfacesTheRootsClientError() {
+        // Under a parent, as at the root: a Film id decodes for neither participant, which is the
+        // client error naming both candidates rather than an empty list.
+        String filmId = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", 1);
+        var errors = errorsOf("""
+            { customerById(customer_id: ["3"], store_id: "2") {
+                address { occupantById(id: "%s") { __typename } }
+            } }
+            """.formatted(filmId));
+        assertThat(errors).isNotEmpty();
+        assertThat(errors.get(0).getMessage())
+            .contains("decodes to type")
+            .contains("Customer")
+            .contains("Staff");
+    }
+
+    @Test
     void dispatch_malformedId_surfacesTheMalformedBranchMessage() {
         var errors = errorsOf("""
             { occupantById(id: "not-a-node-id") { __typename } }

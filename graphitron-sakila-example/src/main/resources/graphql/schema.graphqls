@@ -2804,6 +2804,9 @@ type Address implements Node @table(name: "address") @node {
     occupantsConnection: [AddressOccupant!]! @asConnection(defaultFirstValue: 5)
     # The occupants filtered on each participant's own table, both carrying first_name.
     occupantsNamed(firstName: [String!] @field(name: "first_name")): [AddressOccupant!]!
+    # The occupant an id names, a Customer id against customer and a Staff id against staff. An id
+    # neither participant decodes is the client error a root over the same participants raises.
+    occupantById(id: ID! @nodeId): [AddressOccupant!]!
 }
 
 # Track B3 union fixture: heterogeneous-table polymorphic child field. Each member's table

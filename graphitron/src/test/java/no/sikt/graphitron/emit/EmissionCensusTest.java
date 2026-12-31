@@ -182,6 +182,7 @@ class EmissionCensusTest {
             "Actor.categoryFilmCounts actor_category_film_count",
             "Actor.categoryFilmCountsConnection actor_category_film_count",
             "Actor.filmsConnection films_for_actor", "Actor.filmsConnectionSplit films_for_actor",
+            "Address.occupantById customer", "Address.occupantById staff",
             "Address.occupantsNamed customer", "Address.occupantsNamed staff",
             "EventStream.eventsTitled jti_event",
             "Film.actorsBySplitLookupGenerated actor", "Film.actorsExceptEdFaceted actor",
@@ -646,7 +647,7 @@ class EmissionCensusTest {
                 "Film.actorsBySplitLookup", "Film.actorsBySplitLookupGenerated", "Film.info.castByKey",
                 "Query.filmDetailsBatch.actorsByLookup", "RoleHolder.rolesByCode", "TooWide.childrenByKey",
                 // A list or record over participants each on a table of its own: one query per participant.
-                "Address.occupants", "Address.occupantsNamed", "Query.occupantsBatch.occupantsNamed", "Category.childRefs", "Category.parentRef", "DivergedRefChild.polyOrg",
+                "Address.occupantById", "Address.occupants", "Address.occupantsNamed", "Query.occupantsBatch.occupantsNamed", "Category.childRefs", "Category.parentRef", "DivergedRefChild.polyOrg",
                 "DivergedRefOrg.polyChildren", "Film.castByCondition", "Film.firstByCondition",
                 "Film.firstMemberViaJunction", "Film.membersViaJunction", "Query.addressOccupantCarrier.firstOccupant",
                 "Query.nestedOccupantCarrier.firstOccupant", "Query.occupantsBatch.occupants",
