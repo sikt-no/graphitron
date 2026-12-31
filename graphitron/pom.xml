@@ -20,6 +20,12 @@
         <!-- The tests' heap, the one CI's forks get, so a local build judges what CI does and a
              growth fails here first, as graphitron-model's does. The root's surefire argLine reads it. -->
         <graphitron.test.heap>4g</graphitron.test.heap>
+        <!-- G1 keeps the heap it has grown to, so a fork's resident size follows the ceiling above
+             rather than what it holds, and two builds on one machine pay for both ceilings. A
+             collection every few seconds when none has run, and a heap shrunk to within 30% free of
+             what each collection leaves, give the unused part back; the ceiling stays the hard
+             limit. generate-test-schemas below takes the same flags. testing.adoc, build commands. -->
+        <graphitron.test.jvmArgs>-XX:+UseG1GC -XX:G1PeriodicGCInterval=5000 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30</graphitron.test.jvmArgs>
         <!-- Whether the generator run over the scenario documents goes uncounted; -Pcoverage
              counts it (prepare-generate-agent below). -->
         <graphitron.generate.coverage.skip>true</graphitron.generate.coverage.skip>
@@ -354,6 +360,11 @@
                                 <!-- The JVM's heap, sized from a recorded build, first so java reads it
                                      (testing.adoc, build commands; check-heap-pins keeps it first). -->
                                 <argument>-Xmx3g</argument>
+                                <!-- The heap given back as the tests' forks give theirs (graphitron.test.jvmArgs). -->
+                                <argument>-XX:+UseG1GC</argument>
+                                <argument>-XX:G1PeriodicGCInterval=5000</argument>
+                                <argument>-XX:MinHeapFreeRatio=10</argument>
+                                <argument>-XX:MaxHeapFreeRatio=30</argument>
                                 <!-- The stores the scenarios are captured into, and so how many run at
                                      once (no more than the machine's processors): each store a run is
                                      captured into while another holds the first costs its own statement

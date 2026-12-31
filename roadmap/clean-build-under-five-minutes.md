@@ -1492,6 +1492,53 @@ parallelises a module's tests is priced against that before it is tried.
     `LastRun.outdatedBy` on a record made by hand. The goal would keep one run for each of skipped, a
     changed input, forced, failed and a damaged file put right, and a check that the plugin's own jars
     and the goal's parameters reach `RunInputs`.
+51. **Test JVMs give back the heap they do not use.** Done 2026-12-31 for `graphitron`; nothing
+    changes for `graphitron-model`. Two full suites at once swapped the 30 GB workstation, the model
+    fork at 7.2 GB resident under its 6 GB pin and `graphitron`'s at 5.2 GB under 4 GB: G1 grows the
+    heap to its ceiling and keeps it, so a pin acts as a reservation. Three arms, `mvn test -pl
+    <module>` under the build lock, interleaved, a warmup discarded, three settled rounds; wall is
+    Maven's, life the surefire fork's, peak its `VmHWM`.
+    - `graphitron`, `-Xmx4g`: G1 as before 7:50 / 7:42 / 7:26, fork 283 / 275 / 273 s and 5,229 /
+      5,311 / 5,230 MB, `generate-test-schemas` 3,872 / 3,816 / 3,859 MB. G1 giving back
+      (`-XX:G1PeriodicGCInterval=5000 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30`) 8:01 /
+      8:17 / 7:52, fork 297 / 318 / 297 s and 3,850 / 3,941 / 3,944 MB, `generate-test-schemas`
+      3,540 / 3,481 / 3,478 MB. ZGC with `SoftMaxHeapSize=1300m` 8:58 / 9:04 / 9:01, fork 5,247 to
+      5,359 MB. Giving back costs about 25 s and holds the fork 1.35 GB lower; taken, in
+      `graphitron`'s `graphitron.test.jvmArgs` and `generate-test-schemas`' arguments.
+    - `graphitron-model`, `-Xmx6g`: G1 as before 10:31 / 10:11 / 10:00, 7,214 to 7,257 MB; giving
+      back 9:58 / 10:32 / 10:17, 7,202 to 7,218 MB, so no lower; ZGC at `SoftMaxHeapSize=2g` ran
+      out of heap in every round. At `-Xmx4g` (three rounds beside three of the baseline, 10:28 /
+      10:14 / 9:52) the suite ran out of heap every time, after 520 to 544 tests, in a population
+      capture. Step 51 says why.
+    - One run of `test -pl :graphitron-model,:graphitron` in a systemd user scope (`MemoryHigh` 11
+      GB, `MemoryMax` 13 GB) took 18:36, as unscoped. Two such runs side by side were stopped after
+      325 s by the trial's own guard: about 110,000 pages swapped out in 20 s while the machine still
+      had 12 GB available, which is each scope reclaiming its own pages at `MemoryHigh` during the
+      model phase rather than the machine running short. The scope does what it should, keeping a
+      build from taking the machine, but at these limits two model phases do not fit side by side
+      without swapping, so heavy builds still take the machine's build lock one at a time. The model
+      fork's live set has to fall first (step 52).
+52. **A test reuses a booted store instead of booting a fresh one.** Open, filed 2026-12-31 (Alf:
+    "Hvorfor er heapen så stor? Kan vi gjøre noe?"). Every fresh store parses the schema's views and
+    rules before its first capture, about 60 MB live a store at step 21's 334 views and 19 MB at
+    step 42's 56, and the 2026-11-11 recording counted 335 stores opened in the model suite and
+    about 476 GB allocated a run, mostly planning and store creation. A test that takes a store
+    already booted, cleared of its graphs, skips that parse and its allocation.
+    - What step 51 found changes the order. `graphitron-model` at `-Xmx4g` fails at one point, and a
+      class histogram every 20 s, each after a full collection, says why: the live heap climbs to
+      3.9 GB within three minutes and stays between 3.9 and 4.1 GB to the end, where step 43 read a
+      peak of about 1.2 GB and the 2026-11-11 recording 2.0 to 2.6. The last histogram is H2's
+      parsed statements: `byte[]` 812 MB, `KeywordToken` 787 MB, `IdentifierToken` 574 MB,
+      `Object[]` 350 MB, `ExpressionColumn` 165 MB, 237 thousand `Select`s. So what fills the
+      ceiling is not booting but statements held for the run, each keeping its token list beside its
+      plan, in the population's and the long-lived stores' caches of 4,096 a session (`StoreUse`),
+      raised in step 43 without a measurement.
+    - Levers, none tried: a pool of booted stores a test borrows and clears in foreign-key order
+      (step 2's clear, which keeps the statement cache); fewer stores by moving tests onto the
+      population (step 3); booting from a copied template was closed on measurement, a copy costing
+      more than a boot. For the live set: the statement cache priced again against `StoreUse`'s
+      4,096 by step 43's method, and whether H2 needs a cached statement's tokens once it is
+      prepared.
 
 Steps 44 to 46 dissolve before they speed up ("The best performance improvement is a dissolution",
 Alf, 2026-12-05): a check another place enforces is deleted, which *Not in scope* does not forbid,
