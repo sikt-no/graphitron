@@ -1,32 +1,103 @@
 ---
 id: R1308
-title: "A session asks who writes and reads a relation or a column, and what follows from it, instead of grepping for its name"
-status: Backlog
+title: "A session asks who writes and reads a relation or a column of the fact store, instead of grepping for its name"
+status: Spec
 bucket: dx
 priority: 6
 theme: tooling
 depends-on: []
 created: 2026-12-29
-last-updated: 2026-12-29
+last-updated: 2026-12-31
 ---
 
-# A session asks who writes and reads a relation or a column, and what follows from it, instead of grepping for its name
+# A session asks who writes and reads a relation or a column of the fact store, instead of grepping for its name
 
 ## Goal
 
-An agent or a contributor about to change a relation of the fact store, or one column of it, gets an exact answer to who writes it, who reads it and what is derived from it, in seconds and from the tree as it stands. Today the answer comes from searching for the name. A column named `kind` matches 552 files where 10 rules and 13 Java files are the answer, and what a change reaches three stages on is found by hand or not at all.
+An agent or a contributor about to change a relation of the *fact store*, or one column of it, asks one command and gets who writes it and who reads it, in under ten seconds. The fact store is the H2 database graphitron reads its schema, catalog and classes into; most of its relations are derived by *rules*, SQL files each run by a *stage*, a step in Java.
 
-## What a spike showed
+Today the answer comes from searching for the name. The column `kind` of `graphitron_occurrence_binding` matches 552 files, where 10 rules and 14 Java classes are the answer.
 
-The branch `spike/rule-graph-lookup` (`41e016a24`, not for trunk) holds a lookup in `.claude/skills/rule-graph/` that needs no build and answers in 2 to 4 seconds.
+What is derived further on is found by asking again about the relation a reading rule writes. The command does not follow the chain itself; see "Other solutions we've considered".
 
-- What a rule reads, by relation and by column, is exact against H2's own reading of all 515 rule files.
-- What a rule writes is only in the Java that runs it. Of the 498 rules checked, 10 targets were guessed wrong, all marked as guesses.
-- What Java derives is the weak part: 83 of the 2,592 links seen in test runs were not reached at all.
-- H2 parses the rules itself in 2 seconds over the store's own DDL, but only through its internal classes. sqlglot gave the same columns in 17 seconds. jOOQ's parser with column lookup gave them for 396 of the rules and refused the rest.
+## User documentation (first-client check)
 
-## Open questions
+The skill `.claude/skills/relation-lookup/SKILL.md`, in full apart from its front-matter:
 
-- What it adds over what the store states about itself, `meta_relation`, `meta_stage_write`, `meta_stage_dependency`, and over `ViewReferences`, the one statement of what a reference is. A second reading of the same thing is not wanted.
-- Whether a rule should state the relation it writes, as `meta_stage_write` does for a stage. That would end the guessing.
-- Who asks: a skill in this repository, or a tool the MCP server gives its own developers.
+> Ask before you change a relation or a column of the fact store, or claim that nothing reads it:
+>
+> ```bash
+> mvn -q -pl :graphitron-model resources:resources exec:java -Dexec.args='graphitron_occurrence_binding.kind'
+> ```
+>
+> Leave out `.kind` to ask about the whole relation. The answer names the owner, the stages that write it, the rules and views that read it, the relations that reference it, and the Java classes that name it.
+>
+> - *Rules, views and references* are read from the files as they stand.
+> - *Rules listed as possible* spell the column without saying whose it is. Open them.
+> - *Java classes* are read as last compiled. A module that is not compiled, or older than its sources, is named. A name inside a string is missed.
+>
+> The command needs graphitron-model's test classes, which `-Pquick` leaves out: `mvn install -Plocal-db -DskipTests` compiles them.
+>
+> To see what follows from a rule, open it and its stage's class, and ask about the relation it writes.
+
+Its description tells an agent to use it before changing a relation, a column or a rule file, and instead of grepping for the name. The skill `adding-a-relation` gains one line pointing to it.
+
+## What was tried
+
+Two spikes. The first, `spike/rule-graph-lookup` (`41e016a24`, not for trunk), read the SQL and the Java as text with a reader of its own. It answered the question, guessed what rules write, and was a second statement of what a reference is. The second, 2026-12-31, uses what the tree has, and is what this plan rests on.
+
+- **`ViewReferences` answers for a relation.** Over all 544 rule files, made into views by `StageRuleFiles.withViews`, it names the relations H2 itself resolves, in every rule.
+- **The database answers for a column.** Rename the column in a throwaway store and prepare the rules that read the relation: those that no longer prepare read the column. No SQL is parsed by us. Asked for all 3,285 columns of relations some rule reads, this found 18,082 of the 18,111 readings H2 resolves, and named none that was not one.
+- **The 29 it missed are all of one kind.** A subquery spells the column bare and, once it is renamed, the name resolves to a table outside the subquery, so the rule still prepares: `c.classpath_id = (SELECT classpath_id FROM code_graph_classpath ...)`. In each the column stands in the rule's text without a qualifier, so they can be listed as possible.
+- **Compiled classes name the Java readers.** The constant pool holds every use of a generated table, column or record accessor. It takes 0.3 s over all modules with the JDK's own `java.lang.classfile`, which `ClassfileCensus` uses.
+- **The whole answer takes 7 to 9 s,** Maven's start included, for a column 10 rules read and for a relation 243 read. Running the command as a test takes over a minute, since it generates the store's jOOQ classes first; the goals named directly do not.
+
+## Implementation
+
+**`RelationLookup`, in `graphitron-model`'s test sources,** beside `ViewCensusReport`, with a `main`. It opens an in-memory store with `FactStores.inMemory()` and answers for a relation or a `relation.column`:
+
+- *Owner and writers:* `meta_relation`'s owner and grain, and the stages `meta_stage_write` names, each with its class from `meta_stage`. The store does not state what a gatherer's capture writes beside its stages, so the answer always gives the owner and says its capture may write the relation too. A view is said to be a view, and a `meta_` relation to be filled by the DDL.
+- *Rules and views reading it:* `ViewReferences.relationsReadBy` over the schema's views and over the rule files whose text holds the name, as views. For a column, their text is then prepared, as the file or the schema holds it, with the column renamed, and one that still prepares and spells the column bare is listed as possible. A rule that reads both the relation and a view reading the column fails because of the view, so it is listed as possible too. Each rule is given by its path. A rule that does not prepare before the rename is named as broken and not as a reader.
+- *What references it:* foreign keys from `INFORMATION_SCHEMA`, and for a column also the keys, checks and generated columns that use it, since a rename carries those along and nothing fails.
+- *Java classes,* by module, from every module's `target/classes`: those using the table's constant, or the column's field or record accessor. The generated classes are left out. A module without compiled classes, or with a source newer than all of them, is named beside the answer.
+
+H2 does not rename a view's column. For one, the view is dropped with the views upon it and created again with the column named otherwise, and the others after it: one that cannot be created reads the column. The answer leaves the store's schema as it found it.
+
+A name the store does not hold is refused, with the relations or columns whose names contain it.
+
+**The command.** `graphitron-model/pom.xml` configures `exec-maven-plugin`'s `default-cli` as `roadmap-tool/pom.xml` does, with this class and the test classpath. `resources:resources` copies the DDL and the rule files as they stand, so a changed rule or relation needs no compile, and only the Java part of the answer is as old as the last one.
+
+No production code, rule file or relation changes, and no dependency is added.
+
+## Tests
+
+`RelationLookupTest`, on the store's own schema. It asserts that known readers are present, never a full list, which every new rule would break:
+
+- A column's reading rule is found; a rule reading the relation and not the column is not.
+- `code_graph_classpath.classpath_id` lists `graphitron_session_handle_rule` as possible.
+- A view, a foreign key and a generated column that use the asked name are each found.
+- A column of a view answers with the rule and the view that read it, on views made for the case.
+- A rule reading a table and a view upon it, and not the asked column, is listed as possible and not as a reader.
+- A Java class in this module is found for a relation and for a column.
+- A relation that a capture writes and no stage does names its owner as the writer.
+- An unknown relation and an unknown column are refused, with names that resemble them.
+- The schema is the same after an answer as before it, so one store serves every case.
+
+The goal is shown by the command in the skill answering for `graphitron_occurrence_binding.kind` with the rules and classes above, and the time it took, recorded in the handover.
+
+## Other solutions we've considered
+
+- **Follow the chain and answer what is derived in the end.** Which relation a rule writes is only in its stage's Java: half of the rules are named for it, and the rest would have to state it. That would still leave gaps, since some rules are read into Java and some relations are derived there from a stage's temporary table. The answer would look exact and miss links. It would also have rule files declare something, where `docs/architecture/explanation/fact-model.adoc` says stage rules are private to their gatherer and are not declared.
+- **Store the readings as rows,** to be asked through R776's `store.query`. Every consumer's store would carry them, and they declare the same private rules.
+- **A tool on the MCP server.** Consumers would be shipped a tool for graphitron's own developers.
+- **An SQL parser.** jOOQ's refused a quarter of the rules when asked for columns, and any other is a new dependency. The database already knows.
+- **Leave the Java classes out,** since `javac` names them after the change. They cost 0.3 s and say so before it, which is when the size of a change is judged.
+
+## Questions for Alf and Filip
+
+1. Is one step at a time enough? Recommended: yes. If following the chain by hand turns out to be the slow part, a rule stating what it writes is an item of its own, and starts with the passage in `fact-model.adoc` named above.
+2. May the paragraph "A claim that nothing reads a relation" in `fact-model.adoc` name the command? It lists what such a claim has to check, which is what the command answers. Proposed as its last sentence: "`RelationLookup` answers for all of them at once, and says what it cannot see." Recommended: yes. The page stays as it is until one of you signs it off, and nothing else in the plan waits for it.
+
+## Architect consult
+
+Consulted 2026-12-31 at the design fork and on the draft. It recommended leaving out what follows further on, and raised that a rename misses bare columns, foreign keys and columns of views, that a broken view between makes a false reader, that `ViewReferences` must stay the one statement of what reads a relation, and that a capture can write beside a stage. All taken; the bare columns were then measured over the whole store.
