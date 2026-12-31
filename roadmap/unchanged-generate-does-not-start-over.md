@@ -108,11 +108,11 @@ These sentences stop being true and change in the same commit: "Every goal reads
 - **One rule for what the build wrote,** by length and time as in the store: about as fast, and a miss would be stale code.
 - **Leaving the module's own classes out,** to skip already in the second build. A schema can name them, as services for instance, so they are read for a reason.
 
-## For Alf and Filip
+## Decided by Alf, 2026-12-31
 
-- **On from the start, or asked for?** The plan has it on. A switch nobody knows of helps nobody, and the safeguards above are built for it.
-- **Should the store say all of what `JooqCatalog` warns of?** `principles-architect` would have the defects speak for the tables a schema binds, the `sql_` relations for the others, and a jOOQ package with no catalog be a defect in the configuration, so that nothing is logged beside them. It is an item of its own: the store leaves out why the metadata cannot be used, which the message says.
-- **A goal that succeeds without opening a store** is new, and no page rules on it. The three pages named above would say so.
+- **It is on from the start.**
+- **`generate` may succeed without opening a store.** The three pages named above say so.
+- **What `JooqCatalog` warns of is left as it is.** `principles-architect` would have the store's defects say all of it. The node metadata is written by one subgraph's own generator only, so it is not worth an item now. Should somebody take it up: a table no schema uses gets no warning.
 
 `principles-architect` was consulted and preferred this to keeping the store. The full record pattern, the shared stamping rule, the warnings as rows and the four that bypass the list, the guard over system properties, and leaving `validate` out come from it.
 
