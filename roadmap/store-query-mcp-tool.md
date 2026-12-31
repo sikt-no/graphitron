@@ -1,7 +1,7 @@
 ---
 id: R776
 title: "An agent cannot run SQL against the fact store, only the queries we anticipated"
-status: Ready
+status: In Progress
 bucket: dx
 priority: 2
 theme: tooling
