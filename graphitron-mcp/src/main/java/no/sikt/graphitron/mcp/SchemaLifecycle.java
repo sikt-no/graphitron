@@ -19,7 +19,8 @@ import static org.jooq.impl.DSL.selectOne;
  * "the facts are here and the newest edit did not parse".
  *
  * <p>Both are rows. Availability is a completed capture of the graph: its capture row of
- * {@code store_graph_progress} carrying a {@code last_completed}. Not the {@code store_graph}
+ * {@code store_graph_progress} carrying a {@code last_completed}, whether or not the reading since
+ * has {@code finished}. Not the {@code store_graph}
  * anchor's presence, which a reading refused at the parse enters for a new graph with nothing
  * captured under it, and which a diagnostics loader enters before any capture. Freshness is the emptiness of
  * {@code graphql_schema_problem} over the graph's partition: it is written on every pass, on either
@@ -80,8 +81,7 @@ record SchemaLifecycle(boolean captured, boolean refused, boolean withheld) {
                     .from(STORE_GRAPH_PROGRESS)
                     .where(STORE_GRAPH_PROGRESS.GRAPH_NAME.eq(store.graphName()))
                     .and(STORE_GRAPH_PROGRESS.GATHERER_NAME.eq(ReportFacts.GATHERER))
-                    .and(STORE_GRAPH_PROGRESS.LAST_COMPLETED.isNull()
-                        .or(STORE_GRAPH_PROGRESS.LAST_COMPLETED.lt(STORE_GRAPH_PROGRESS.LAST_STARTED))))))
+                    .andNot(STORE_GRAPH_PROGRESS.FINISHED))))
             .fetchSingle();
         return new SchemaLifecycle(row.value1(), row.value2(), row.value3());
     }

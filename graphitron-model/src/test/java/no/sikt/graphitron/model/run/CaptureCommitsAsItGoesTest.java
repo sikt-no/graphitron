@@ -13,6 +13,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -46,6 +47,10 @@ class CaptureCommitsAsItGoesTest {
             var graph = graph();
             var corpus = corpus();
             GraphitronStore.capture(store, graph, corpus, List.of(), null);
+
+            // As a clock set back before the next reading leaves it.
+            var p = STORE_GRAPH_PROGRESS;
+            store.dsl().update(p).set(p.LAST_COMPLETED, LocalDateTime.now().plusHours(1)).execute();
 
             Files.writeString(file(), SDL + "type Actor { name: String }\n");
             store.dsl().execute("DROP TABLE graphitron_type_backing CASCADE");
@@ -92,11 +97,31 @@ class CaptureCommitsAsItGoesTest {
         }
     }
 
-    /** Each gatherer's row, as whether its last start has a completion after it. */
+    @Test
+    @DisplayName("a reading that stops between two gatherers names the capture and not the gatherer that finished")
+    void aReadingThatStopsBetweenGatherersNamesTheCapture() throws IOException {
+        try (var store = FactStores.inMemory()) {
+            var graph = graph();
+            // The document's stamp is written once the graphitron gatherer has finished, by none.
+            store.dsl().execute("ALTER TABLE store_graph_source ADD CONSTRAINT unstamped"
+                + " CHECK (stamp IS NULL OR source_name NOT LIKE '%schema.graphqls')");
+            assertThatThrownBy(() -> GraphitronStore.capture(store, graph, corpus(), List.of(), null))
+                .hasMessageContaining("UNSTAMPED");
+
+            assertThat(finished(store.dsl()))
+                .containsEntry("graphitron", true)
+                .containsEntry("capture", false);
+            var f = STORE_GRAPH_CAPTURE_FAILURE;
+            assertThat(store.dsl().select(f.FAILED_GATHERER).from(f).fetch(f.FAILED_GATHERER))
+                .containsExactly(Progress.CAPTURE);
+        }
+    }
+
+    /** Each gatherer's row, as whether its last start was completed. */
     private static Map<String, Boolean> finished(DSLContext dsl) {
         var t = STORE_GRAPH_PROGRESS;
         return dsl.selectFrom(t).fetch().stream().collect(Collectors.toMap(
-            r -> r.getGathererName(), r -> r.getTimeSpentMs() != null));
+            r -> r.getGathererName(), r -> r.getFinished()));
     }
 
     private GraphIdentity graph() {

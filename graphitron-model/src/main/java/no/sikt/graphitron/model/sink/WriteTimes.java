@@ -40,7 +40,7 @@ import static org.jooq.impl.DSL.noCondition;
  * once the capture finishes under the instant it began, so a capture that stops partway writes
  * nothing. A finished capture replaces the graph's rows whole: they are a record of the graph's
  * latest reading, not a history, so a graph recaptured round after round holds one capture's rows.
- * The progress rows and these relations' own are not counted.
+ * The rows recording how the capture went and these relations' own are not counted.
  */
 public final class WriteTimes implements ExecuteListener {
 
@@ -53,7 +53,8 @@ public final class WriteTimes implements ExecuteListener {
         "(?s)^\\s*(?:select|with)\\b.*?\\bfrom\\s+(?:\"?PUBLIC\"?\\s*\\.\\s*)?\"?(\\w+)\"?",
         Pattern.CASE_INSENSITIVE);
     private static final Set<String> UNCOUNTED = Set.of("STORE_GRAPH_PROGRESS",
-        "STORE_GRAPH_CAPTURE_FAILURE", "STORE_GRAPH_WRITE", "STORE_GRAPH_WRITE_STAGE", "STORE_GRAPH_READ");
+        "STORE_GRAPH_CAPTURE_POSITION", "STORE_GRAPH_CAPTURE_FAILURE", "STORE_GRAPH_WRITE",
+        "STORE_GRAPH_WRITE_STAGE", "STORE_GRAPH_READ");
     private static final String STARTED = WriteTimes.class.getName() + ".started";
     private static final String PREPARING = WriteTimes.class.getName() + ".preparing";
     private static final String PREPARED = WriteTimes.class.getName() + ".prepared";

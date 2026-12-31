@@ -60,7 +60,7 @@ class FirstReadingInsertTest {
      */
     private static final Set<Table<?>> BOOKKEEPING = Set.of(Public.PUBLIC.STORE_GRAPH_PROGRESS,
         Public.PUBLIC.STORE_GRAPH_WRITE, Public.PUBLIC.STORE_GRAPH_WRITE_STAGE, Public.PUBLIC.STORE_GRAPH_READ,
-        Public.PUBLIC.STORE_GRAPH_CAPTURE_FAILURE);
+        Public.PUBLIC.STORE_GRAPH_CAPTURE_POSITION, Public.PUBLIC.STORE_GRAPH_CAPTURE_FAILURE);
 
     /** Columns a wall clock or a file's modification time writes, which two runs cannot share. */
     private static final Set<String> CLOCKED = Set.of("STAMP", "MTIME", "TIME_SPENT_MS");

@@ -45,6 +45,10 @@ class StatusUnfinishedCaptureTest {
             Progress.started(dsl, graphName, Progress.CAPTURE);
             Progress.started(dsl, graphName, "jooq");
             var p = STORE_GRAPH_PROGRESS;
+            // The first capture completed at the instant this one started, as a coarse clock reads it.
+            dsl.update(p).set(p.LAST_COMPLETED, p.LAST_STARTED)
+                .where(p.GRAPH_NAME.eq(graphName)).and(p.GATHERER_NAME.eq(Progress.CAPTURE))
+                .execute();
             LocalDateTime lastStarted = dsl.select(p.LAST_STARTED).from(p)
                 .where(p.GRAPH_NAME.eq(graphName)).and(p.GATHERER_NAME.eq(Progress.CAPTURE))
                 .fetchOne(p.LAST_STARTED);

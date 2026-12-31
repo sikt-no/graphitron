@@ -3,6 +3,7 @@ package no.sikt.graphitron.model.boot;
 import no.sikt.graphitron.model.sink.Progress;
 import org.h2.jdbc.JdbcException;
 import org.jooq.DSLContext;
+import org.jooq.Records;
 import org.jooq.SQLDialect;
 import org.jooq.exception.DataAccessException;
 import org.jooq.impl.DSL;
@@ -11,16 +12,16 @@ import org.jooq.impl.DefaultConfiguration;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.TreeSet;
 import java.util.function.Function;
 
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_CAPTURE_FAILURE;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_CAPTURE_POSITION;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_PROGRESS;
+import static org.jooq.impl.DSL.coalesce;
 
 /**
  * A second connection onto a store somebody else is writing, for a consumer that answers questions
@@ -51,8 +52,8 @@ import static no.sikt.graphitron.model.Tables.STORE_GRAPH_PROGRESS;
  * <p>A capture commits gatherer by gatherer, so between two of its commits a graph's relations
  * hold part of one reading and part of another. A read of a graph therefore never reads it then:
  * {@link #read(String, Function)} first looks at the graph's capture row of
- * {@code store_graph_progress} in its own snapshot, and where that row completed never or before it
- * last started, the capture under way or stopped past the parse, it answers
+ * {@code store_graph_progress} in its own snapshot, and where that row is not {@code finished}, the
+ * capture under way or stopped past the parse, it answers
  * {@link StoreAnswer.Unfinished} without running the query. {@link #readStoreWide} reads the store
  * across graphs and asks no graph's progress, so it is for questions about the store as a whole and
  * never for one graph's rows.
@@ -206,13 +207,9 @@ public final class StoreReader implements AutoCloseable {
     }
 
     /**
-     * The first of {@code graphNames}, in name order, whose capture row completed never or before
-     * it last started, as {@link StoreAnswer.Unfinished}, else {@code null}. One statement over the
-     * graphs' progress rows, the capture rows and their gatherers' together, and one more for the
-     * unfinished graph's {@code store_graph_capture_failure} row, both in the read's snapshot. A
-     * failed capture's row names where it stopped and why; otherwise where it stopped is read off
-     * the gatherer rows that reading started, a row an earlier reading left behind saying nothing
-     * about this one.
+     * The first of {@code graphNames}, in name order, whose capture row is not finished, as
+     * {@link StoreAnswer.Unfinished}, else {@code null}: where it stopped, the gatherer its failure
+     * names or else its position, and why, in the one statement and so in the read's snapshot.
      */
     private static <T> StoreAnswer.Unfinished<T> unfinished(
         DSLContext dsl, Collection<String> graphNames
@@ -221,51 +218,19 @@ public final class StoreReader implements AutoCloseable {
             return null;
         }
         var t = STORE_GRAPH_PROGRESS;
-        var byGraph = dsl.select(t.GRAPH_NAME, t.GATHERER_NAME, t.LAST_STARTED, t.LAST_COMPLETED)
+        var p = STORE_GRAPH_CAPTURE_POSITION;
+        var f = STORE_GRAPH_CAPTURE_FAILURE;
+        return dsl.select(t.GRAPH_NAME, t.LAST_STARTED, t.LAST_COMPLETED,
+                coalesce(f.FAILED_GATHERER, p.GATHERER_NAME), f.FAILED_AT, f.FAILURE)
             .from(t)
+            .leftJoin(p).on(p.GRAPH_NAME.eq(t.GRAPH_NAME))
+            .leftJoin(f).on(f.GRAPH_NAME.eq(t.GRAPH_NAME))
             .where(t.GRAPH_NAME.in(graphNames))
-            .orderBy(t.LAST_STARTED.desc(), t.GATHERER_NAME)
-            .fetchGroups(t.GRAPH_NAME);
-        for (String graphName : new TreeSet<>(graphNames)) {
-            var rows = byGraph.get(graphName);
-            if (rows == null) {
-                continue;
-            }
-            var capture = rows.stream()
-                .filter(row -> Progress.CAPTURE.equals(row.value2()))
-                .findFirst();
-            if (capture.isEmpty() || !open(capture.get().value3(), capture.get().value4())) {
-                continue;
-            }
-            var captureStarted = capture.get().value3();
-            var gatherers = rows.stream()
-                .filter(row -> !Progress.CAPTURE.equals(row.value2()))
-                .filter(row -> !row.value3().isBefore(captureStarted))
-                .toList();
-            var captureRow = capture.get();
-            var f = STORE_GRAPH_CAPTURE_FAILURE;
-            var failure = dsl.select(f.FAILED_AT, f.FAILED_GATHERER, f.FAILURE)
-                .from(f)
-                .where(f.GRAPH_NAME.eq(graphName))
-                .fetchOne();
-            String stoppedAt = failure != null && failure.value2() != null
-                ? failure.value2()
-                : gatherers.stream()
-                    .filter(row -> open(row.value3(), row.value4()))
-                    .findFirst()
-                    .or(() -> gatherers.stream().findFirst())
-                    .map(row -> row.value2())
-                    .orElse(null);
-            return new StoreAnswer.Unfinished<>(graphName, captureStarted, captureRow.value4(),
-                stoppedAt, failure == null ? null : failure.value1(),
-                failure == null ? null : failure.value3());
-        }
-        return null;
-    }
-
-    /** Whether a progress row started after it last completed, or never completed. */
-    private static boolean open(LocalDateTime lastStarted, LocalDateTime lastCompleted) {
-        return lastCompleted == null || lastCompleted.isBefore(lastStarted);
+            .and(t.GATHERER_NAME.eq(Progress.CAPTURE))
+            .andNot(t.FINISHED)
+            .orderBy(t.GRAPH_NAME)
+            .limit(1)
+            .fetchOne(Records.mapping(StoreAnswer.Unfinished<T>::new));
     }
 
     /**

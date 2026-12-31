@@ -408,7 +408,8 @@ class DevMojoTest {
 
         try (var store = FactStores.inMemory()) {
             var mojo = new DevMojo();
-            mojo.setLog(new CapturingLog());
+            var log = new CapturingLog();
+            mojo.setLog(log);
             mojo.sessionStore = store;
             mojo.reportFacts = FactWriters.reportFacts(store.dsl(), "DevMojoTest", basedir);
             var workspace = new Workspace();
@@ -430,9 +431,14 @@ class DevMojoTest {
             var p = no.sikt.graphitron.model.Tables.STORE_GRAPH_PROGRESS;
             var row = store.dsl().selectFrom(p).where(p.GATHERER_NAME.eq("report")).fetchOne();
             assertThat(row).isNotNull();
-            assertThat(row.getLastCompleted())
-                .as("started after it last completed, which is how a reader tells withheld from clean")
-                .isBefore(row.getLastStarted());
+            assertThat(row.getFinished())
+                .as("started and not completed, which is how a reader tells withheld from clean")
+                .isFalse();
+            assertThat(row.getLastCompleted()).as("when a report last stood").isNotNull();
+            assertThat(log.infos)
+                .as("the round that did not parse captured nothing, so it repeats no times")
+                .filteredOn(line -> line.contains("slowest statements"))
+                .hasSize(1);
         }
     }
 

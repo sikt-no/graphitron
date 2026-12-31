@@ -51,7 +51,7 @@ public sealed interface StoreAnswer<T> {
 
     /**
      * The graph's capture row in {@code store_graph_progress} was unfinished in the read's
-     * snapshot, completed never or before it last started, so the query was not run: what it would
+     * snapshot, its last start not completed, so the query was not run: what it would
      * have read is part of one reading and part of another, or of none. Two cases, told apart by
      * {@link #failed()}: a capture started and neither completed nor recorded a failure, under way
      * or stopped without one being written, the process dying or the record itself failing; and a
@@ -63,9 +63,8 @@ public sealed interface StoreAnswer<T> {
      * @param lastStarted when its capture last started
      * @param lastCompleted when its capture last completed, or {@code null} where none ever has
      * @param stoppedAt the gatherer its progress stops at: the gatherer the capture failed in where
-     *     it failed, else among the gatherer rows this capture started the most recently started
-     *     one that is itself unfinished, else the most recently started one, or {@code null} where
-     *     the capture has begun no gatherer
+     *     it failed, else the last one it started, running or finished, or {@code null} where the
+     *     capture has begun no gatherer
      * @param lastFailed when the capture failed, or {@code null} where it has not
      * @param failure the error it failed with, its class and message, or {@code null} where it has
      *     not failed

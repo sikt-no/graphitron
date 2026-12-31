@@ -1,10 +1,15 @@
 package no.sikt.graphitron.model.boot;
 
+import no.sikt.graphitron.model.diagnostics.ReportFacts;
+import no.sikt.graphitron.model.run.GraphIdentity;
 import no.sikt.graphitron.model.sink.Progress;
 import no.sikt.graphitron.model.test.FactStores;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Path;
 import java.time.LocalDateTime;
@@ -111,18 +116,50 @@ class StoreReaderTest {
             seedRound(store.dsl(), "stopped");
             var completed = LocalDateTime.of(2026, 11, 30, 9, 0);
             var started = completed.plusMinutes(5);
-            progress(store.dsl(), "stopped", Progress.CAPTURE, started, completed);
-            progress(store.dsl(), "stopped", "jooq", started.plusSeconds(1), started.plusSeconds(2));
-            progress(store.dsl(), "stopped", "graphitron", started.plusSeconds(3), completed);
-            // An earlier reading's row, which says nothing about where this one stopped.
-            progress(store.dsl(), "stopped", "federation", completed.minusMinutes(10), null);
+            started(store.dsl(), "stopped", Progress.CAPTURE, completed.minusMinutes(1));
+            // An earlier reading's row, which says nothing about where the next one stops.
+            started(store.dsl(), "stopped", "federation", completed.minusSeconds(30));
+            completed(store.dsl(), "stopped", Progress.CAPTURE, completed);
+            started(store.dsl(), "stopped", Progress.CAPTURE, started);
+            started(store.dsl(), "stopped", "jooq", started.plusSeconds(1));
+            completed(store.dsl(), "stopped", "jooq", started.plusSeconds(2));
+            started(store.dsl(), "stopped", "graphitron", started.plusSeconds(3));
 
-            var answer = reader.read("stopped", dsl -> {
-                throw new AssertionError("the query ran against a graph whose capture is unfinished");
-            });
-
-            assertThat(answer).isEqualTo(
+            assertThat(refused(reader, "stopped")).isEqualTo(
                 new StoreAnswer.Unfinished<>("stopped", started, completed, "graphitron", null, null));
+        }
+    }
+
+    /** The clock read the same instant twice, or was set back an hour between the two readings. */
+    @ParameterizedTest
+    @ValueSource(longs = {0, 60})
+    void aSecondCaptureIsUnfinishedWhateverTheClockDid(long minutesBack) {
+        try (var store = FactStores.inMemory(); var reader = store.reader(UNBOUNDED)) {
+            seedRound(store.dsl(), "clocked");
+            var completed = LocalDateTime.of(2026, 11, 30, 9, 0);
+            var started = completed.minusMinutes(minutesBack);
+            started(store.dsl(), "clocked", Progress.CAPTURE, completed.minusMinutes(1));
+            started(store.dsl(), "clocked", "graphitron", completed.minusSeconds(30));
+            completed(store.dsl(), "clocked", "graphitron", completed);
+            completed(store.dsl(), "clocked", Progress.CAPTURE, completed);
+            started(store.dsl(), "clocked", Progress.CAPTURE, started);
+            started(store.dsl(), "clocked", "jooq", started);
+
+            assertThat(refused(reader, "clocked")).isEqualTo(
+                new StoreAnswer.Unfinished<>("clocked", started, completed, "jooq", null, null));
+        }
+    }
+
+    /** The report's progress row is written by the round and not by the capture, which stopped before it. */
+    @Test
+    void aWithheldReportIsNotWhereTheCaptureStopped() {
+        try (var store = FactStores.inMemory(); var reader = store.reader(UNBOUNDED)) {
+            seedRound(store.dsl(), "withheld");
+            Progress.started(store.dsl(), "withheld", Progress.CAPTURE);
+            Progress.started(store.dsl(), "withheld", "jooq");
+            new ReportFacts(store.dsl(), new GraphIdentity("withheld", Path.of("/w/withheld"))).withhold();
+
+            assertThat(refused(reader, "withheld").stoppedAt()).isEqualTo("jooq");
         }
     }
 
@@ -131,11 +168,13 @@ class StoreReaderTest {
         try (var store = FactStores.inMemory(); var reader = store.reader(UNBOUNDED)) {
             seedRound(store.dsl(), "first-reading");
             var started = LocalDateTime.of(2026, 11, 30, 9, 0);
-            progress(store.dsl(), "first-reading", Progress.CAPTURE, started, null);
-            progress(store.dsl(), "first-reading", "graphql-ast", started.plusSeconds(1), started.plusSeconds(2));
-            progress(store.dsl(), "first-reading", "jooq", started.plusSeconds(3), started.plusSeconds(4));
+            started(store.dsl(), "first-reading", Progress.CAPTURE, started);
+            started(store.dsl(), "first-reading", "graphql-ast", started.plusSeconds(1));
+            completed(store.dsl(), "first-reading", "graphql-ast", started.plusSeconds(2));
+            started(store.dsl(), "first-reading", "jooq", started.plusSeconds(3));
+            completed(store.dsl(), "first-reading", "jooq", started.plusSeconds(4));
 
-            assertThat(reader.read("first-reading", dsl -> "ran"))
+            assertThat(refused(reader, "first-reading"))
                 .as("every gatherer finished, so the progress stops after the latest of them")
                 .isEqualTo(new StoreAnswer.Unfinished<>("first-reading", started, null, "jooq", null, null));
         }
@@ -147,23 +186,19 @@ class StoreReaderTest {
             seedRound(store.dsl(), "broken");
             var completed = LocalDateTime.of(2026, 11, 30, 9, 0);
             var started = completed.plusMinutes(5);
-            var failedAt = started.plusSeconds(4);
-            progress(store.dsl(), "broken", Progress.CAPTURE, started, completed);
-            progress(store.dsl(), "broken", "jooq", started.plusSeconds(1), started.plusSeconds(2));
-            progress(store.dsl(), "broken", "graphitron", started.plusSeconds(3), completed);
+            started(store.dsl(), "broken", Progress.CAPTURE, completed.minusMinutes(1));
+            completed(store.dsl(), "broken", Progress.CAPTURE, completed);
+            started(store.dsl(), "broken", Progress.CAPTURE, started);
+            started(store.dsl(), "broken", "graphitron", started.plusSeconds(3));
+            Progress.failed(store.dsl(), "broken", "graphitron", new IllegalStateException("no such relation"));
             var f = STORE_GRAPH_CAPTURE_FAILURE;
-            store.dsl().insertInto(f, f.GRAPH_NAME, f.FAILED_AT, f.FAILED_GATHERER, f.FAILURE)
-                .values("broken", failedAt, "graphitron",
-                    "java.lang.IllegalStateException: no such relation")
-                .execute();
+            var failedAt = store.dsl().select(f.FAILED_AT).from(f).fetchSingle(f.FAILED_AT);
 
-            var answer = reader.read("broken", dsl -> {
-                throw new AssertionError("the query ran against a graph whose capture failed");
-            });
+            var answer = refused(reader, "broken");
 
             assertThat(answer).isEqualTo(new StoreAnswer.Unfinished<>("broken", started, completed,
                 "graphitron", failedAt, "java.lang.IllegalStateException: no such relation"));
-            assertThat(((StoreAnswer.Unfinished<?>) answer).failed()).isTrue();
+            assertThat(answer.failed()).isTrue();
         }
     }
 
@@ -172,9 +207,9 @@ class StoreReaderTest {
         try (var store = FactStores.inMemory(); var reader = store.reader(UNBOUNDED)) {
             seedRound(store.dsl(), "whole");
             seedRound(store.dsl(), "stopped");
-            var started = LocalDateTime.of(2026, 11, 30, 9, 0);
-            progress(store.dsl(), "whole", Progress.CAPTURE, started, started.plusMinutes(1));
-            progress(store.dsl(), "stopped", Progress.CAPTURE, started.plusMinutes(2), started);
+            Progress.started(store.dsl(), "whole", Progress.CAPTURE);
+            Progress.completed(store.dsl(), "whole", Progress.CAPTURE);
+            Progress.started(store.dsl(), "stopped", Progress.CAPTURE);
 
             assertThat(answered(reader.read("whole", StoreReaderTest::graphNames)))
                 .as("another graph's unfinished capture is no concern of this graph's read")
@@ -210,12 +245,32 @@ class StoreReaderTest {
         });
     }
 
-    /** One row of {@code store_graph_progress}, as {@link Progress} would have left it. */
-    private static void progress(DSLContext dsl, String graphName, String gatherer,
-                                 LocalDateTime lastStarted, LocalDateTime lastCompleted) {
+    /** What a read of {@code graphName} is refused with, its query never having run. */
+    private static StoreAnswer.Unfinished<?> refused(StoreReader reader, String graphName) {
+        StoreAnswer<Object> answer = reader.read(graphName, dsl -> {
+            throw new AssertionError("the query ran against a graph whose capture is unfinished");
+        });
+        assertThat(answer).isInstanceOf(StoreAnswer.Unfinished.class);
+        return (StoreAnswer.Unfinished<?>) answer;
+    }
+
+    /** A start as {@link Progress} writes it, the clock having read {@code at}. */
+    private static void started(DSLContext dsl, String graphName, String gatherer, LocalDateTime at) {
+        Progress.started(dsl, graphName, gatherer);
+        clock(dsl, graphName, gatherer, STORE_GRAPH_PROGRESS.LAST_STARTED, at);
+    }
+
+    /** A completion as {@link Progress} writes it, the clock having read {@code at}. */
+    private static void completed(DSLContext dsl, String graphName, String gatherer, LocalDateTime at) {
+        Progress.completed(dsl, graphName, gatherer);
+        clock(dsl, graphName, gatherer, STORE_GRAPH_PROGRESS.LAST_COMPLETED, at);
+    }
+
+    private static void clock(DSLContext dsl, String graphName, String gatherer,
+                              Field<LocalDateTime> time, LocalDateTime at) {
         var t = STORE_GRAPH_PROGRESS;
-        dsl.insertInto(t, t.GRAPH_NAME, t.GATHERER_NAME, t.LAST_STARTED, t.LAST_COMPLETED)
-            .values(graphName, gatherer, lastStarted, lastCompleted)
+        dsl.update(t).set(time, at)
+            .where(t.GRAPH_NAME.eq(graphName)).and(t.GATHERER_NAME.eq(gatherer))
             .execute();
     }
 }

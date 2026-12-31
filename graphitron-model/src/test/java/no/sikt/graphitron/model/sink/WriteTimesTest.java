@@ -40,6 +40,10 @@ class WriteTimesTest {
             var r = STORE_GRAPH_READ;
             assertThat(dsl.selectDistinct(w.CAPTURED_AT).from(w).where(w.GRAPH_NAME.eq(graph)).fetch(w.CAPTURED_AT))
                 .as("the writes of the third reading alone").containsExactly(latest);
+            assertThat(dsl.select(w.TABLE_NAME).from(w).where(w.GRAPH_NAME.eq(graph)).fetch(w.TABLE_NAME))
+                .as("the capture's record of its own run is not what it spent its time on")
+                .isNotEmpty()
+                .doesNotContain("STORE_GRAPH_PROGRESS", "STORE_GRAPH_CAPTURE_POSITION", "STORE_GRAPH_CAPTURE_FAILURE");
             assertThat(dsl.selectDistinct(s.CAPTURED_AT).from(s).where(s.GRAPH_NAME.eq(graph)).fetch(s.CAPTURED_AT))
                 .as("the stage writes of the third reading alone").containsExactly(latest);
             assertThat(dsl.selectDistinct(r.CAPTURED_AT).from(r).where(r.GRAPH_NAME.eq(graph)).fetch(r.CAPTURED_AT))

@@ -24,6 +24,7 @@ import no.sikt.graphitron.model.boot.GraphitronModelStore;
 import org.jooq.DSLContext;
 
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_CAPTURE_POSITION;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_PROGRESS;
 
 import java.time.LocalDateTime;
@@ -204,25 +205,19 @@ public final class ModelCapture {
 
     /**
      * Records in {@code store_graph_capture_failure} that {@code graph}'s capture failed with
-     * {@code failure}, naming the gatherer that was running: the gatherer row this capture started
-     * that is still open, the latest started where several are, or the capture itself where none
-     * is. A failure to record it is added to {@code failure} rather than thrown in its place, which
+     * {@code failure}, naming the gatherer that was running: the capture's position where that gatherer
+     * has not finished, or the capture itself where it has or none was started. A failure to record it is added to {@code failure} rather than thrown in its place, which
      * leaves only the unfinished capture row, refused by readers as one in progress or died.
      */
     private static void recordFailure(DSLContext dsl, String graph, Throwable failure) {
         try {
+            var p = STORE_GRAPH_CAPTURE_POSITION;
             var t = STORE_GRAPH_PROGRESS;
-            var started = dsl.select(t.LAST_STARTED).from(t)
-                .where(t.GRAPH_NAME.eq(graph)).and(t.GATHERER_NAME.eq(Progress.CAPTURE))
-                .fetchOne(t.LAST_STARTED);
-            String running = started == null ? null : dsl.select(t.GATHERER_NAME).from(t)
-                .where(t.GRAPH_NAME.eq(graph))
-                .and(t.GATHERER_NAME.ne(Progress.CAPTURE))
-                .and(t.LAST_STARTED.ge(started))
-                .and(t.LAST_COMPLETED.isNull().or(t.LAST_COMPLETED.lt(t.LAST_STARTED)))
-                .orderBy(t.LAST_STARTED.desc(), t.GATHERER_NAME)
-                .limit(1)
-                .fetchOne(t.GATHERER_NAME);
+            String running = dsl.select(p.GATHERER_NAME).from(p)
+                .join(t).on(t.GRAPH_NAME.eq(p.GRAPH_NAME)).and(t.GATHERER_NAME.eq(p.GATHERER_NAME))
+                .where(p.GRAPH_NAME.eq(graph))
+                .andNot(t.FINISHED)
+                .fetchOne(p.GATHERER_NAME);
             Progress.failed(dsl, graph, running == null ? Progress.CAPTURE : running, failure);
         } catch (RuntimeException | Error recording) {
             failure.addSuppressed(recording);

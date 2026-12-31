@@ -21,7 +21,6 @@ import no.sikt.graphitron.model.capture.java.JavaSourceFacts;
 import no.sikt.graphitron.model.diagnostics.ReportFacts;
 import no.sikt.graphitron.model.capture.code.StaleModuleDefects;
 import no.sikt.graphitron.model.diagnostics.StaleModules;
-import no.sikt.graphitron.model.sink.Progress;
 import no.sikt.graphitron.model.sink.WriteTimes;
 import no.sikt.graphitron.model.sources.Observation;
 import no.sikt.graphitron.model.sources.SourceWalker;
@@ -66,7 +65,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashSet;
@@ -516,9 +514,7 @@ public class DevMojo extends AbstractRewriteMojo {
                     initialHolder.set(buildOutputQuietly(ctx));
                 } else {
                     getLog().info(banner("initial run"));
-                    var started = LocalDateTime.now();
                     initialHolder.set(InitialOutput.of(runGeneratorPass(ctx, "initial run")));
-                    reportSlowestStatements(ctx.graphName(), started);
                 }
             }));
         } catch (MojoExecutionException | RuntimeException e) {
@@ -1013,24 +1009,16 @@ public class DevMojo extends AbstractRewriteMojo {
 
     /**
      * Says which relations this round's capture spent longest on, written or read, a stage's rule
-     * being evaluated inside its write or, where the stage fetches it, inside its read. Only where
-     * the capture finished since {@code roundStarted}: a round that skipped its capture would repeat
-     * the last one's times. Store trouble says nothing.
+     * being evaluated inside its write or, where the stage fetches it, inside its read. Called where
+     * {@link #capturedGenerator} has returned, since a capture that threw leaves the last one's times
+     * in the store. Store trouble says nothing.
      */
-    private void reportSlowestStatements(String graphName, LocalDateTime roundStarted) {
+    private void reportSlowestStatements(String graphName) {
         if (sessionStore == null) {
             return;
         }
         try {
             var dsl = sessionStore.dsl();
-            var p = no.sikt.graphitron.model.Tables.STORE_GRAPH_PROGRESS;
-            var finished = dsl.select(p.LAST_COMPLETED).from(p)
-                .where(p.GRAPH_NAME.eq(graphName))
-                .and(p.GATHERER_NAME.eq(Progress.CAPTURE))
-                .fetchOne(p.LAST_COMPLETED);
-            if (finished == null || finished.isBefore(roundStarted)) {
-                return;
-            }
             var slowest = WriteTimes.slowest(dsl, graphName, SLOWEST_STATEMENTS);
             if (!slowest.isEmpty()) {
                 getLog().info("graphitron:dev: slowest statements: " + slowest.stream()
@@ -1140,10 +1128,8 @@ public class DevMojo extends AbstractRewriteMojo {
     void regeneratePass(RunContext ctx, Workspace workspace) {
         oneRound("regenerate", () -> {
             getLog().info(banner("regenerate"));
-            var started = LocalDateTime.now();
             announce(SDL_CORPUS);
             var round = runGeneratorPass(ctx, "regenerate");
-            reportSlowestStatements(ctx.graphName(), started);
             // A clean regen produces the writer's delta + this schema's compile graph; recompile
             // just the affected sub-closure into the exclusive dir. A failed regen leaves the last
             // good .class in place (nothing to recompile from), matching the generate-only path.
@@ -1202,10 +1188,10 @@ public class DevMojo extends AbstractRewriteMojo {
      */
     void classpathPass(RunContext ctx, Workspace workspace) {
         oneRound("classpath", () -> {
-            var started = LocalDateTime.now();
             try {
-                var output = capturedGenerator(ctx).buildOutput();
-                reportSlowestStatements(ctx.graphName(), started);
+                var generator = capturedGenerator(ctx);
+                reportSlowestStatements(ctx.graphName());
+                var output = generator.buildOutput();
                 writeReportFacts(output.walkErrors(), output.warnings());
                 workspace.markAllForRecalculation();
                 reportStaleModules(ctx.graphName());
@@ -1457,7 +1443,9 @@ public class DevMojo extends AbstractRewriteMojo {
         try {
             // One capture and one pass: the emitted tree, the compile graph the incremental driver
             // reads, and the editor-facing diagnostics.
-            var pass = capturedGenerator(ctx).runPass();
+            var generator = capturedGenerator(ctx);
+            reportSlowestStatements(ctx.graphName());
+            var pass = generator.runPass();
             this.lastGeneration = pass.generation().orElse(null);
             var errors = pass.output().report().errors();
             if (!errors.isEmpty()) {

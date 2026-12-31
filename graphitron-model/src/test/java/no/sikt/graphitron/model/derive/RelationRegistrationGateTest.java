@@ -203,6 +203,9 @@ class RelationRegistrationGateTest {
         // walk has nothing to agree with. CaptureCommitsAsItGoesTest pins a reading that stops
         // partway.
         registrations.put("store_graph_progress", Arm.UNSHADOWED);
+        // Which gatherer a graph's latest capture last started, the run's own record too; StoreReaderTest
+        // and InterruptedCaptureTest pin what it says of a capture that stopped.
+        registrations.put("store_graph_capture_position", Arm.UNSHADOWED);
         // Where and why a graph's latest capture failed, the run's own record beside its progress.
         // CaptureCommitsAsItGoesTest pins a capture that throws past the parse, and StoreReaderTest
         // that a read of its graph answers the failure.

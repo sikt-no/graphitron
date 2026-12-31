@@ -36,7 +36,7 @@ public final class ReportFacts {
 
     /** Replaces the report with what a round found, and completes. */
     public void write(List<ValidationError> walkErrors, List<BuildWarning> buildWarnings) {
-        Progress.started(dsl, graph.name(), GATHERER);
+        Progress.startedOutsideCapture(dsl, graph.name(), GATHERER);
         rejections.write(walkErrors);
         warnings.write(buildWarnings);
         Progress.completed(dsl, graph.name(), GATHERER);
@@ -44,7 +44,7 @@ public final class ReportFacts {
 
     /** Sweeps the report for a round that failed before it could report, and does not complete. */
     public void withhold() {
-        Progress.started(dsl, graph.name(), GATHERER);
+        Progress.startedOutsideCapture(dsl, graph.name(), GATHERER);
         rejections.write(List.of());
         warnings.write(List.of());
     }
