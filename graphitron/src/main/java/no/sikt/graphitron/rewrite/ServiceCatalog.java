@@ -516,10 +516,9 @@ class ServiceCatalog {
                 .toList()
             : named;
         if (reachable.isEmpty() && named.size() > 1) {
-            return new ServiceReflectionResult(null, Rejection.structural("method '" + methodName
-                + "' in class '" + className + "' has no public static declaration returning a"
-                + " Condition and taking two tables, which a path step calls as"
-                + " method(sourceAlias, targetAlias)"));
+            throw new IllegalStateException("method '" + methodName + "' in class '" + className
+                + "' has no public static declaration returning a Condition and taking two tables,"
+                + " which the store refuses as CONDITION_NO_OVERLOAD_FOR_PAIR before the walk reads it");
         }
         // A lone declaration the step cannot reach stands, so the checks below name what is wrong
         // with it.

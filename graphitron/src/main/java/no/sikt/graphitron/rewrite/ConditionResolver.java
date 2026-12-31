@@ -73,7 +73,8 @@ final class ConditionResolver {
         var bindingResult = ArgBindingMap.of(java.util.Map.of(argName, arg.getType()),
             relativeToArgument(argName, cond.argMapping()));
         if (bindingResult instanceof ArgBindingMap.Result.Failure f) {
-            return new ArgConditionResult.Rejected(Rejection.structural("argument '" + argName + "' @condition: " + f.message()));
+            throw new IllegalStateException("argument '" + argName + "' @condition: " + f.message()
+                + ", which the store refuses as ARGMAPPING_PATH_UNRESOLVED before the walk reads it");
         }
         var argBindings = ((ArgBindingMap.Result.Ok) bindingResult).map();
         var slotTypes = java.util.Map.of(argName, arg.getType());
