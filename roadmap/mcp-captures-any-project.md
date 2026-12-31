@@ -1,7 +1,7 @@
 ---
 id: R1310
 title: "An agent can capture any Maven project's graph and ask about it, from any directory"
-status: In Progress
+status: In Review
 bucket: architecture
 priority: 2
 theme: tooling
