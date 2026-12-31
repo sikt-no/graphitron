@@ -302,9 +302,10 @@ consider an sql query a private thing and each emitter should have its own").
   moves into the model as a relation they each read.
 * **An enum's runtime value is stated by coordinate** `open`. It is stated already:
   `graphitron_enum_value.runtime_name` is the value's `@field(name:)`, else its name, and
-  `EnumTypeGenerator` reads it (`EnumRuntimeNameQuery`). What is left is
-  `EnumMappingResolver.checkEnumConstants`, the one reader of the walk's `EnumValueSpec.runtimeValue`:
-  it reads the relation, and `runtimeValue` and its derivation in `TypeBuilder` go. An `@enum` reference
+  `EnumTypeGenerator` reads it (`EnumRuntimeNameQuery`). `EnumMappingResolver.checkEnumConstants`,
+  the one reader of the walk's `EnumValueSpec.runtimeValue`, is deleted, the store refusing what it
+  compared. What is left: `EnumValueSpec`, `EnumType.values` and their derivation in `TypeBuilder`
+  go, with the `FieldBuilder` javadoc that links `runtimeValue`. An `@enum` reference
   (`graphitron_ast_code_reference_entry` under `enumReference`) answers another question, the Java enum a call's argument converts
   to, and goes with the call node that reads it.
 * **A scalar's resolution is stated** `open`. A relation of its own beside `graphitron_scalar_class`,
@@ -2453,6 +2454,14 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       and a sigil a `@condition` does not admit (`$source`, `$result`), which the walk refuses
       while parsing and the store accepts, wanting a site code beside `CONTEXT_SITE_UNSUPPORTED`
       that `@service` shares.
+      Enums, R876 C's, censused at `eabb45e4f1`, each site tried on a small schema through the
+      store: done. `ENUM_CONSTANT_MISSING` is widened to a filter argument, input field or lookup
+      key whose column a Java enum binds, and to a `@condition` parameter and a member of a class a
+      condition builds; a filter input field and a `@condition` parameter the walk never checked
+      are refused for the first time. The walk's comparison of a GraphQL enum's values with a Java
+      enum's constants is deleted, `WireCoercionError.EnumConstantDivergence` with it. Left: the
+      never-produced `EnumValidation.Mismatch` arms in `FieldBuilder` and the `@lookupKey` part, and
+      a child `@routine`'s enum parameter, which the walk defers and the store accepts.
     * **The walk's dead refusals are deleted** `done`, held by R876 C (Alf, 2026-12-29: "C kan ta de
       døde avvisningene"), which deleted 37 of the walk's 44 duplicated refusals in `e9178027ec` and
       `91ebcbcb46` and keeps seven with grounds. Weakest grounds first:
