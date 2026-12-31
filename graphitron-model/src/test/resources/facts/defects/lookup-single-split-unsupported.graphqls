@@ -3,7 +3,11 @@
 # per parent, which is not generated yet. Language.filmByKeySplit is LOOKUP_SINGLE_SPLIT_UNSUPPORTED
 # at the field, the detail the type it returns.
 #
-# The near misses draw nothing: Language.filmByKey, the same lookup inline, and Language.filmsByKey,
+# The same with no @splitQuery where the field is a query of its own anyway: FilmCard.castByKey, under a
+# film's record a @service returned, StockedFilm.castByKey, under one an @externalField returned, and
+# HeldFilm's, under one an object holds. lookup-single-behind-voucher holds the one a voucher guards.
+#
+# The near misses draw nothing: FilmCard.castByKeys, a list, and FilmCard.castFor, with no @lookupKey, and Language.filmByKey, the same lookup inline, and Language.filmsByKey,
 # a list looked up in a query of its own.
 
 type Film @table(name: "film") {
@@ -20,16 +24,42 @@ type Language @table(name: "language") {
     @reference(path: [{key: "film_language_id_fkey"}])
 }
 
+type FilmActor @table(name: "film_actor") { actorId: Int! @field(name: "actor_id") }
+
+type FilmCard {
+  castByKey(actor_id: Int! @lookupKey): FilmActor @reference(path: [{key: "film_actor_film_id_fkey"}])
+  castByKeys(actor_id: [Int!]! @lookupKey): [FilmActor] @reference(path: [{key: "film_actor_film_id_fkey"}])
+  castFor(actor_id: Int!): FilmActor @reference(path: [{key: "film_actor_film_id_fkey"}])
+}
+type StockedFilm {
+  castByKey(actor_id: Int! @lookupKey): FilmActor @reference(path: [{key: "film_actor_film_id_fkey"}])
+}
+type Holder { film: HeldFilm }
+type HeldFilm {
+  castByKey(actor_id: Int! @lookupKey): FilmActor @reference(path: [{key: "film_actor_film_id_fkey"}])
+}
+type Inventory @table(name: "inventory") {
+  film: StockedFilm
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions", method: "filmRef"})
+}
+
 type Query {
+  inventories: [Inventory!]! @defaultOrder(primaryKey: true)
+  cards(limit: Int!): [FilmCard] @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCatalogService", method: "list"})
+  held: Holder @service(service: {className: "no.sikt.graphitron.rewrite.test.services.HandedFilmService", method: "make"})
   languages: [Language!]! @defaultOrder(primaryKey: true)
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   coordinate,              code
   Language.filmByKeySplit, LOOKUP_SINGLE_SPLIT_UNSUPPORTED
+  FilmCard.castByKey,      LOOKUP_SINGLE_SPLIT_UNSUPPORTED
+  StockedFilm.castByKey,   LOOKUP_SINGLE_SPLIT_UNSUPPORTED
+  HeldFilm.castByKey,      LOOKUP_SINGLE_SPLIT_UNSUPPORTED
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'LOOKUP_SINGLE_SPLIT_UNSUPPORTED'", rows: """
   code,                            detail
   LOOKUP_SINGLE_SPLIT_UNSUPPORTED, Film
+  LOOKUP_SINGLE_SPLIT_UNSUPPORTED, FilmActor
   """)

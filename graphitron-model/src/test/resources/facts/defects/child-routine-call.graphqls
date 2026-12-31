@@ -1,0 +1,282 @@
+# What a @routine on a field below the root, a step from the parent's row, cannot be given, return or
+# stand under. The root's twins are in root-routine-parameters and root-routine-read.
+#
+# - A parameter filled by what it does not take: PARAMETER_MISMATCH, the detail the parameter. An input
+#   object (Actor.byWhole), a string where an integer is taken (Actor.byText), one value where an array
+#   is (Actor.byOne), and through $source a column of another class (Actor.byName). The query the field
+#   is read in changes nothing: Actor.byTextSplit.
+# - A bound value asked to filter as well: ROUTINE_BOUND_INPUT_FILTERED, for @field on the argument and
+#   on a member of an input object.
+# - A name on the argMapping no parameter carries: ARGMAPPING_PARAMETER_UNKNOWN, the detail the name.
+# - A scalar or an enum returned: ROUTINE_RETURN_NOT_OBJECT, the detail the type, off the routine's rows
+#   (Actor.length) or those of a table past it (Actor.title). A routine that is no table-valued
+#   function is the path element's alone: Actor.rentals is ELEMENT_UNRESOLVED.
+# - A second @routine, here with a @reference between them: MULTIPLE_ROUTINE_NODES.
+# - A @lookupKey argument: ROUTINE_LOOKUP_DEFERRED, with no LOOKUP_KEY_UNBOUND beside it though the key
+#   names no column of the routine's rows. The same under a film's record a @service or an
+#   @externalField handed over, where the field is a query of its own without @splitQuery: a list of keys
+#   (keyedList) and one (keyedOne) on FilmCard and StockedFilm.
+# - The routine's own rows returned under what code handed over: ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED,
+#   the detail the type the field is on. An object a @service returned (TitleView), a table's record of
+#   a @service (FilmCard) or of an @externalField (StockedFilm), a record an object holds (WrappedFilm),
+#   with @splitQuery or without, and a type nested in a record (CardCast). The same types' castRecent
+#   and Retitled's, reading film past the routine, are not refused; scenarios/routine-under-handed-record
+#   holds what they read.
+# - A field under an object whose class has a member of its name, returning a @table type: also
+#   ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED. HeldFilm.film would read the record the member hands over and
+#   HeldFilm.name a member that is no record, and neither would call the routine. HeldFilm.elsewhere,
+#   which no member answers, is NO_KEY_FROM_PARENT alone.
+# - An enum value the routine's Java enum has no constant for: ENUM_CONSTANT_MISSING at the field, one
+#   value or a list of them, in a query of the field's own and in its parent's.
+# - A type of no @table read off the routine's rows and had from elsewhere too: RESULT_SHAPES_CONFLICT
+#   at the type. FilmBlurb is an object of a class as well, EitherRow another routine's rows, and
+#   FilmsOnce the payload of a read at the query root.
+#
+# The near misses: Actor.taken, every parameter given what it takes, Actor.takenSplit, the same read in
+# a query of its own, Actor.rated and Actor.ratedSplit, whose every value is a constant, Actor.byIds,
+# whose list is the array the routine takes, and Actor.reached, returning a type that holds one field
+# bound to a table and nothing else, which below the root is the routine's row and no write's payload.
+
+type FilmRow { title: String }
+type PickedRow { title: String }
+type RatedRow { title: String }
+type AnyRatedRow { title: String }
+type Film @table(name: "film") { title: String }
+enum Rating { G PG R }
+enum Length { SHORT LONG }
+enum LooseRating { G UNRATED }
+type FilmReached { film: Film }
+type FilmBlurb { title: String }
+type EitherRow { title: String }
+type FilmsOnce { films: [Film] }
+input Whole { minutes: Int! }
+input Renamed { minutes: Int! @field(name: "length") }
+
+type Actor @table(name: "actor") {
+  byWhole(whole: Whole!): [FilmRow!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: whole")
+    @defaultOrder(fields: [{name: "film_id"}])
+  byText(minutes: String!): [FilmRow!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minutes")
+    @defaultOrder(fields: [{name: "film_id"}])
+  byTextSplit(minutes: String!): [FilmRow!] @splitQuery
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minutes")
+    @defaultOrder(fields: [{name: "film_id"}])
+  byOne(id: Int!): [PickedRow!]
+    @routine(name: "films_by_ids", argMapping: "pFilmIds: id")
+    @defaultOrder(fields: [{name: "film_id"}])
+  byName(minutes: Int!): [FilmRow!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.first_name, pMinLength: minutes")
+    @defaultOrder(fields: [{name: "film_id"}])
+
+  rated(rating: Rating!): [RatedRow!]
+    @routine(name: "films_rated", argMapping: "pRating: rating")
+    @defaultOrder(fields: [{name: "film_id"}])
+  byIds(ids: [Int!]!): [PickedRow!]
+    @routine(name: "films_by_ids", argMapping: "pFilmIds: ids")
+    @defaultOrder(fields: [{name: "film_id"}])
+
+  renamed(minutes: Int! @field(name: "length")): [FilmRow!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minutes")
+    @defaultOrder(fields: [{name: "film_id"}])
+  renamedMember(whole: Renamed!): [FilmRow!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: whole.minutes")
+    @defaultOrder(fields: [{name: "film_id"}])
+  misnamed(minutes: Int!): [FilmRow!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minutes, pNope: minutes")
+    @defaultOrder(fields: [{name: "film_id"}])
+
+  title(minutes: Int!): String
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minutes")
+    @reference(path: [{table: "film"}])
+  length(minutes: Int!): Length
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minutes")
+  rentals: Int
+    @routine(name: "rental_count_for_customer", argMapping: "pCustomerId: $source.actor_id")
+
+  twice(minutes: Int!): [FilmRow!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minutes")
+    @reference(path: [{table: "film"}])
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.film_id, pMinLength: minutes")
+    @defaultOrder(fields: [{name: "film_id"}])
+  keyed(minutes: Int! @lookupKey): FilmRow
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minutes")
+
+  taken(minutes: Int!): [FilmRow!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minutes")
+    @defaultOrder(fields: [{name: "film_id"}])
+  takenSplit(minutes: Int!): [FilmRow!] @splitQuery
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minutes")
+    @defaultOrder(fields: [{name: "film_id"}])
+  reached(minutes: Int!): [FilmReached!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minutes")
+    @defaultOrder(fields: [{name: "film_id"}])
+  blurbs(minutes: Int!): [FilmBlurb!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minutes")
+    @defaultOrder(fields: [{name: "film_id"}])
+
+  either(minutes: Int!): [EitherRow!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minutes")
+    @defaultOrder(fields: [{name: "film_id"}])
+  onceEach(minutes: Int!): [FilmsOnce!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minutes")
+    @defaultOrder(fields: [{name: "film_id"}])
+
+  ratedSplit(rating: Rating!): [RatedRow!] @splitQuery @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_rated", argMapping: "pRating: rating")
+    @defaultOrder(fields: [{name: "film_id"}])
+  looselyRatedInline(rating: LooseRating!): [RatedRow!]
+    @routine(name: "films_rated", argMapping: "pRating: rating")
+    @defaultOrder(fields: [{name: "film_id"}])
+  looselyRated(rating: LooseRating!): [RatedRow!] @splitQuery @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_rated", argMapping: "pRating: rating")
+    @defaultOrder(fields: [{name: "film_id"}])
+  looselyRatedAny(ratings: [LooseRating!]!): [AnyRatedRow!] @splitQuery @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_rated_any", argMapping: "pRatings: ratings")
+    @defaultOrder(fields: [{name: "film_id"}])
+}
+
+type TitleView {
+  films(minutes: Int!): [FilmRow!] @splitQuery
+    @routine(name: "films_for_actor", argMapping: "pActorId: minutes, pMinLength: minutes")
+    @defaultOrder(fields: [{name: "film_id"}])
+}
+
+type OwnRow { length: Int }
+type FilmCard {
+  own(minutes: Int!): OwnRow
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.film_id, pMinLength: minutes")
+  castRecent(minutes: Int!): [Film!] @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minutes")
+    @reference(path: [{table: "film"}])
+  cast: CardCast
+  keyedList(minutes: Int!, filmId: [Int!]! @lookupKey @field(name: "film_id")): [Film]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.film_id, pMinLength: minutes")
+  keyedOne(minutes: Int!, filmId: Int! @lookupKey @field(name: "film_id")): Film
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.film_id, pMinLength: minutes")
+}
+type CardCast {
+  own(minutes: Int!): OwnRow
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.film_id, pMinLength: minutes")
+  castRecent(minutes: Int!): [Film!] @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minutes")
+    @reference(path: [{table: "film"}])
+}
+type StockedFilm {
+  keyedList(minutes: Int!, filmId: [Int!]! @lookupKey @field(name: "film_id")): [Film]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.film_id, pMinLength: minutes")
+  keyedOne(minutes: Int!, filmId: Int! @lookupKey @field(name: "film_id")): Film
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.film_id, pMinLength: minutes")
+  own(minutes: Int!): OwnRow
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.film_id, pMinLength: minutes")
+  castRecent(minutes: Int!): [Film!] @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minutes")
+    @reference(path: [{table: "film"}])
+}
+type HeldFilm {
+  film(minutes: Int!): Film
+    @routine(name: "films_for_actor", argMapping: "pActorId: minutes, pMinLength: minutes")
+  name(minutes: Int!): Film @splitQuery
+    @routine(name: "films_for_actor", argMapping: "pActorId: minutes, pMinLength: minutes")
+  elsewhere(minutes: Int!): Film
+    @routine(name: "films_for_actor", argMapping: "pActorId: minutes, pMinLength: minutes")
+}
+type StockCard { film: WrappedFilm }
+type WrappedFilm {
+  own(minutes: Int!): OwnRow
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.film_id, pMinLength: minutes")
+  ownSplit(minutes: Int!): OwnRow @splitQuery
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.film_id, pMinLength: minutes")
+  castRecent(minutes: Int!): [Film!] @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minutes")
+    @reference(path: [{table: "film"}])
+}
+type Inventory @table(name: "inventory") {
+  film: StockedFilm
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions", method: "filmRef"})
+  card: StockCard
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions", method: "filmCardData"})
+}
+
+input FilmPatch { filmId: Int! @field(name: "film_id") title: String }
+type Retitled {
+  castRecent(minutes: Int!): [Film!] @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minutes")
+    @reference(path: [{table: "film"}])
+}
+type Mutation {
+  retitle(in: FilmPatch!): Retitled @mutation(typeName: UPDATE, table: "film")
+}
+
+type Query {
+  actors: [Actor!]!
+  inventories: [Inventory!]!
+  cards(limit: Int!): [FilmCard]
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCatalogService", method: "list"})
+  retitled(limit: Int!): [Retitled]
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCatalogService", method: "list"})
+  either(ids: [Int!]!): [EitherRow!]
+    @routine(name: "films_by_ids", argMapping: "pFilmIds: ids") @defaultOrder(fields: [{name: "film_id"}])
+  once(actorId: Int!, minutes: Int!): FilmsOnce
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minutes")
+  blurb(id: Int): FilmBlurb
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmLookupService", method: "lookup"})
+  held: HeldFilm @service(service: {className: "no.sikt.graphitron.rewrite.test.services.HandedFilmService", method: "make"})
+  view: TitleView
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmKeySummaryService", method: "titleView"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                                  coordinate
+  PARAMETER_MISMATCH,                    Actor.byWhole
+  PARAMETER_MISMATCH,                    Actor.byText
+  PARAMETER_MISMATCH,                    Actor.byTextSplit
+  PARAMETER_MISMATCH,                    Actor.byOne
+  PARAMETER_MISMATCH,                    Actor.byName
+  ROUTINE_BOUND_INPUT_FILTERED,          Actor.renamed
+  ROUTINE_BOUND_INPUT_FILTERED,          Actor.renamedMember
+  ARGMAPPING_PARAMETER_UNKNOWN,          Actor.misnamed
+  ROUTINE_RETURN_NOT_OBJECT,             Actor.title
+  ROUTINE_RETURN_NOT_OBJECT,             Actor.length
+  ELEMENT_UNRESOLVED,                    Actor.rentals
+  MULTIPLE_ROUTINE_NODES,                Actor.twice
+  ROUTINE_LOOKUP_DEFERRED,               Actor.keyed
+  ROUTINE_LOOKUP_DEFERRED,               FilmCard.keyedList
+  ROUTINE_LOOKUP_DEFERRED,               FilmCard.keyedOne
+  ROUTINE_LOOKUP_DEFERRED,               StockedFilm.keyedList
+  ROUTINE_LOOKUP_DEFERRED,               StockedFilm.keyedOne
+  ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED, HeldFilm.film
+  ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED, HeldFilm.name
+  NO_KEY_FROM_PARENT,                    HeldFilm.elsewhere
+  ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED, TitleView.films
+  ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED, FilmCard.own
+  ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED, CardCast.own
+  ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED, StockedFilm.own
+  ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED, WrappedFilm.own
+  ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED, WrappedFilm.ownSplit
+  ENUM_CONSTANT_MISSING,                 Actor.looselyRated
+  ENUM_CONSTANT_MISSING,                 Actor.looselyRatedInline
+  ENUM_CONSTANT_MISSING,                 Actor.looselyRatedAny
+  RESULT_SHAPES_CONFLICT,                FilmBlurb
+  RESULT_SHAPES_CONFLICT,                EitherRow
+  RESULT_SHAPES_CONFLICT,                FilmsOnce
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code <> 'SESSION_STATE_MISSING'", rows: """
+  code,                                  detail
+  PARAMETER_MISMATCH,                    pMinLength
+  PARAMETER_MISMATCH,                    pFilmIds
+  PARAMETER_MISMATCH,                    pActorId
+  ROUTINE_BOUND_INPUT_FILTERED,          pMinLength
+  ARGMAPPING_PARAMETER_UNKNOWN,          pNope
+  ROUTINE_RETURN_NOT_OBJECT,             String
+  ROUTINE_RETURN_NOT_OBJECT,             Length
+  ELEMENT_UNRESOLVED,                    rental_count_for_customer
+  ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED, TitleView
+  ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED, FilmCard
+  ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED, CardCast
+  ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED, StockedFilm
+  ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED, WrappedFilm
+  ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED, HeldFilm
+  ENUM_CONSTANT_MISSING,                 LooseRating.UNRATED
+  """)

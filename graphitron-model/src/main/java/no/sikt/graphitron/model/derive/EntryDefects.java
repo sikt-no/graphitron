@@ -286,6 +286,10 @@ public final class EntryDefects {
     public static final Rule LOOKUP_KEY_FIELDS =
         Rule.file("graphitron", "occurrence-lookup-keys", "graphitron_occurrence_lookup_key_field_entry_defect_rule");
 
+    /** A lookup below the root answering one value in a query of its own, with no {@code @splitQuery}. */
+    public static final Rule SINGLE_LOOKUPS =
+        Rule.file("graphitron", "occurrence-lookup-keys", "graphitron_occurrence_lookup_single_entry_defect_rule");
+
     /**
      * The identifying write defects' rule, {@link OccurrenceLookupKeys}: a delete or an update whose input
      * covers no key, a delete whose key matching no row has no reading, and what its input or the ids it
@@ -416,7 +420,7 @@ public final class EntryDefects {
     /**
      * The keys and lift defects' rule, {@link OccurrenceDepthDefects}. The stage raises its other
      * families from rules of their own beside it, {@link #RESULT_SHAPES}, {@link #ROUTINE_RETURNS}, {@link #COLUMNS},
-     * {@link #NEEDS}, {@link #FILTERS}, {@link #ROUTINE_WRITES}, {@link #ROUTINE_READ_PAYLOADS}, {@link #DML_WRITES}, {@link #SPLIT_QUERIES}, {@link #PIVOT_PARENTS}, {@link #MEMBER_PATHS}, {@link #CHILD_ROUTINES}, {@link #CONNECTIONS}, {@link #HANDED_PARTICIPANTS}, {@link #PARTICIPANT_ROUTES}, {@link #FACET_CARRIERS} and {@link #FACET_REFERENCES}: H2 keeps a parsed copy of a union
+     * {@link #NEEDS}, {@link #FILTERS}, {@link #ROUTINE_WRITES}, {@link #ROUTINE_READ_PAYLOADS}, {@link #DML_WRITES}, {@link #SPLIT_QUERIES}, {@link #PIVOT_PARENTS}, {@link #MEMBER_PATHS}, {@link #CHILD_ROUTINES}, {@link #CHILD_ROUTINE_CALLS}, {@link #CONNECTIONS}, {@link #HANDED_PARTICIPANTS}, {@link #PARTICIPANT_ROUTES}, {@link #FACET_CARRIERS} and {@link #FACET_REFERENCES}: H2 keeps a parsed copy of a union
      * at every level of its nesting, so no rule nests one deeper than seven.
      */
     public static final Rule DEPTHS = Rule.file("graphitron", "occurrence-depth-defects",
@@ -477,6 +481,11 @@ public final class EntryDefects {
     public static final Rule CHILD_ROUTINES =
         Rule.file("graphitron", "occurrence-depth-defects",
             "graphitron_occurrence_child_routine_entry_defect_rule");
+
+    /** What the call of a child field's {@code @routine} is given that it does not take, or cannot be made with yet. */
+    public static final Rule CHILD_ROUTINE_CALLS =
+        Rule.file("graphitron", "occurrence-depth-defects",
+            "graphitron_occurrence_child_routine_call_entry_defect_rule");
 
     /** A connection off a handed record, and a connection's own types read as rows. */
     public static final Rule CONNECTIONS =
@@ -683,9 +692,13 @@ public final class EntryDefects {
     public static final Rule WRITES =
         Rule.file("graphitron", "fetchers", "graphitron_write_entry_defect_rule");
 
-    /** What a {@code @mutation} write's arguments and return state that the write cannot be. */
+    /** What a write's arguments, return and payload state that the write cannot be. */
     public static final Rule WRITE_SHAPES =
         Rule.file("graphitron", "fetchers", "graphitron_write_shape_entry_defect_rule");
+
+    /** A routine write's object result that re-reads no row, or re-reads one along a path of its own. */
+    public static final Rule ROUTINE_WRITE_PAYLOADS =
+        Rule.file("graphitron", "fetchers", "graphitron_routine_write_payload_entry_defect_rule");
 
     /** An outcome's errors fields and the checked exceptions no handler catches. */
     public static final Rule OUTCOMES =

@@ -9,6 +9,7 @@
 # field is read in changes nothing for them.
 
 type FilmRow { title: String }
+type PickedRow { title: String }
 type Film @table(name: "film") { title: String }
 input Shortest { minutes: Int! title: String }
 input Item { n: Int! }
@@ -44,17 +45,15 @@ type Actor @table(name: "actor") {
   oneFromMembers(items: [Item!]!): [FilmRow!] @splitQuery
     @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: items.n")
     @defaultOrder(fields: [{name: "film_id"}])
-  arrayFromMembers(items: [Item!]!): [FilmRow!]
+  arrayFromMembers(items: [Item!]!): [PickedRow!]
     @routine(name: "films_by_ids", argMapping: "pFilmIds: items.n")
     @defaultOrder(fields: [{name: "film_id"}])
 
-  # The near misses: every argument taken, an array from a list, and the filters above on a field read
-  # in a query of its own, with @splitQuery and as a connection, which applies them.
+  # The near misses: every argument taken, and the filters above on a field read in a query of its own,
+  # with @splitQuery and as a connection, which applies them. An array from a whole list is another
+  # refusal's, in child-routine-call.
   taken(minLength: Int!): [FilmRow!]
     @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
-    @defaultOrder(fields: [{name: "film_id"}])
-  byIds(ids: [Int!]!): [FilmRow!]
-    @routine(name: "films_by_ids", argMapping: "pFilmIds: ids")
     @defaultOrder(fields: [{name: "film_id"}])
   split(minLength: Int!, title: String): [Film!] @splitQuery
     @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")

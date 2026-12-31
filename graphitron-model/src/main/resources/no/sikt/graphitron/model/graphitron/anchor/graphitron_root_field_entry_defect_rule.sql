@@ -1,21 +1,33 @@
--- The root-field and write defects the anchor stage decides from the transcription. The @routine
+-- The root-field, write and routine defects the anchor stage decides from the transcription. The @routine
 -- heading a root field's chain is its graphitron_root_routine_head row, read at its application for
 -- where it was written.
--- More than one routine on one root field: a write writes more than once, and a read calls a second
--- routine on the first one's result. The row sits at the head, the individual applications being
--- legal each on their own and the plurality being what has no emitter.
+-- More than one routine on one field, at the last written: a write writes more than once, and a read
+-- calls a second routine on the first one's result. At the root that application heads the chain. The
+-- individual applications are legal each on their own, the plurality being what has no emitter. A
+-- subscription's field is refused whole, below.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
-       'MULTIPLE_ROUTINE_NODES' AS code, NULL AS detail, 'anchor' AS stage
-  FROM graphitron_root_routine_head h
-  JOIN graphql_directive_application d
-    ON d.graph_name = h.graph_name AND d.coordinate = h.coordinate
-   AND d.directive_name = h.directive_name AND d.ordinal = h.ordinal
- WHERE h.graph_name = ?1 AND (1 < (SELECT COUNT(*) FROM graphql_directive_application r2
-               JOIN graphitron_ast_routine_entry re2
-                 ON re2.graph_name = r2.graph_name AND re2.source_name = r2.source_name
-                AND re2.source_line = r2.source_line AND re2.source_column = r2.source_column
-             WHERE r2.graph_name = h.graph_name AND r2.coordinate = h.coordinate
-               AND r2.directive_name = 'routine'))
+       'MULTIPLE_ROUTINE_NODES' AS code, CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage
+  FROM graphql_directive_application d
+  JOIN graphitron_ast_routine_entry re
+    ON re.graph_name = d.graph_name AND re.source_name = d.source_name
+   AND re.source_line = d.source_line AND re.source_column = d.source_column
+  JOIN graphql_field_element ef ON ef.graph_name = d.graph_name AND ef.coordinate = d.coordinate
+ WHERE d.graph_name = ?1 AND d.directive_name = 'routine'
+   AND EXISTS (SELECT 1 FROM graphql_directive_application r2
+                 JOIN graphitron_ast_routine_entry re2
+                   ON re2.graph_name = r2.graph_name AND re2.source_name = r2.source_name
+                  AND re2.source_line = r2.source_line AND re2.source_column = r2.source_column
+                WHERE r2.graph_name = d.graph_name AND r2.coordinate = d.coordinate
+                  AND r2.directive_name = 'routine' AND r2.ordinal < d.ordinal)
+   AND NOT EXISTS (SELECT 1 FROM graphql_directive_application r3
+                     JOIN graphitron_ast_routine_entry re3
+                       ON re3.graph_name = r3.graph_name AND re3.source_name = r3.source_name
+                      AND re3.source_line = r3.source_line AND re3.source_column = r3.source_column
+                    WHERE r3.graph_name = d.graph_name AND r3.coordinate = d.coordinate
+                      AND r3.directive_name = 'routine' AND r3.ordinal > d.ordinal)
+   AND NOT EXISTS (SELECT 1 FROM graphql_root_operation ro
+                    WHERE ro.graph_name = ef.graph_name AND ro.type_name = ef.type_name
+                      AND ro.operation = 'SUBSCRIPTION')
 UNION ALL
 -- A read surface written on a write. Three sites state one, and each row sits at its own.
 -- On the field or on one of its arguments, each at its own application.

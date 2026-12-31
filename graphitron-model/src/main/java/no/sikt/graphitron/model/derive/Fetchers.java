@@ -82,7 +82,7 @@ public final class Fetchers {
         readers(dsl, graph);
 
         EntryDefects.derive(dsl, graph, EntryDefects.FETCHERS, EntryDefects.WRITES, EntryDefects.WRITE_SHAPES,
-            EntryDefects.OUTCOMES);
+            EntryDefects.ROUTINE_WRITE_PAYLOADS, EntryDefects.OUTCOMES);
     }
 
     /**

@@ -18,6 +18,10 @@ SELECT DISTINCT i.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphql_ast_element_entry el
     ON el.graph_name = i.graph_name AND el.coordinate = i.element_coordinate
  WHERE r.graph_name = ?1
+   -- A @lookupKey argument's keys are no filter, and ROUTINE_LOOKUP_DEFERRED refuses the lookup.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application lk
+                    WHERE lk.graph_name = a.graph_name AND lk.coordinate = a.element_coordinate
+                      AND lk.directive_name = 'lookupKey')
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer p
                     WHERE p.graph_name = r.graph_name AND p.coordinate = r.coordinate)
 UNION ALL

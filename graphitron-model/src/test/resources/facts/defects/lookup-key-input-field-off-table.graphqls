@@ -1,21 +1,36 @@
-# lookup-key-refusals' node id of another table's node, written in an input object's field: City lies
-# two foreign keys from customer, so no one key carries its columns back and the lookup has no key.
+# lookup-key-refusals' node id of another table's node, written in an input object's field. No one key
+# carries its columns back to a column of the table read, and the lookup has no key: City lies two
+# foreign keys from customer, Category is reached from film through film_category, and child_ref's key to
+# parent_node names another unique key than the node's.
 
 interface Node { id: ID! }
 type City implements Node @table(name: "city") @node(typeId: "City", keyColumns: ["city_id"]) { id: ID! }
+type Category implements Node @table(name: "category") @node(typeId: "Category", keyColumns: ["category_id"]) { id: ID! }
+type ParentNode implements Node @table(name: "parent_node") @node { id: ID! }
 type Customer @table(name: "customer") { email: String }
+type Film @table(name: "film") { title: String }
+type ChildRef @table(name: "child_ref") { childId: String! @field(name: "child_id") }
 
 input CustomerKey {
   customerId: Int @field(name: "customer_id")
   city: ID @nodeId(typeName: "City") @reference(path: [{key: "customer_address_id_fkey"}, {key: "address_city_id_fkey"}])
 }
+input FilmKey {
+  category: ID! @nodeId(typeName: "Category")
+    @reference(path: [{key: "film_category_film_id_fkey"}, {key: "film_category_category_id_fkey"}])
+}
+input ChildRefKey { parent: ID! @nodeId(typeName: "ParentNode") }
 
 type Query {
   customers(keys: [CustomerKey!]! @lookupKey): [Customer]!
+  films(keys: [FilmKey!]! @lookupKey): [Film]!
+  childRefs(keys: [ChildRefKey!]! @lookupKey): [ChildRef]!
   cities: [City!]!
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'LOOKUP%'", rows: """
   code,                 coordinate
   LOOKUP_KEY_OFF_TABLE, Query.customers(keys:)
+  LOOKUP_KEY_OFF_TABLE, Query.films(keys:)
+  LOOKUP_KEY_OFF_TABLE, Query.childRefs(keys:)
   """)

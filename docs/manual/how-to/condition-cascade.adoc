@@ -147,18 +147,9 @@ The conservative default: leave filter inputs carrier-free (the `Map`-traversal 
 
 == Lookup-key arguments are exempt
 
-A `@condition` does not interfere with xref:../reference/directives/lookupKey.adoc[`@lookupKey`]: lookup-key arguments are consumed upstream by the VALUES input-rows helper (`LookupRows`), not by the `WHERE`-clause projection. The implementation key is in `FieldBuilder.projectFilters`:
+A xref:../reference/directives/lookupKey.adoc[`@lookupKey`] argument that names a column is a key: its values are joined to the field's rows, and it adds no implicit `column = ?` to the `WHERE` clause. A `@condition` on such an argument runs beside the lookup, so a row has to match a key and satisfy the method.
 
-[source,java]
-----
-if (!autoSuppressed && !ca.isLookupKey()) {
-    bodyParams.add(...);
-}
-----
-
-Lookup-key args bypass the `BodyParam` path entirely. The `lookupBoundNames` set passed into `walkInputFieldConditions` skips them on the input-side too, so an input field that backs a lookup key never emits an implicit predicate even when `enclosingOverride` is false.
-
-If you `@condition` a lookup-key arg, the explicit predicate runs alongside the `VALUES + JOIN` lookup path. `override: true` on a lookup-key arg has no effect on the lookup itself (it's not a `WHERE`-clause predicate to suppress); it only affects the implicit `column = ?` that would otherwise pair with a non-lookup-key arg of the same shape.
+A `@condition` never takes the key's place. A `@lookupKey` argument that names no column, or whose own `@condition` stands in for the column with `override: true`, gives the lookup nothing to join on and is refused with `LOOKUP_KEY_UNBOUND`; drop `@lookupKey` from it, and its `@condition` filters the rows the other keys find. The same on a field of the input object a `@lookupKey` argument takes is `LOOKUP_KEY_FIELD_CONDITION_UNSUPPORTED`.
 
 == `contextArguments:` flow
 
@@ -194,7 +185,7 @@ The supplying side of the context-argument story (tenant scoping, request-id pro
 * *Java-record carriers cascade upward.* If any input in a nesting chain is class-backed by a Java record, every input above it must also be Java-record-backed.
 * *Listed nested inputs (`[InnerInput]`) require a Java record carrier on the outer input.*
 * *`contextArguments:` is unvalidated at build time.* Typos surface as `null` at request time.
-* *`@lookupKey` args bypass the implicit-predicate path.* `override:` has no effect on lookup-key dispatch; explicit `@condition` on a lookup-key arg runs alongside the `VALUES + JOIN`.
+* *A `@lookupKey` argument naming a column is a key and no implicit predicate.* A `@condition` on it runs beside the lookup. One that names no column, or replaces it with `override: true`, is refused with `LOOKUP_KEY_UNBOUND`.
 
 == See also
 

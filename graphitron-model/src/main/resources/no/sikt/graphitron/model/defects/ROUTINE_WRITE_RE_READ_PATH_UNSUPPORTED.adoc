@@ -1,0 +1,5 @@
+Reported at the `@reference`, the detail naming the type the field returns.
+
+A `@routine` write returning an object captures, out of the function's rows, the keys of the table the object's field returns, matched by name, and re-reads that table by them once the write is committed. A re-read along a path written on the field is not generated yet, a path of one step included.
+
+*Next step.* Drop the `@reference` where the function returns the key columns of the table the field returns, which is then found by name. To reach another table, re-read the one the function's rows name and take the rest from its type's own fields. See xref:directives/routine.adoc#write[Writes on Mutation].

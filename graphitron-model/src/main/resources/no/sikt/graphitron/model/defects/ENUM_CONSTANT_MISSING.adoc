@@ -1,4 +1,4 @@
-Reported at the field whose `@service` or root `@routine` parameter takes the constant, at the argument a `@condition` parameter takes it from, at the input field filling a member, or at the filter argument, input field or lookup key comparing a column whose Java type is an enum, the detail naming the GraphQL enum value.
+Reported at the field whose `@service` or `@routine` parameter takes the constant, at the argument a `@condition` parameter takes it from, at the input field filling a member, or at the filter argument, input field or lookup key comparing a column whose Java type is an enum, the detail naming the GraphQL enum value.
 
 Graphitron converts the value a client sends to the Java enum the parameter, the member or the column declares, by name: the value's `@field(name:)` where one is written, its own name otherwise. A column's enum is the one jOOQ generated for a database enum type, or the one a converter binds the column to. With no constant of that name, the conversion would throw at request time, when a client first sends the value.
 

@@ -1,0 +1,34 @@
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+# A child @routine that takes a @lookupKey and is read once per tenant, with no @splitQuery written: the
+# fan-out makes it a query of its own, and it is ROUTINE_LOOKUP_DEFERRED all the same, beside the
+# TENANT_FAN_OUT_ON_ROUTINE its marker draws. Of a list of keys and of one. The near miss, Actor.fanned,
+# has no @lookupKey and draws the marker's alone. child-routine-call holds the lookups no tenant is
+# asked for.
+
+type Actor @table(name: "actor") {
+  byKeys(minLength: Int!, filmId: [Int!]! @lookupKey @field(name: "film_id")): [Film] @tenantFanOut
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+  byKey(minLength: Int!, filmId: Int! @lookupKey @field(name: "film_id")): Film @tenantFanOut
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+  fanned(minLength: Int!): [Film!] @tenantFanOut
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+    @defaultOrder(primaryKey: true)
+}
+
+type Film @table(name: "film") { title: String }
+
+type Query { actors: [Actor!]! }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code IN ('TENANT_FAN_OUT_ON_ROUTINE', 'ROUTINE_LOOKUP_DEFERRED') OR code LIKE 'LOOKUP%'", rows: """
+  code,                      coordinate
+  ROUTINE_LOOKUP_DEFERRED,   Actor.byKeys
+  ROUTINE_LOOKUP_DEFERRED,   Actor.byKey
+  TENANT_FAN_OUT_ON_ROUTINE, Actor.byKeys
+  TENANT_FAN_OUT_ON_ROUTINE, Actor.byKey
+  TENANT_FAN_OUT_ON_ROUTINE, Actor.fanned
+  """)

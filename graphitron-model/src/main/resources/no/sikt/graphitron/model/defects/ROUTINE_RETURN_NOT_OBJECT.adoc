@@ -1,5 +1,5 @@
 Reported at the field, the detail naming the type it returns.
 
-A query field calling a `@routine` whose path ends on the routine, with no step out of its result, reads the function's result rows, and those rows bind the type the field returns. A scalar or an enum has no fields to read the result's columns into. An interface or a union is not this: graphitron does not generate one off a routine yet, xref:#polymorphic-return-unsupported[`POLYMORPHIC_RETURN_UNSUPPORTED`].
+A query field calling a `@routine` whose path ends on the routine, with no step out of its result, reads the function's result rows, and those rows bind the type the field returns. A field below the root calling a `@routine` reads those rows too, or the rows of the table its path goes on to. A scalar or an enum has no fields to read the result's columns into. An interface or a union is not this: graphitron does not generate one off a routine yet, xref:#polymorphic-return-unsupported[`POLYMORPHIC_RETURN_UNSUPPORTED`].
 
 *Next step.* Return an object type whose fields name the result's columns, or write a `@reference` path from the result to a table an object type is bound to, and return that type. See xref:directives/routine.adoc[`@routine`].

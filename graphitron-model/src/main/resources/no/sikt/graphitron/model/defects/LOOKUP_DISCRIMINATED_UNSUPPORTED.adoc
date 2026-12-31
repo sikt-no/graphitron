@@ -1,4 +1,4 @@
-Reported at the field, the detail naming the interface it returns. Valid: the interface has a table, and its keys are columns of it.
+Reported at the field, at the root or below it, the detail naming the interface it returns. Valid: the interface has a table, and its keys are columns of it.
 
 A lookup returning an interface whose participants a discriminator tells apart would read the keyed rows of the interface's table and hand each to its participant by the discriminating column. That read is not generated yet.
 

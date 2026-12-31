@@ -1,0 +1,29 @@
+# A lookup answering one value on a field @requiresVoucher guards: the field is read in a query of its own
+# on the voucher's connection though no @splitQuery is written, and a batched lookup answering one value
+# per parent is not generated yet, so Case.filmByKey is LOOKUP_SINGLE_SPLIT_UNSUPPORTED at the field.
+#
+# The near misses draw nothing: Case.filmsByKey, a list looked up on the same connection, and Case.film,
+# guarded and narrowed with no @lookupKey.
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
+
+type Case @table(name: "language") @key(fields: "languageId") @accept(scope: "cases", vouchesFor: "name") {
+  languageId: ID! @field(name: "language_id")
+  name: String
+  filmByKey(film_id: Int! @lookupKey): Film @reference(path: [{key: "film_language_id_fkey"}]) @requiresVoucher
+  filmsByKey(film_id: [Int!]! @lookupKey): [Film] @reference(path: [{key: "film_language_id_fkey"}]) @requiresVoucher
+  film(film_id: Int!): Film @reference(path: [{key: "film_language_id_fkey"}]) @requiresVoucher
+}
+
+type Film @table(name: "film") { title: String }
+
+type Query { cases: [Case!]! }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  coordinate,     code
+  Case.filmByKey, LOOKUP_SINGLE_SPLIT_UNSUPPORTED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code <> 'SESSION_STATE_MISSING'", rows: """
+  code,                            detail
+  LOOKUP_SINGLE_SPLIT_UNSUPPORTED, Film
+  """)

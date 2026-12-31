@@ -15,7 +15,7 @@
 # each participant's table: username names a column of staff and none of customer, so
 # Query.occupants(username:) is COLUMN_UNRESOLVED, where email, a column of both, draws nothing, and
 # so is Query.occupantsBy(bogus:), a column of neither. A filter's input field naming no column is
-# input-object-build's.
+# input-object-build's. Query.filmsByBogusKeyAlone has no other key, and its bogusKey is the same.
 
 type Film @table(name: "film") { title: String }
 type ActorFilm { filmId: Int @field(name: "film_id") title: String }
@@ -44,6 +44,7 @@ type Query {
   filmsByTitlePrefix(titlePrefix: String @condition(condition: {
       className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
       method: "filmTitlePrefixCondition"}, override: true)): [Film!]! @defaultOrder(primaryKey: true)
+  filmsByBogusKeyAlone(bogusKey: [String!] @lookupKey): [Film]
 }
 
 extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
@@ -51,6 +52,7 @@ extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: ""
   COLUMN_UNRESOLVED, Query.filmsBy(bogus:)
   COLUMN_UNRESOLVED, Query.filmsPaged(bogus:)
   COLUMN_UNRESOLVED, Query.filmsByKey(bogusKey:)
+  COLUMN_UNRESOLVED, Query.filmsByBogusKeyAlone(bogusKey:)
   COLUMN_UNRESOLVED, Query.filmsByBogusKeyAndPrefix(bogusKey:)
   COLUMN_UNRESOLVED, Query.filmsByLanguage(languageBogus:)
   COLUMN_UNRESOLVED, Query.actorFilmsBy(bogus:)
@@ -95,6 +97,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_table", where: "c
   40,          customer
   40,          staff
   41,          films_for_actor
+  47,          film
   """)
 
 # What each message suggests: the five columns of the looked-in tables nearest the spelling,
@@ -109,6 +112,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_hint", where: "co
   39,          "; did you mean: last_name, first_name, email, active, store_id"
   40,          "; did you mean: email, active, store_id, staff_id, username"
   41,          "; did you mean: title, film_id"
+  47,          "; did you mean: title, film_id, language_id, length, rating"
   """)
 
 # An argument binding no column has no conversion to state, where one beside it binding a column does:

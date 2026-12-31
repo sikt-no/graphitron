@@ -1,0 +1,144 @@
+# Keys a lookup cannot make its rows of, and a lookup answering more or fewer places than it has keys.
+#
+# - A list field of the input object a @lookupKey argument takes: LOOKUP_KEY_LIST_FIELD_UNSUPPORTED, the
+#   object given once or in a list, beside another key or alone, at the root and below it.
+# - A field of it naming a column over a path: LOOKUP_KEY_REFERENCE_UNSUPPORTED, beside a key and alone.
+#   PathOnlyKey holds no other key, and draws no LOOKUP_KEY_UNBOUND for it. A path that comes back to
+#   the table read names another row of it all the same: ParentKey along a foreign key from the table to
+#   itself, ShelfMateKey out over film_category and back, and FarParentKey, a node id two hops up.
+# - The same as an argument: LOOKUP_KEY_UNBOUND, for a column (Query.byParent, Query.byShelfMate,
+#   Category.childrenByParent) and for the table's own node id over a path (Query.byParentId).
+# - A key below the root that binds no column of the table read: LOOKUP_KEY_UNBOUND, as at the root,
+#   for a column over a path and for one an overriding @condition stands in for.
+# - A list of keys answered by one value, one key by a list, and one input object by a list, at the
+#   root and below it (Language.manyIntoOne, Language.oneIntoMany, Language.oneIntoManySplit):
+#   LOOKUP_CARDINALITY_DISAGREES at the field, the detail its type. An argument that is no key
+#   changes nothing, a list or not.
+#
+# The near misses, Language.byIds and Language.byId below the root as well: a list of keys returning a list, one key returning one film, Query.mixed, a list of
+# films by two keys, one of which is a list, and Query.filtered, one film by one key beside a list
+# that filters and is no key. Query.byParentIds, a node id one foreign key carries back to the table
+# itself, keys on parent_category_id beside its category_id. Query.filteredByParent, the path on an
+# argument that is no key.
+
+type Film @table(name: "film") { title: String }
+type Language @table(name: "language") {
+  name: String
+  byLengths(key: LengthsKey! @lookupKey): [Film] @reference(path: [{key: "film_language_id_fkey"}])
+  byPath(filmId: [Int!]! @lookupKey @field(name: "film_id"),
+      language: [String!] @lookupKey @field(name: "name") @reference(path: [{key: "film_language_id_fkey"}])): [Film]
+    @reference(path: [{key: "film_language_id_fkey"}])
+  byCondition(filmId: [Int!]! @lookupKey @field(name: "film_id"),
+      titlePrefix: String @lookupKey @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "filmTitlePrefixCondition"}, override: true)): [Film]
+    @reference(path: [{key: "film_language_id_fkey"}])
+  byIds(filmId: [Int!]! @lookupKey @field(name: "film_id")): [Film]
+    @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+extend type Language {
+  byId(filmId: Int! @lookupKey @field(name: "film_id"), length: [Int!]): Film
+    @reference(path: [{key: "film_language_id_fkey"}])
+  manyIntoOne(filmId: [Int!]! @lookupKey @field(name: "film_id")): Film
+    @reference(path: [{key: "film_language_id_fkey"}])
+  oneIntoMany(filmId: Int! @lookupKey @field(name: "film_id"), length: [Int!]): [Film]
+    @reference(path: [{key: "film_language_id_fkey"}])
+  oneIntoManySplit(key: FilmKey! @lookupKey): [Film] @splitQuery
+    @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+input ListKey { filmIds: [Int!]! @field(name: "film_id") }
+input LengthsKey { filmId: Int! @field(name: "film_id") lengths: [Int!] @field(name: "length") }
+input PathKey { filmId: Int! @field(name: "film_id") language: String @field(name: "name") @reference(path: [{key: "film_language_id_fkey"}]) }
+input PathOnlyKey { language: String @field(name: "name") @reference(path: [{key: "film_language_id_fkey"}]) }
+input FilmKey { filmId: Int! @field(name: "film_id") }
+
+type Category implements Node @table(name: "category") @node {
+  id: ID! @nodeId
+  name: String
+  childrenByParent(parentId: [Int!]! @lookupKey @field(name: "category_id") @reference(path: [{key: "category_parent_category_id_fkey"}])): [Category]
+    @reference(path: [{key: "category_parent_category_id_fkey"}])
+}
+input ParentKey { parentId: Int! @field(name: "category_id") @reference(path: [{key: "category_parent_category_id_fkey"}]) }
+input ShelfMateKey { filmId: Int! @field(name: "film_id") @reference(path: [{table: "film_category"}, {table: "film"}]) }
+input FarParentKey { id: ID! @nodeId(typeName: "Category") @reference(path: [{key: "category_parent_category_id_fkey"}, {key: "category_parent_category_id_fkey"}]) }
+input ParentIdKey {
+  parent: ID! @nodeId(typeName: "Category") @reference(path: [{key: "category_parent_category_id_fkey"}])
+  categoryId: Int! @field(name: "category_id")
+}
+
+interface Node { id: ID! }
+type Query {
+  node(id: ID!): Node
+  languages: [Language!]!
+  byListKey(key: ListKey! @lookupKey): [Film]
+  byListKeys(keys: [LengthsKey!]! @lookupKey): [Film]
+  byPathKeys(keys: [PathKey!]! @lookupKey): [Film]
+  byPathOnly(keys: [PathOnlyKey!]! @lookupKey): [Film]
+
+  manyIntoOne(filmId: [Int!]! @lookupKey @field(name: "film_id")): Film
+  oneIntoMany(filmId: Int! @lookupKey @field(name: "film_id")): [Film]
+  oneObjectIntoMany(key: FilmKey! @lookupKey): [Film]
+  manyIntoOneFiltered(filmId: [Int!]! @lookupKey @field(name: "film_id"), length: Int): Film
+  manyIntoOneFilteredByList(filmId: [Int!]! @lookupKey @field(name: "film_id"), length: [Int!]): Film
+  oneIntoManyFilteredByOne(filmId: Int! @lookupKey @field(name: "film_id"), length: Int): [Film]
+  oneIntoManyFiltered(filmId: Int! @lookupKey @field(name: "film_id"), length: [Int!]): [Film]
+
+  many(filmId: [Int!]! @lookupKey @field(name: "film_id")): [Film]
+  one(filmId: Int! @lookupKey @field(name: "film_id")): Film
+  mixed(filmId: [Int!]! @lookupKey @field(name: "film_id"), length: Int @lookupKey): [Film]
+  byParentKeys(keys: [ParentKey!]! @lookupKey): [Category]
+  byShelfMateKeys(keys: [ShelfMateKey!]! @lookupKey): [Film]
+  byFarParentKeys(keys: [FarParentKey!]! @lookupKey): [Category]
+  byParent(parentId: [Int!]! @lookupKey @field(name: "category_id") @reference(path: [{key: "category_parent_category_id_fkey"}])): [Category]
+  byShelfMate(filmId: [Int!]! @lookupKey @field(name: "film_id") @reference(path: [{table: "film_category"}, {table: "film"}])): [Film]
+  byParentId(ids: [ID!]! @lookupKey @nodeId(typeName: "Category") @reference(path: [{key: "category_parent_category_id_fkey"}])): [Category]
+  byParentIds(keys: [ParentIdKey!]! @lookupKey): [Category]
+  filteredByParent(parentId: [Int!] @field(name: "category_id") @reference(path: [{key: "category_parent_category_id_fkey"}])): [Category!]
+    @defaultOrder(primaryKey: true)
+
+  filtered(filmId: Int! @lookupKey @field(name: "film_id"), length: [Int!]): Film
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                              coordinate
+  LOOKUP_KEY_LIST_FIELD_UNSUPPORTED, ListKey.filmIds
+  LOOKUP_KEY_LIST_FIELD_UNSUPPORTED, LengthsKey.lengths
+  LOOKUP_KEY_REFERENCE_UNSUPPORTED,  PathKey.language
+  LOOKUP_KEY_REFERENCE_UNSUPPORTED,  PathOnlyKey.language
+  LOOKUP_KEY_REFERENCE_UNSUPPORTED,  ParentKey.parentId
+  LOOKUP_KEY_REFERENCE_UNSUPPORTED,  ShelfMateKey.filmId
+  LOOKUP_KEY_REFERENCE_UNSUPPORTED,  FarParentKey.id
+  LOOKUP_KEY_UNBOUND,                Category.childrenByParent(parentId:)
+  LOOKUP_KEY_UNBOUND,                Query.byParent(parentId:)
+  LOOKUP_KEY_UNBOUND,                Query.byShelfMate(filmId:)
+  LOOKUP_KEY_UNBOUND,                Query.byParentId(ids:)
+  LOOKUP_KEY_UNBOUND,                Language.byPath(language:)
+  LOOKUP_KEY_UNBOUND,                Language.byCondition(titlePrefix:)
+  LOOKUP_CARDINALITY_DISAGREES,      Language.manyIntoOne
+  LOOKUP_CARDINALITY_DISAGREES,      Language.oneIntoMany
+  LOOKUP_CARDINALITY_DISAGREES,      Language.oneIntoManySplit
+  LOOKUP_CARDINALITY_DISAGREES,      Query.manyIntoOne
+  LOOKUP_CARDINALITY_DISAGREES,      Query.oneIntoMany
+  LOOKUP_CARDINALITY_DISAGREES,      Query.oneObjectIntoMany
+  LOOKUP_CARDINALITY_DISAGREES,      Query.manyIntoOneFiltered
+  LOOKUP_CARDINALITY_DISAGREES,      Query.manyIntoOneFilteredByList
+  LOOKUP_CARDINALITY_DISAGREES,      Query.oneIntoManyFilteredByOne
+  LOOKUP_CARDINALITY_DISAGREES,      Query.oneIntoManyFiltered
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code <> 'SESSION_STATE_MISSING'", rows: """
+  code,                              detail
+  LOOKUP_KEY_LIST_FIELD_UNSUPPORTED, key
+  LOOKUP_KEY_REFERENCE_UNSUPPORTED,  keys
+  LOOKUP_KEY_UNBOUND,                public.film
+  LOOKUP_KEY_UNBOUND,                public.category
+  LOOKUP_CARDINALITY_DISAGREES,      Film
+  """)
+
+# The key fields of the node id a foreign key carries back, on the column the foreign key leaves by.
+extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key_landing",
+    where: "coordinate = 'Query.byParentIds'", rows: """
+  coordinate,        key_coordinate,                      column_name
+  Query.byParentIds, Query.byParentIds(keys.parent:),     parent_category_id
+  Query.byParentIds, Query.byParentIds(keys.categoryId:), category_id
+  """)

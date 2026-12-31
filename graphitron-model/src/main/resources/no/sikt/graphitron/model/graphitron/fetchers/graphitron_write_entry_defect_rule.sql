@@ -21,7 +21,10 @@ UNION ALL
 -- it returns reads nothing there. A field re-reading the written rows by those keys, an id encoded
 -- from them and the errors field are what such a type holds. An ID field encodes the row's node id
 -- unless it writes @field, which names a member or a column the write does not hand back, whatever
--- else is written beside it or returns the type. Once per field, however many writes return its type.
+-- else is written beside it or returns the type. Under a @routine write the fields are the returned
+-- type's own, judged whatever else the type is reached as, a row its parent selected among them; one
+-- returning a @table type is a re-read, and one running something of its own is judged where it is
+-- written. Once per field, however many writes return its type.
 SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
        'WRITE_RESULT_HOLDS_ONLY_KEYS' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
   FROM graphitron_producer p
@@ -29,18 +32,27 @@ SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
     ON ro.graph_name = p.graph_name AND ro.type_name = p.type_name AND ro.operation = 'MUTATION'
   JOIN graphitron_field_target ft
     ON ft.graph_name = p.graph_name AND ft.type_name = p.type_name AND ft.field_name = p.field_name
-  JOIN graphitron_reader rd
-    ON rd.graph_name = ft.graph_name AND rd.type_name = ft.target_type_name AND rd.reads = 'ACCESSOR'
   JOIN graphitron_field f
-    ON f.graph_name = rd.graph_name AND f.type_name = rd.type_name AND f.field_name = rd.field_name
+    ON f.graph_name = ft.graph_name AND f.type_name = ft.target_type_name
   JOIN graphql_ast_element_entry el
     ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
  WHERE p.graph_name = ?1 AND (p.kind IN ('INSERT', 'UPDATE', 'DELETE', 'ROUTINE')
    AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type b
                     WHERE b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name)
+   AND (EXISTS (SELECT 1 FROM graphitron_reader rd
+                 WHERE rd.graph_name = f.graph_name AND rd.type_name = f.type_name
+                   AND rd.field_name = f.field_name AND rd.reads = 'ACCESSOR')
+        OR p.kind = 'ROUTINE'
+           AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type rr
+                            WHERE rr.graph_name = f.graph_name AND rr.type_name = f.named_type)
+           AND NOT EXISTS (SELECT 1 FROM graphitron_producer fp
+                            WHERE fp.graph_name = f.graph_name AND fp.type_name = f.type_name
+                              AND fp.field_name = f.field_name))
    AND (f.named_type <> 'ID'
-        AND NOT EXISTS (SELECT 1 FROM graphitron_result_class rc
-                         WHERE rc.graph_name = ft.graph_name AND rc.type_name = ft.target_type_name)
+        -- A class a @service hands the same type back as is no routine's result.
+        AND (p.kind = 'ROUTINE'
+             OR NOT EXISTS (SELECT 1 FROM graphitron_result_class rc
+                             WHERE rc.graph_name = ft.graph_name AND rc.type_name = ft.target_type_name))
         OR f.named_type = 'ID'
            AND EXISTS (SELECT 1 FROM graphql_directive_application fd
                         WHERE fd.graph_name = f.graph_name AND fd.coordinate = f.coordinate

@@ -1,0 +1,85 @@
+# A @routine is a step of a path off a table's record code handed over as it is off a row a query
+# selected: the field is a query of its own, keyed on the record's primary key, and the routine is called
+# once per row of the table it departs. The record is a @service's (FilmCard, and CardCast nested in it),
+# an @externalField's (StockedFilm), one an object holds (WrappedFilm), or a @service's for a type a
+# @mutation returns too (Retitled). FilmCard.similar calls the routine first, on the film's own key, and
+# reaches film by the film_id the routine returns. Beside them Actor.reached, whose rows are the
+# routine's own under a selected row, holding one field bound to a table and nothing else.
+
+type Film @table(name: "film") { title: String }
+
+type FilmCard {
+  castRecent(minLength: Int!): [Film!]
+    @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+  similar(minLength: Int!): [Film!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.film_id, pMinLength: minLength")
+  cast: CardCast
+}
+type CardCast {
+  castRecent(minLength: Int!): [Film!]
+    @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+}
+type StockedFilm {
+  castRecent(minLength: Int!): [Film!]
+    @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+}
+type StockCard { film: WrappedFilm }
+type WrappedFilm {
+  castRecent(minLength: Int!): [Film!]
+    @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+}
+type Inventory @table(name: "inventory") {
+  film: StockedFilm
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions", method: "filmRef"})
+  card: StockCard
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions", method: "filmCardData"})
+}
+
+input FilmPatch { filmId: Int! @field(name: "film_id") title: String }
+type Retitled {
+  castRecent(minLength: Int!): [Film!]
+    @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+}
+
+type FilmReached { film: Film }
+type Actor @table(name: "actor") {
+  reached(minLength: Int!): [FilmReached!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+}
+
+type Mutation { retitle(in: FilmPatch!): Retitled @mutation(typeName: UPDATE, table: "film") }
+
+type Query {
+  actors: [Actor!]!
+  inventories: [Inventory!]!
+  cards(limit: Int!): [FilmCard]
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCatalogService", method: "list"})
+  retitled(limit: Int!): [Retitled]
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCatalogService", method: "list"})
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect")
+
+# Each is lifted off the film handed over, its key read off the record's columns.
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key",
+    where: "read = 'COLUMNS'", rows: """
+  coordinate,                            key_of, key_table
+  Query.cards.castRecent,                SOURCE, film
+  Query.cards.similar,                   SOURCE, film
+  Query.cards.cast.castRecent,           SOURCE, film
+  Inventory.film.castRecent,             SOURCE, film
+  Inventory.card.film.castRecent,        SOURCE, film
+  Query.retitled.castRecent,             SOURCE, film
+  Mutation.retitle.castRecent,           SOURCE, film
+  """)

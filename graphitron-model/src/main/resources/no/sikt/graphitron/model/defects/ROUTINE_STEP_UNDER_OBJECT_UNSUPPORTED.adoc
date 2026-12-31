@@ -1,0 +1,8 @@
+Reported at the field, the detail naming the type it is on.
+
+The parent here was handed over: an object or a table's record that a `@service` or an `@externalField` returned, or that an object of theirs holds. A `@routine` under a table's record reads the rows of a table past the routine in a query of its own, keyed on the record. There are two calls graphitron does not generate under what is handed over, with `@splitQuery` or without:
+
+* The field returns the routine's own rows, as a type with no `@table`.
+* The parent is an object of a class, not a table's record, and the class has a member of the field's name. The field reads the record that member hands over, and nothing would call the routine.
+
+*Instead.* Under a table's record, return a `@table` type: one whose key is among the columns the routine returns is reached with nothing more written, another with a `@reference` after the `@routine`. Under an object, drop the `@routine` to read the member. Or call the routine from a query field, taking what `$source` would have read as an argument. See xref:directives/routine.adoc[`@routine`].

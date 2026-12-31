@@ -1,4 +1,4 @@
-Reported at the field. Valid: a root field may call a `@routine` and narrow its rows by `@lookupKey` arguments.
+Reported at the field. Valid: a field may call a `@routine` and narrow its rows by `@lookupKey` arguments, at the root or below it.
 
 Graphitron classifies the combination, but does not generate the lookup over a routine's result yet.
 

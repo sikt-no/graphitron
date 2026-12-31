@@ -1,5 +1,5 @@
--- The shape of a @mutation write the fetchers stage judges, from its field, its arguments and what it
--- returns, against the producers this stage writes.
+-- The shape of a write the fetchers stage judges, a @mutation's or a @routine's, from its field, its
+-- arguments and what it returns, against the producers this stage writes.
 -- An argument of a @mutation write that is no input object, at the argument: the write's values come
 -- from one input object, or a list of them, and a scalar or an enum binds no row. The detail is the
 -- argument.
@@ -92,8 +92,8 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
 UNION ALL
 -- A write returning what it cannot answer with, at the field: a scalar other than ID or an enum; an
 -- interface or a union is POLYMORPHIC_RETURN_UNSUPPORTED's. A write answers with the keys of the rows it wrote: an
--- id encoded from them, the @table type re-read by them, or an object whose field re-reads them. The
--- detail is the returned type.
+-- id encoded from them, the @table type re-read by them, or an object whose field re-reads them. A
+-- routine write encodes no id from them, so an ID is refused there too. The detail is the returned type.
 SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
        'WRITE_RETURN_UNSUPPORTED', f.named_type, 'fetchers'
   FROM graphitron_producer p
@@ -103,7 +103,11 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
     ON f.graph_name = p.graph_name AND f.type_name = p.type_name AND f.field_name = p.field_name
   JOIN graphql_ast_element_entry el
     ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
- WHERE p.graph_name = ?1 AND p.kind IN ('INSERT', 'UPDATE', 'DELETE') AND f.named_type <> 'ID'
+ WHERE p.graph_name = ?1
+   -- A name no table-valued function answers is the path element's to refuse.
+   AND (EXISTS (SELECT 1 FROM graphitron_producer_routine pr
+                 WHERE pr.graph_name = p.graph_name AND pr.type_name = p.type_name AND pr.field_name = p.field_name)
+        OR (p.kind IN ('INSERT', 'UPDATE', 'DELETE') AND f.named_type <> 'ID'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type b
                     WHERE b.graph_name = f.graph_name AND b.type_name = f.named_type)
    AND NOT EXISTS (SELECT 1 FROM graphitron_type t
@@ -128,10 +132,11 @@ SELECT dc.graph_name, dc.source_name, dc.source_line, dc.source_column,
     ON dc.graph_name = f.graph_name AND dc.coordinate = f.coordinate AND dc.directive_name = 'condition'
  WHERE p.graph_name = ?1 AND p.kind IN ('INSERT', 'UPDATE', 'DELETE')
 UNION ALL
--- A read directive on a field of the object a @mutation write returns, or on an argument of one, at the
+-- A read directive on a field of the object a write returns, or on an argument of one, at the
 -- directive: a field of a write's payload re-reads the rows the write handed back by their keys, or
 -- carries its errors, so a condition, an order, a lookup key, an external field or a service of its
--- own states a read the payload does not make. A @splitQuery there is only redundant, and warned of.
+-- own states a read the payload does not make, and neither does a @routine write's payload call another
+-- routine, where a @mutation's re-read steps through one. A @splitQuery there is only redundant, and warned of.
 -- The detail is the directive.
 SELECT dc.graph_name, dc.source_name, dc.source_line, dc.source_column,
        'WRITE_DATA_FIELD_DIRECTIVE', dc.directive_name, 'fetchers'
@@ -145,8 +150,9 @@ SELECT dc.graph_name, dc.source_name, dc.source_line, dc.source_column,
   JOIN graphitron_field df ON df.graph_name = t.graph_name AND df.type_name = t.type_name
   JOIN graphql_directive_application dc
     ON dc.graph_name = df.graph_name AND dc.coordinate = df.coordinate
-   AND dc.directive_name IN ('condition', 'defaultOrder', 'orderBy', 'lookupKey', 'externalField', 'service')
- WHERE p.graph_name = ?1 AND p.kind IN ('INSERT', 'UPDATE', 'DELETE')
+   AND (dc.directive_name IN ('condition', 'defaultOrder', 'orderBy', 'lookupKey', 'externalField', 'service')
+        OR dc.directive_name = 'routine' AND p.kind = 'ROUTINE')
+ WHERE p.graph_name = ?1 AND p.kind IN ('INSERT', 'UPDATE', 'DELETE', 'ROUTINE')
    AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type b
                     WHERE b.graph_name = t.graph_name AND b.type_name = t.type_name)
 UNION ALL
@@ -166,6 +172,6 @@ SELECT dc.graph_name, dc.source_name, dc.source_line, dc.source_column,
   JOIN graphql_directive_application dc
     ON dc.graph_name = a.graph_name AND dc.coordinate = a.coordinate
    AND dc.directive_name IN ('condition', 'defaultOrder', 'orderBy', 'lookupKey', 'externalField', 'service')
- WHERE p.graph_name = ?1 AND p.kind IN ('INSERT', 'UPDATE', 'DELETE')
+ WHERE p.graph_name = ?1 AND p.kind IN ('INSERT', 'UPDATE', 'DELETE', 'ROUTINE')
    AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type b
                     WHERE b.graph_name = t.graph_name AND b.type_name = t.type_name)

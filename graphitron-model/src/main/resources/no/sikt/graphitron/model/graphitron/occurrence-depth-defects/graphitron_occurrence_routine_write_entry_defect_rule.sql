@@ -45,14 +45,24 @@ SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
    AND fn.table_name = pr.routine_name
   JOIN graphitron_occurrence c
     ON c.graph_name = p.graph_name AND c.parent_coordinate = p.coordinate AND c.kind = 'FIELD'
-  JOIN graphitron_binding_claim x
-    ON x.graph_name = c.graph_name AND x.coordinate = c.element_coordinate AND x.kind = 'NODE_ID'
+  JOIN graphitron_field cf ON cf.graph_name = c.graph_name AND cf.coordinate = c.element_coordinate
  WHERE p.graph_name = ?1 AND p.kind = 'ROUTINE' AND p.start = 'ROOT'
    AND res.shape = 'OBJECT'
-   AND EXISTS (SELECT 1 FROM graphitron_join_path jp
-                WHERE jp.graph_name = p.graph_name AND jp.coordinate = p.coordinate
-                  AND jp.target_type = ft.target_type_name AND jp.target_source_name = pr.routine_source_name
-                  AND jp.target_schema = pr.table_schema AND jp.target_table = pr.routine_name)
+   AND ((EXISTS (SELECT 1 FROM graphitron_binding_claim x
+                  WHERE x.graph_name = c.graph_name AND x.coordinate = c.element_coordinate AND x.kind = 'NODE_ID')
+         AND EXISTS (SELECT 1 FROM graphitron_join_path jp
+                      WHERE jp.graph_name = p.graph_name AND jp.coordinate = p.coordinate
+                        AND jp.target_type = ft.target_type_name AND jp.target_source_name = pr.routine_source_name
+                        AND jp.target_schema = pr.table_schema AND jp.target_table = pr.routine_name))
+        -- An ID naming no member encodes the written row's id with no @nodeId, as under a @mutation
+        -- write, and leads no path anywhere.
+        OR (cf.named_type = 'ID'
+            AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
+                             WHERE x.graph_name = c.graph_name AND x.coordinate = c.element_coordinate
+                               AND x.kind = 'NODE_ID')
+            AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application fd
+                             WHERE fd.graph_name = cf.graph_name AND fd.coordinate = cf.coordinate
+                               AND fd.directive_name = 'field')))
 UNION ALL
 -- A routine write's object result re-read by more than one field, at the field: the write captures
 -- the keys of one, and several are not generated yet. The detail is the number of fields.

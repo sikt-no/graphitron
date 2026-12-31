@@ -1,4 +1,4 @@
-Reported at the field, the detail naming the type it returns.
+Reported at the field, at the root or below it, the detail naming the type it returns.
 
 A lookup narrows one table's rows by the keys the caller passes, each a column of that table. A union, an interface whose participants are on tables of their own, even one naming a `@table` of its own, or a type with no `@table` has no one table for the keys to be columns of.
 

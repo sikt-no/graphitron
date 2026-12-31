@@ -1,0 +1,151 @@
+# What a mutation root's @routine hands back and what it is asked to re-read. The write commits and then
+# answers with a re-read of the rows the function returned, so nothing but those rows can be returned.
+#
+# - A scalar, an ID, an enum, a list of one, or an object holding nothing to re-read, be it errors
+#   alone, an ID alone or the two: WRITE_RETURN_UNSUPPORTED at the field, the detail the type returned.
+# - A routine that is no table-valued function is ELEMENT_UNRESOLVED alone, whatever is returned and
+#   whatever path follows it.
+# - An ID beside the re-read, with no @nodeId: ROUTINE_WRITE_NODE_ID_FROM_KEYS_UNSUPPORTED, the detail
+#   the field, as routine-write-unrendered has it for one that names its node.
+# - A field of the payload that is no re-read: WRITE_RESULT_HOLDS_ONLY_KEYS at it. Shared.filmId is
+#   that although a @service returns the payload too and its class has the member, the write having no
+#   object of it.
+# - A payload that is a row its parent selects as well: RESULT_SHAPES_CONFLICT at the type, and its
+#   fields are judged all the same. Captioned is an object a @service returns too, a mix with a row that
+#   is fine without the write, and Subtitled is not. Boxed holds nothing but a re-read and is refused
+#   for its shapes alone.
+# - A @reference on the field re-reading the rows: ROUTINE_WRITE_RE_READ_PATH_UNSUPPORTED at the
+#   @reference, the detail the type.
+# - A read directive on that field or on an argument of it: WRITE_DATA_FIELD_DIRECTIVE at the
+#   directive, the detail its name. A @routine of the field's own is one (Recalled.rental), where a
+#   @mutation's payload takes it as a step.
+# - A connection over the rows re-read: CONNECTION_UNDER_HANDED_RESULT at the field.
+#
+# The near misses: Mutation.rent, whose payload re-reads one rental beside its errors, and
+# Mutation.rentSplit, whose @splitQuery asks for the query of its own the re-read is anyway, warned about as
+# SPLIT_QUERY_REDUNDANT and refused by nothing.
+
+type DbErr @error(handlers: [{handler: DATABASE}]) { path: [String!]! message: String! }
+union WriteError = DbErr
+enum Outcome { DONE FAILED }
+type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
+
+type Rented { rental: Rental errors: [WriteError] }
+type RentedSplit { rental: Rental @splitQuery errors: [WriteError] }
+type OnlyErrors { errors: [WriteError] }
+type OnlyId { id: ID errors: [WriteError] }
+type BareId { rentalId: ID }
+type WithId { id: ID rental: Rental errors: [WriteError] }
+type Shared { filmId: Int }
+type Captioned { title: String }
+type Subtitled { title: String }
+type Boxed { film: Film }
+type Film @table(name: "film") { captioned: Captioned subtitled: Subtitled }
+type Inventory @table(name: "inventory") { boxed: Boxed }
+type OverPath { rental: Rental @reference(path: [{table: "rental"}]) errors: [WriteError] }
+type Ordered { rental: [Rental] @defaultOrder(primaryKey: true) errors: [WriteError] }
+type Keyed { rental(rentalId: Int @field(name: "rental_id") @lookupKey): Rental errors: [WriteError] }
+
+type Recalled {
+  rental(inventoryId: Int!, customerId: Int!): [Rental!]
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+  errors: [WriteError]
+}
+type Paged { rentals: [Rental] @asConnection errors: [WriteError] }
+
+type Query {
+  rental: Rental
+  films: [Film]
+  inventories: [Inventory]
+  captioned(id: Int): Captioned
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmLookupService", method: "lookup"})
+  boxed: Boxed @service(service: {className: "no.sikt.graphitron.rewrite.test.services.HandedFilmService", method: "make"})
+  shared: Shared
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmKeySummaryService", method: "titleView"})
+}
+type Mutation {
+  rent(inventoryId: Int!, customerId: Int!): Rented
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+  rentSplit(inventoryId: Int!, customerId: Int!): RentedSplit
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+  count(inventoryId: Int!, customerId: Int!): Int
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+  counted(customerId: Int!): Int @routine(name: "rental_count_for_customer", argMapping: "pCustomerId: customerId")
+  countedRentals(customerId: Int!): [Rental!]!
+    @routine(name: "rental_count_for_customer", argMapping: "pCustomerId: customerId") @reference(path: [{table: "rental"}])
+  id(inventoryId: Int!, customerId: Int!): ID
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+  outcome(inventoryId: Int!, customerId: Int!): Outcome
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+  flags(inventoryId: Int!, customerId: Int!): [Boolean]
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+  onlyErrors(inventoryId: Int!, customerId: Int!): OnlyErrors
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+  onlyId(inventoryId: Int!, customerId: Int!): OnlyId
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+  bareId(inventoryId: Int!, customerId: Int!): BareId
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+  withId(inventoryId: Int!, customerId: Int!): WithId
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+  shared(inventoryId: Int!, customerId: Int!): Shared
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+  captioned(inventoryId: Int!, customerId: Int!): Captioned
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+  subtitled(inventoryId: Int!, customerId: Int!): Subtitled
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+  boxed(actorId: Int!, minutes: Int!): Boxed
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minutes")
+  overPath(inventoryId: Int!, customerId: Int!): OverPath
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+  ordered(inventoryId: Int!, customerId: Int!): Ordered
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+  keyed(inventoryId: Int!, customerId: Int!): Keyed
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+  recalled(inventoryId: Int!, customerId: Int!): Recalled
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+  paged(inventoryId: Int!, customerId: Int!): Paged
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                                        coordinate
+  WRITE_RETURN_UNSUPPORTED,                    Mutation.count
+  ELEMENT_UNRESOLVED,                          Mutation.counted
+  ELEMENT_UNRESOLVED,                          Mutation.countedRentals
+  WRITE_RETURN_UNSUPPORTED,                    Mutation.id
+  WRITE_RETURN_UNSUPPORTED,                    Mutation.outcome
+  WRITE_RETURN_UNSUPPORTED,                    Mutation.flags
+  WRITE_RETURN_UNSUPPORTED,                    Mutation.onlyErrors
+  WRITE_RETURN_UNSUPPORTED,                    Mutation.onlyId
+  WRITE_RETURN_UNSUPPORTED,                    Mutation.bareId
+  ROUTINE_WRITE_NODE_ID_FROM_KEYS_UNSUPPORTED, Mutation.withId
+  WRITE_RESULT_HOLDS_ONLY_KEYS,                Shared.filmId
+  RESULT_SHAPES_CONFLICT,                      Captioned
+  WRITE_RESULT_HOLDS_ONLY_KEYS,                Captioned.title
+  RESULT_SHAPES_CONFLICT,                      Subtitled
+  WRITE_RESULT_HOLDS_ONLY_KEYS,                Subtitled.title
+  RESULT_SHAPES_CONFLICT,                      Boxed
+  ROUTINE_WRITE_RE_READ_PATH_UNSUPPORTED,      OverPath.rental
+  WRITE_DATA_FIELD_DIRECTIVE,                  Ordered.rental
+  WRITE_DATA_FIELD_DIRECTIVE,                  Keyed.rental(rentalId:)
+  WRITE_DATA_FIELD_DIRECTIVE,                  Recalled.rental
+  CONNECTION_UNDER_HANDED_RESULT,              Paged.rentals
+  SPLIT_QUERY_REDUNDANT,                       RentedSplit.rental
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code NOT IN ('SESSION_STATE_MISSING', 'WRITE_RESULT_HOLDS_ONLY_KEYS')", rows: """
+  code,                                        detail
+  WRITE_RETURN_UNSUPPORTED,                    Int
+  WRITE_RETURN_UNSUPPORTED,                    ID
+  ELEMENT_UNRESOLVED,                          rental_count_for_customer
+  WRITE_RETURN_UNSUPPORTED,                    Outcome
+  WRITE_RETURN_UNSUPPORTED,                    Boolean
+  WRITE_RETURN_UNSUPPORTED,                    OnlyErrors
+  WRITE_RETURN_UNSUPPORTED,                    OnlyId
+  WRITE_RETURN_UNSUPPORTED,                    BareId
+  ROUTINE_WRITE_NODE_ID_FROM_KEYS_UNSUPPORTED, id
+  ROUTINE_WRITE_RE_READ_PATH_UNSUPPORTED,      Rental
+  WRITE_DATA_FIELD_DIRECTIVE,                  defaultOrder
+  WRITE_DATA_FIELD_DIRECTIVE,                  lookupKey
+  WRITE_DATA_FIELD_DIRECTIVE,                  routine
+  """)

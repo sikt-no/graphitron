@@ -1,0 +1,5 @@
+Reported at the field of the input object, the detail naming the `@lookupKey` argument.
+
+The field carries a `@reference`, so the column or node it names belongs to the row the path ends at and not to the one the field reads, also where the path comes back to the same table. A node id is a key all the same where one foreign key carries it back to a column of the table the field reads. A lookup joins its rows of keys on columns of the table the field reads, and graphitron does not generate one joining through a path.
+
+*Instead.* Key on a column of the table the field reads, the foreign key's own column where that is what identifies the row, or move the field into an argument without `@lookupKey`, which filters the rows through the path. See xref:directives/lookupKey.adoc[`@lookupKey`].

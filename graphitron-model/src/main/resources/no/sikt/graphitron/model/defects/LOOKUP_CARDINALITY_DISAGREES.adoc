@@ -1,0 +1,5 @@
+Reported at the field, at the query root or below it, the detail naming the type it returns.
+
+A lookup answers one place per key it is given: a list of keys is answered by a list, in the order of the keys, and one key by one value. Here the `@lookupKey` arguments take a list and the field returns one value, or none of them does and the field returns a list. An argument without `@lookupKey` narrows the rows a key finds and does not count.
+
+*Next step.* Return a list where any key is a list, and one value where none is. A field meant to return every row matching one value is a filter and not a lookup: drop `@lookupKey`. See xref:directives/lookupKey.adoc[`@lookupKey`].

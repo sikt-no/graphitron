@@ -1,0 +1,73 @@
+# A lookup below the root over what is no one type's rows, under a row its parent selects and under a
+# record a @service handed over alike. root-read-refusals holds the same at the root.
+#
+# - A union or an interface whose participants are on tables of their own, a list or one value, in a
+#   query of its own whether @splitQuery is written or not: LOOKUP_KEY_ON_UNBOUND_TYPE at the field, the
+#   detail the type.
+# - A list of a type with no @table, with @splitQuery: the same.
+# - An interface a discriminator tells apart on one table: LOOKUP_DISCRIMINATED_UNSUPPORTED at the field,
+#   the detail the interface.
+#
+# The near misses draw nothing: Film.credits, Language.contents and FilmCard.credits, the same reads
+# narrowed with no @lookupKey, and FilmCard.castByKeys, a lookup of one type's rows.
+
+type FilmActor @table(name: "film_actor") { actorId: Int! @field(name: "actor_id") }
+type FilmCategory @table(name: "film_category") { categoryId: Int! @field(name: "category_id") }
+union Credit = FilmActor | FilmCategory
+
+interface Linked { filmId: Int }
+type LinkedActor implements Linked @table(name: "film_actor") { filmId: Int @field(name: "film_id") }
+type LinkedCategory implements Linked @table(name: "film_category") { filmId: Int @field(name: "film_id") }
+
+interface Rated @table(name: "film") @discriminate(on: "rating") { title: String }
+type RatedG implements Rated @table(name: "film") @discriminator(value: "G") { title: String }
+type RatedR implements Rated @table(name: "film") @discriminator(value: "R") { title: String }
+
+type Blurb { title: String }
+
+type Film @table(name: "film") {
+  title: String
+  credits(film_id: [Int!]): [Credit!]
+  creditsByKey(film_id: [Int!]! @lookupKey): [Credit]
+  creditByKey(film_id: Int! @lookupKey): Credit
+  linkedByKey(film_id: [Int!]! @lookupKey): [Linked] @splitQuery
+  blurbsByKey(film_id: [Int!]! @lookupKey): [Blurb] @splitQuery
+}
+type FilmCard {
+  credits(film_id: [Int!]): [Credit!]
+  creditsByKey(film_id: [Int!]! @lookupKey): [Credit]
+  linkByKey(film_id: Int! @lookupKey): Linked
+  castByKeys(actor_id: [Int!]! @lookupKey): [FilmActor] @reference(path: [{key: "film_actor_film_id_fkey"}])
+}
+type Language @table(name: "language") {
+  contents(film_id: [Int!]): [Rated!] @reference(path: [{key: "film_language_id_fkey"}])
+  contentsByKey(film_id: [Int!]! @lookupKey): [Rated] @reference(path: [{key: "film_language_id_fkey"}])
+  contentByKey(film_id: Int! @lookupKey): Rated @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+type Query {
+  films: [Film!]!
+  languages: [Language!]!
+  cards(limit: Int!): [FilmCard]
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCatalogService", method: "list"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  coordinate,             code
+  Film.creditsByKey,      LOOKUP_KEY_ON_UNBOUND_TYPE
+  Film.creditByKey,       LOOKUP_KEY_ON_UNBOUND_TYPE
+  Film.linkedByKey,       LOOKUP_KEY_ON_UNBOUND_TYPE
+  Film.blurbsByKey,       LOOKUP_KEY_ON_UNBOUND_TYPE
+  FilmCard.creditsByKey,  LOOKUP_KEY_ON_UNBOUND_TYPE
+  FilmCard.linkByKey,     LOOKUP_KEY_ON_UNBOUND_TYPE
+  Language.contentsByKey, LOOKUP_DISCRIMINATED_UNSUPPORTED
+  Language.contentByKey,  LOOKUP_DISCRIMINATED_UNSUPPORTED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code <> 'SESSION_STATE_MISSING'", rows: """
+  code,                             detail
+  LOOKUP_KEY_ON_UNBOUND_TYPE,       Credit
+  LOOKUP_KEY_ON_UNBOUND_TYPE,       Linked
+  LOOKUP_KEY_ON_UNBOUND_TYPE,       Blurb
+  LOOKUP_DISCRIMINATED_UNSUPPORTED, Rated
+  """)

@@ -1,0 +1,5 @@
+Reported at the list field of the input object, the detail naming the `@lookupKey` argument.
+
+A lookup reads one row of keys off each input object the argument holds, each field one column of the row. A list field has several values for its one place in that row, and graphitron does not generate the rows they would make.
+
+*Instead.* Make the field one value and the argument a list of the input object, `keys: [FilmKey!]! @lookupKey`, one per row of keys; or, where the list is the only key, take it as a list argument of its own, `filmIds: [Int!]! @lookupKey`. See xref:directives/lookupKey.adoc[`@lookupKey`].

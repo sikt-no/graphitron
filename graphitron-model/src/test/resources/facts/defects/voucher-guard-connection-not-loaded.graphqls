@@ -8,8 +8,8 @@ extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["
 # by a condition alone off stint, is refused as KEY_TABLE_WITHOUT_PRIMARY_KEY and not held back, so its
 # marker draws nothing more. Near misses: Catalogued.contentsPage, the same connection off a table with
 # a primary key, which the store loads; and Catalogued.contentsByKey, read by lookup keys, refused as a
-# lookup on a connection and by nothing about its marker, since a read by lookup keys is one the store
-# loads.
+# lookup on a connection and one over a discriminated interface, and by nothing about its marker, since
+# a read by lookup keys is one the store loads.
 
 type Catalogued @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vouchesFor: "title") {
   filmId: ID! @field(name: "film_id")
@@ -46,6 +46,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", ro
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   code,                             coordinate
   LOOKUP_KEY_ON_CONNECTION,         Catalogued.contentsByKey(contentId:)
+  LOOKUP_DISCRIMINATED_UNSUPPORTED, Catalogued.contentsByKey
   KEY_TABLE_WITHOUT_PRIMARY_KEY,    Stinted.contents
   VOUCHER_GUARD_TARGET_UNSUPPORTED, Stinted.contentsOfFilms
   """)
