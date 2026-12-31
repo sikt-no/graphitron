@@ -106,7 +106,7 @@ public final class TestSchemaHelper {
             GraphitronSchemaBuilder.assembleOrFail(no.sikt.graphitron.model.schema.SchemaAssembly.of(registry)),
             ctx, java.util.Set.of(), rowTenants, java.util.Map.of(), java.util.List.of(), java.util.Set.of(),
             java.util.List.of(), java.util.Set.of(), no.sikt.graphitron.emit.ConstructEmission.none(),
-            no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals.none(), java.util.Set.of(), servedNodes).model();
+            no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals.none(), java.util.Set.of(), servedNodes, java.util.Set.of()).model();
     }
 
     /**

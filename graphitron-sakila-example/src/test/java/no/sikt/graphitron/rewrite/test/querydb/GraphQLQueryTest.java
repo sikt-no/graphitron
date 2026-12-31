@@ -16,6 +16,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.List;
 import java.util.Map;
@@ -2602,6 +2604,33 @@ class GraphQLQueryTest {
                     "select title from film where rating = 'G' and length = 86 order by film_id").getValues(0, String.class))
                 .doesNotContainAnyElementsOf(SEEDED_FILM_TITLES);
         });
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "filmsNumberedByArgument | number: [1, 2, 3]",
+        "filmsNumberedByInput    | extra: {number: [1, 2, 3]}"})
+    @SuppressWarnings("unchecked")
+    void aFilterSharingAFacetsName_isItsOwnFilterAndRestrictsTheFacet(String field, String byId) {
+        // The facet number is the length and the other number the id: of films 1, 2 and 3, whose
+        // lengths are 86, 48 and 50, the page keeps the one of length 48. The number facet leaves its
+        // own predicate out and keeps the other's, so it counts all three; length keeps both.
+        Map<String, Object> data = execute("{ " + field + "(filter: {number: [48, 117]}, " + byId + ") {"
+            + " facets { number { value count } length { value count } } nodes { title } } }");
+        var connection = (Map<String, Object>) data.get(field);
+        var facets = (Map<String, Object>) connection.get("facets");
+        assertThat((List<Map<String, Object>>) facets.get("number"))
+            .extracting(v -> v.get("value"), v -> v.get("count"))
+            .containsExactly(
+                org.assertj.core.groups.Tuple.tuple(48, 1),
+                org.assertj.core.groups.Tuple.tuple(50, 1),
+                org.assertj.core.groups.Tuple.tuple(86, 1));
+        assertThat((List<Map<String, Object>>) facets.get("length"))
+            .extracting(v -> v.get("value"), v -> v.get("count"))
+            .containsExactly(org.assertj.core.groups.Tuple.tuple(48, 1));
+        assertThat((List<Map<String, Object>>) connection.get("nodes"))
+            .extracting(n -> n.get("title"))
+            .containsExactly("ACE GOLDFINGER");
     }
 
     @Test

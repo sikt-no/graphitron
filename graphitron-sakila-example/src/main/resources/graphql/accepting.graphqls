@@ -1,4 +1,4 @@
-extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key", "@inaccessible", "@shareable"])
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key", "@inaccessible", "@shareable", {name: "FieldSet", as: "KeyFields"}])
 
 # Accepting fixture (VoucherAcceptExecutionTest): the subgraph owning the results the issuing fixture
 # vouches for. A result and everything below it, the details its SELECT nests, the details a split query

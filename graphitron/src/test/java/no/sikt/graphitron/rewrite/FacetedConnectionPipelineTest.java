@@ -6,7 +6,6 @@ import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import no.sikt.graphitron.model.diagnostics.RejectionKind;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 
 /**
@@ -179,34 +178,6 @@ class FacetedConnectionPipelineTest {
         // The plan-side lookup is coordinate-keyed, so the overridden name resolves identically.
         assertThat(schema.connectionSynthesis().facetsAt("Query", "films"))
             .containsExactly(new FacetSpec("filter", "title", "title", "String", false, "StringFacetValue", false));
-    }
-
-    // ===== Rejection =====
-
-    @Test
-    void facetNameCollidingWithSiblingArgFilterField_rejected() {
-        // A non-facet filter field on a sibling input arg shares the facet's name. The facet
-        // fragments and the generated condition method both
-        // key parameters by name (the condition method cannot even declare two same-named
-        // parameters), so the collision is rejected rather than resolved by position.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
-            input FilmFilter {
-                length: [Int] @field(name: "length") @asFacet
-            }
-            input FilmExtra {
-                length: [Int!] @field(name: "length")
-            }
-            type Query {
-                films(filter: FilmFilter, extra: FilmExtra): [Film!]!
-                    @asConnection @defaultOrder(primaryKey: true)
-            }
-            """);
-
-        assertThat(schema.diagnostics())
-            .anyMatch(e -> e.kind() == RejectionKind.INVALID_SCHEMA
-                && e.message().contains("Query.films")
-                && e.message().contains("facet 'length' shares its name"));
     }
 
     // ===== A non-connection consumer leaves the facet inert =====

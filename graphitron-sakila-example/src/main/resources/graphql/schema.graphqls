@@ -902,6 +902,11 @@ type Query {
     # predicate (one UNION ALL aggregate per request, lazy on selection). Both filter elements
     # are non-null, so the facet values are non-null and each arm carries the IS NOT NULL scrub.
     filmsFaceted(filter: FilmFacetFilter, extra: FilmExtraFilter): [Film!]! @asConnection @defaultOrder(primaryKey: true)
+    # A filter that is no facet shares the facet's name, as an argument beside the facet's input and as
+    # a field of a second input: number is the film's length where it is the facet and its id where it
+    # is not, so a reading that mixed the two would count or page other films.
+    filmsNumberedByArgument(filter: FilmNumberFacetFilter, number: [Int!] @field(name: "FILM_ID")): [Film!]! @asConnection @defaultOrder(primaryKey: true)
+    filmsNumberedByInput(filter: FilmNumberFacetFilter, extra: FilmNumberFilter): [Film!]! @asConnection @defaultOrder(primaryKey: true)
     # Facets over a related table: CityFacetFilter's facets reach their columns through
     # @reference. country is a to-one hop; district crosses the reverse FK to address, a path
     # that fans out (Lethbridge has two Alberta addresses), so its counts are distinct cities.
@@ -5396,6 +5401,18 @@ input FilmFacetFilter {
                 method: "actorIsNotEd"
             }}
         ])
+}
+
+# The facets of Query.filmsNumberedByArgument and filmsNumberedByInput. length names its column by its
+# own name, with no @field.
+input FilmNumberFacetFilter {
+    number: [Int!] @field(name: "LENGTH") @asFacet
+    length: [Int!] @asFacet
+}
+
+# The second filter of Query.filmsNumberedByInput, its number no facet.
+input FilmNumberFilter {
+    number: [Int!] @field(name: "FILM_ID")
 }
 
 # Facets over related tables for Query.citiesFaceted.

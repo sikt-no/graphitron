@@ -541,7 +541,8 @@ final class ConnectionPromoter {
      * Derives one {@link FacetSpec} per well-formed {@code @asFacet}-marked field on the carrier's
      * input-object arguments. The value scalar and its nullability mirror the input field's
      * list-element type exactly, so a client can feed {@code facetValue.value} straight back into
-     * the filter; the column comes from {@code @field(name:)}.
+     * the filter; the column is the one {@code @field(name:)} names, or the field's own name where it
+     * has none.
      *
      * <p>An application that binds no one column, and two of one name, are the store's
      * {@code FACET_BINDING_MALFORMED} and {@code FACET_NAME_REPEATED}, refused before this walk.
@@ -552,8 +553,8 @@ final class ConnectionPromoter {
             if (!(GraphQLTypeUtil.unwrapAll(arg.getType()) instanceof GraphQLInputObjectType inputType)) continue;
             for (var inputField : inputType.getFieldDefinitions()) {
                 if (!inputField.hasAppliedDirective(DIR_AS_FACET)) continue;
-                String columnName = BuildContext.argString(inputField, DIR_FIELD, ARG_NAME).orElse(null);
-                if (columnName == null) continue;
+                String columnName = BuildContext.argString(inputField, DIR_FIELD, ARG_NAME)
+                    .orElse(inputField.getName());
                 // Element type: for a list field the list element, otherwise the field itself.
                 // Nullability is read before unwrapping so it mirrors the filter's element exactly.
                 GraphQLType elementLayer = inputField.getType() instanceof GraphQLNonNull nn

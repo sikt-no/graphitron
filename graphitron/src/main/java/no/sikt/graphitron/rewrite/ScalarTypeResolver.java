@@ -326,6 +326,14 @@ public final class ScalarTypeResolver {
         if (!FEDERATION_NAMESPACE_SCALARS.contains(scalarName)) {
             return new ScalarResolution.Rejected.FieldNotFound(SCALARS_FQN, scalarName);
         }
+        return federationScalar(scalarName);
+    }
+
+    /**
+     * The federation specification's scalar registered under {@code scalarName}, the name the
+     * graph's {@code @link} gives it: namespaced, imported by its own name, or renamed by an alias.
+     */
+    static ScalarResolution.Synthesised federationScalar(String scalarName) {
         return new ScalarResolution.Synthesised(
             ClassName.get(String.class),
             scalarName,

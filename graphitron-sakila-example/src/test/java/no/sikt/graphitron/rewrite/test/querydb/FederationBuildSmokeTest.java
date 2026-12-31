@@ -423,4 +423,18 @@ class FederationBuildSmokeTest {
             .contains("scalar federation__FieldSet");
     }
 
+    /**
+     * A federation scalar the {@code @link} imports by its own name, or by an alias, is typed and
+     * declared under that name in the SDL the composer reads, no author having bound it.
+     */
+    @Test
+    void anImportedFieldSetIsServedUnderTheNameTheLinkGivesIt() {
+        var schemas = Map.of(
+            "FieldSet", no.sikt.graphitron.generated.issuing.Graphitron.buildSchema(b -> {}, fed -> {}),
+            "KeyFields", no.sikt.graphitron.generated.accepting.Graphitron.buildSchema(b -> {}, fed -> {}));
+        schemas.forEach((name, schema) -> assertThat(ServiceSDLPrinter.generateServiceSDLV2(schema))
+            .containsPattern("directive\\s+@key\\s*\\(\\s*fields\\s*:\\s*" + name + "\\s*!")
+            .contains("scalar " + name)
+            .doesNotContain("federation__FieldSet"));
+    }
 }

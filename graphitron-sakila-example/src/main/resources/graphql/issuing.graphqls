@@ -1,4 +1,4 @@
-extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key", "@shareable"])
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key", "@shareable", "FieldSet"])
 
 # Issuing fixture (VoucherIssueExecutionTest). A film below its language vouches for itself to
 # another subgraph: the voucher carries the title it vouches for, and the subgraph publishes FilmVoucher

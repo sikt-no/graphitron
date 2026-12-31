@@ -15,7 +15,6 @@ import graphql.schema.GraphQLScalarType;
 import graphql.schema.GraphQLSchema;
 import graphql.schema.GraphQLSchemaElement;
 import graphql.schema.GraphQLType;
-import graphql.schema.GraphQLTypeUtil;
 import graphql.schema.GraphQLTypeVisitorStub;
 import graphql.schema.GraphQLUnionType;
 import graphql.util.TraversalControl;
@@ -314,13 +313,14 @@ public class GraphitronSchemaBuilder {
                                      java.util.Set<String> emittedScalars) {
         return buildBundle(attributed, assembled, ctx, authoredTenants, rowTenants, storeConnections,
             contextKeys, generatedScalars, foreignNodeIds, vouchedRoutes, constructs, enumLiterals, emittedScalars,
-            java.util.Set.of());
+            java.util.Set.of(), java.util.Set.of());
     }
 
     /**
      * {@link #buildBundle(AttributedRegistry, GraphQLSchema, RunContext, java.util.Set, java.util.Map, java.util.Map, java.util.List, java.util.Set, java.util.List, java.util.Set, no.sikt.graphitron.emit.ConstructEmission, no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals, java.util.Set)},
      * the tenant fold deciding how {@code Query.node} enters each node type {@code servedNodes} names,
-     * the nodes the store states it serves by id, and no other.
+     * the nodes the store states it serves by id, and no other, and each scalar
+     * {@code federationScalars} names registered as the federation specification's.
      */
     public static Bundle buildBundle(AttributedRegistry attributed, GraphQLSchema assembled, RunContext ctx,
                                      java.util.Set<String> authoredTenants,
@@ -333,7 +333,8 @@ public class GraphitronSchemaBuilder {
                                      no.sikt.graphitron.emit.ConstructEmission constructs,
                                      no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals enumLiterals,
                                      java.util.Set<String> emittedScalars,
-                                     java.util.Set<String> servedNodes) {
+                                     java.util.Set<String> servedNodes,
+                                     java.util.Set<String> federationScalars) {
         var registry = attributed.registry();
         boolean federationLink = attributed.federationLink();
         var bctx = new BuildContext(assembled, new JooqCatalog(ctx.jooqPackage(), ctx.codegenLoader()), ctx);
@@ -343,6 +344,7 @@ public class GraphitronSchemaBuilder {
         bctx.servedNodes = java.util.Set.copyOf(servedNodes);
         bctx.contextKeys = java.util.List.copyOf(contextKeys);
         bctx.generatedScalars = java.util.Set.copyOf(generatedScalars);
+        bctx.federationScalars = java.util.Set.copyOf(federationScalars);
         bctx.enumLiterals = enumLiterals;
         bctx.constructedTypes = java.util.Set.copyOf(constructs.types().keySet());
         bctx.objectConstructs = java.util.Set.copyOf(constructs.objectConstructs().keySet());
@@ -500,7 +502,6 @@ public class GraphitronSchemaBuilder {
         // precede emission, so it sits here rather than beside its sibling guards below.
         rejectUnregisteredScalarReferences(ctx, rebuiltAssembled);
         emitTableOnInputDeprecationWarnings(ctx);
-        rejectFacetNamedAsFilter(ctx, connectionSynthesis);
         var classifiedFields = ctx.fieldRegistry.entries();
         Map<String, EntityResolution> entitiesByType =
             EntityResolutionBuilder.build(ctx.typeRegistry, classifiedFields, rebuiltAssembled);
@@ -1176,46 +1177,6 @@ public class GraphitronSchemaBuilder {
             }
         }
         return consumed;
-    }
-
-    /**
-     * Rejects a facet sharing its name with another filter of the connection surfacing it, at the
-     * carrier. Nothing emitted needs it, a facet being keyed by its filter's coordinate and each local
-     * named apart; it stands as a rule the store does not have. What an {@code @asFacet} binds, and
-     * two facets of one name, are its {@code FACET_BINDING_MALFORMED} and {@code FACET_NAME_REPEATED}.
-     */
-    private static void rejectFacetNamedAsFilter(BuildContext ctx, ConnectionSynthesisRelation connectionSynthesis) {
-        for (var row : connectionSynthesis.rows().values()) {
-            if (!(row instanceof no.sikt.graphitron.rewrite.model.ConnectionSynthesis.DirectiveDriven)) {
-                continue;
-            }
-            var obj = (GraphQLObjectType) ctx.schema.getType(row.parentTypeName());
-            var field = obj.getFieldDefinition(row.fieldName());
-            String carrierCoordinate = obj.getName() + "." + field.getName();
-            var facetNames = new LinkedHashSet<String>();
-            var filterNameCounts = new LinkedHashMap<String, Integer>();
-            for (var arg : field.getArguments()) {
-                if (GraphQLTypeUtil.unwrapAll(arg.getType()) instanceof GraphQLInputObjectType in) {
-                    for (var inputField : in.getFieldDefinitions()) {
-                        filterNameCounts.merge(inputField.getName(), 1, Integer::sum);
-                        if (inputField.hasAppliedDirective(DIR_AS_FACET)) facetNames.add(inputField.getName());
-                    }
-                } else {
-                    filterNameCounts.merge(arg.getName(), 1, Integer::sum);
-                }
-            }
-            for (var facetName : facetNames) {
-                if (filterNameCounts.get(facetName) > 1) {
-                    ctx.addDiagnostic(ValidationError.forField(carrierCoordinate,
-                        Rejection.invalidSchema("Field '" + carrierCoordinate + "': facet '"
-                            + facetName + "' shares its name with another filter argument or "
-                            + "filter-input field on this connection; v1 requires a facet's "
-                            + "name to be unique across the carrier's whole filter surface. "
-                            + "Rename one of them"),
-                        locationOf(field)));
-                }
-            }
-        }
     }
 
     /**

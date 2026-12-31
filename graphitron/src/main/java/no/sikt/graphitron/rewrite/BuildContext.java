@@ -405,6 +405,13 @@ class BuildContext {
     java.util.Set<String> generatedScalars = java.util.Set.of();
 
     /**
+     * The scalars the store states the federation specification defines, each by the name the graph's
+     * {@code @link} gives it. The walk registers each as the specification's, no author having
+     * declared one. Empty where the build was handed none.
+     */
+    java.util.Set<String> federationScalars = java.util.Set.of();
+
+    /**
      * Which scalars answer a generated enum's value as the value the database stores, and the types a
      * {@code @pivot} returns, as the store states them. The fetchers' plain column reads take
      * {@link no.sikt.graphitron.rewrite.model.CallSiteCompaction.EnumLiteral} off it. None where the

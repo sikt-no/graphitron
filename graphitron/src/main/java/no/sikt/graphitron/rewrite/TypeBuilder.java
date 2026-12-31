@@ -1170,7 +1170,9 @@ class TypeBuilder {
      *       {@link Rejection.InvalidSchema.DirectiveConflict}.</li>
      *   <li><b>Federation-namespace scalars</b> resolve via
      *       {@link ScalarTypeResolver#resolveFederationNamespaceScalar(String)} to a
-     *       {@link ScalarResolution.Synthesised}; see the inline note.</li>
+     *       {@link ScalarResolution.Synthesised}; see the inline note. One the {@code @link}
+     *       imports by its own name or an alias is known by the store's fact
+     *       ({@link BuildContext#federationScalars}) and resolves alike.</li>
      *   <li><b>{@code @scalarType(scalar: "FQN.FIELD")}</b>: the single explicit binding path for
      *       any other scalar. The resolver looks up the named class + field through
      *       {@link BuildContext#codegenLoader}, validates the field, and reflects on the
@@ -1220,6 +1222,13 @@ class TypeBuilder {
                 return new no.sikt.graphitron.rewrite.model.GraphitronType.ScalarType(name, location, s, scalarType);
             }
             throw refusedScalar(resolution, name);
+        }
+
+        if (ctx.federationScalars.contains(name)) {
+            // The same scalars under the name the @link imports them by, FieldSet or an alias of it,
+            // which only the store's vocabulary knows to be the specification's.
+            return new no.sikt.graphitron.rewrite.model.GraphitronType.ScalarType(name, location,
+                ScalarTypeResolver.federationScalar(name), scalarType);
         }
 
         if (ctx.generatedScalars.contains(name)) {
