@@ -21,7 +21,7 @@ import no.sikt.graphitron.model.diagnostics.RejectionKind;
  *
  * <p>Out of scope: producer sites whose carrier widening is not yet done
  * ({@code ArgumentRef.ScalarArg.UnboundArg.reason}, {@code ParsedPath.errorMessage},
- * {@code EnumValidation.Mismatch} message-list, {@code keyColumnErrors} list); those still flatten
+ * {@code keyColumnErrors} list); those still flatten
  * to {@link Rejection.AuthorError.Structural}. {@link InputFieldResolution.Unresolved} was on that
  * list until it started carrying a {@link Rejection} of its own; the input-field cases below pin
  * what that recovered, and {@link InputFieldFanInDiagnosticsTest} pins the per-failure reporting

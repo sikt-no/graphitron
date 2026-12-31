@@ -7,7 +7,6 @@ import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.rewrite.model.InputColumnBinding;
 import no.sikt.graphitron.rewrite.model.InputColumnBindingGroup;
 import no.sikt.graphitron.rewrite.model.InputField;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -32,17 +31,11 @@ final class EnumMappingResolver {
      *       (text-mapped).</li>
      *   <li>{@link Valid}: the column binds a Java enum and the GraphQL type is an enum; carries
      *       the Java enum's fully qualified class name.</li>
-     *   <li>{@link Mismatch}: never produced. A GraphQL enum value naming no constant of the
-     *       column's Java enum is refused by the store as {@code ENUM_CONSTANT_MISSING} before the
-     *       walk reads it; the arm stays only while readers still switch on it.</li>
      * </ul>
      */
     sealed interface EnumValidation {
         record NotEnum() implements EnumValidation {}
         record Valid(String fqcn) implements EnumValidation {}
-        record Mismatch(Rejection rejection) implements EnumValidation {
-            public String message() { return rejection.message(); }
-        }
     }
 
     private static final EnumValidation NOT_ENUM = new EnumValidation.NotEnum();
@@ -87,9 +80,8 @@ final class EnumMappingResolver {
      *
      * <p>A text-mapped enum needs no branch here: graphql-java's
      * {@code GraphQLEnumValueDefinition.value(...)} carries the {@code @field(name:)} runtime
-     * form (see {@link no.sikt.graphitron.rewrite.model.EnumValueSpec}), so a text-mapped enum
-     * input arrives at the resolver already in its DB-string form and routes through
-     * {@link CallSiteExtraction.Direct}.
+     * form, so a text-mapped enum input arrives at the resolver already in its DB-string form and
+     * routes through {@link CallSiteExtraction.Direct}.
      */
     CallSiteExtraction deriveExtraction(String typeName, ColumnRef columnRef, String enumClassName) {
         if (enumClassName != null) {
@@ -120,7 +112,7 @@ final class EnumMappingResolver {
      * declared-but-unresolved field cannot occur here. Reference, nesting, and unbound carriers
      * are silently skipped; the caller surfaces them through its own structural rejection path.
      */
-    List<InputColumnBindingGroup> buildLookupBindings(List<InputField> inputFields, List<String> errors) {
+    List<InputColumnBindingGroup> buildLookupBindings(List<InputField> inputFields) {
         var groups = new ArrayList<InputColumnBindingGroup>();
         for (var resolved : inputFields) {
             switch (resolved) {
@@ -143,15 +135,10 @@ final class EnumMappingResolver {
                         continue;
                     }
                     var cfColumn = cf.columns().get(0);
-                    String enumClassName;
-                    switch (validateEnumFilter(cf.typeName(), cfColumn)) {
-                        case EnumValidation.NotEnum n -> enumClassName = null;
-                        case EnumValidation.Valid v -> enumClassName = v.fqcn();
-                        case EnumValidation.Mismatch m -> {
-                            errors.add(m.message());
-                            continue;
-                        }
-                    }
+                    String enumClassName = switch (validateEnumFilter(cf.typeName(), cfColumn)) {
+                        case EnumValidation.NotEnum n -> null;
+                        case EnumValidation.Valid v -> v.fqcn();
+                    };
                     CallSiteExtraction extraction;
                     if (cf.extraction() instanceof CallSiteExtraction.Direct) {
                         extraction = deriveExtraction(cf.typeName(), cfColumn, enumClassName);

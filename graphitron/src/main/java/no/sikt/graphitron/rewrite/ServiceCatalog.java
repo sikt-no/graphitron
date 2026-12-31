@@ -6,7 +6,6 @@ import graphql.schema.GraphQLInputType;
 import graphql.schema.GraphQLInputValueDefinition;
 import graphql.schema.GraphQLList;
 import graphql.schema.GraphQLNonNull;
-import graphql.schema.GraphQLScalarType;
 import graphql.schema.GraphQLType;
 import graphql.schema.GraphQLTypeUtil;
 import com.palantir.javapoet.ClassName;
@@ -602,7 +601,7 @@ class ServiceCatalog {
             if (resolvedPath != null) {
                 // Two arms by the bound leaf. An input-object leaf goes through the carrier decision
                 // under the condition's own policy; a scalar or enum leaf keeps legacyArgExtraction,
-                // which casts without the wire-coercion check argExtraction applies.
+                // which casts without a wire-coercion check.
                 GraphQLInputType leafType = resolvePathLeafType(resolvedPath, slotTypes);
                 CallSiteExtraction extraction;
                 if (InputBeanResolver.inputObjectLeaf(leafType) != null) {
@@ -792,10 +791,8 @@ class ServiceCatalog {
     }
 
     /**
-     * Outcome of {@link #argExtraction}: either the resolved {@link CallSiteExtraction} or a
-     * typed wire-coercion rejection. A wire-incompatible arg rejects instead of classifying to a
-     * {@code Direct} raw cast that crashes at runtime, so every downstream
-     * {@link ParamSource.Arg} consumer can assume the extraction is wire-sound.
+     * Outcome of {@link #conditionCarrier}: either the resolved {@link CallSiteExtraction} or why
+     * the parameter has none.
      */
     sealed interface ArgExtraction {
         record Resolved(CallSiteExtraction extraction) implements ArgExtraction {}
@@ -806,7 +803,7 @@ class ServiceCatalog {
      * Extraction without the wire-coercion check: a jOOQ enum gets
      * {@link CallSiteExtraction.EnumValueOf}, everything else {@link CallSiteExtraction.Direct}.
      * Used by the {@code @condition} argument path for a scalar or enum leaf; an input-object leaf
-     * goes through {@link #conditionCarrier} instead. {@link #argExtraction} is the checked form.
+     * goes through {@link #conditionCarrier} instead.
      */
     static CallSiteExtraction legacyArgExtraction(String typeName, ClassLoader codegenLoader) {
         try {
@@ -938,57 +935,10 @@ class ServiceCatalog {
     }
 
     /**
-     * Returns the {@link CallSiteExtraction} for a GraphQL {@code Arg} parameter given its
-     * declared Java type and the resolved SDL leaf type at the bound argument position. A
-     * jOOQ-generated enum gets {@link CallSiteExtraction.EnumValueOf}, a value naming no constant
-     * being the store's {@code ENUM_CONSTANT_MISSING}; a scalar gets
-     * {@link CallSiteExtraction.Direct} only once the wire-coercion predicate confirms
-     * graphql-java's coercion output for the SDL leaf is assignable to the declared Java type,
-     * else an {@link no.sikt.graphitron.model.diagnostics.WireCoercionError.Assignability} rejection.
-     *
-     * <p>Text-mapped enums (GraphQL enum bound to a varchar column via {@code @field(name:)})
-     * route through {@code Direct}: graphql-java translates the wire form to the runtime form
-     * at the boundary via {@code GraphQLEnumValueDefinition.value(...)}, so resolvers
-     * receive the runtime string and no extra extraction step is needed.
-     *
-     * <p>{@code sdlLeafType} may be {@code null} when the bound path cannot be resolved against the
-     * field's slot types (e.g. a dot-path through an input type not in {@code slotTypes}); the
-     * wire-coercion check then passes through conservatively rather than over-rejecting.
-     */
-    ArgExtraction argExtraction(String typeName, GraphQLInputType sdlLeafType, String site) {
-        // The scalar fixed point, not the live registry view: this runs during field
-        // classification, when a reachable scalar may be a not-yet-visited child of the walk.
-        var classifiedTypes = ctx.scalarVerdicts.values();
-        Class<?> javaClass;
-        try {
-            // nameability: exempt (declared parameter type read off a reflected signature, not a name anyone wrote)
-            javaClass = Class.forName(typeName, false, ctx.codegenLoader());
-        } catch (ClassNotFoundException e) {
-            // Unloadable declared type: fall through to Direct (the reflect path has already
-            // surfaced any hard class-loading failure for the method itself).
-            return new ArgExtraction.Resolved(new CallSiteExtraction.Direct());
-        }
-        if (javaClass.isEnum()) {
-            // A GraphQL enum value naming no constant is the store's ENUM_CONSTANT_MISSING.
-            return new ArgExtraction.Resolved(new CallSiteExtraction.EnumValueOf(typeName));
-        }
-        return switch (WireCoercionResolver.checkScalar(sdlLeafType, typeName, classifiedTypes, site)) {
-            case WireCoercionResolver.Result.PassThrough ignored ->
-                new ArgExtraction.Resolved(new CallSiteExtraction.Direct());
-            case WireCoercionResolver.Result.Rejected r ->
-                new ArgExtraction.Rejected(r.error());
-        };
-    }
-
-    /**
      * Resolves the SDL leaf type a {@link PathExpr} binds to, walking from the head slot in
      * {@code slotTypes} through each subsequent dot-path segment's input-object field. Returns
      * {@code null} when the head slot is absent or the path descends through a non-input-object
-     * intermediate (the caller then passes through the wire-coercion check conservatively).
-     *
-     * <p>Package-visible because {@code RoutineDirectiveResolver} feeds the same leaf type into
-     * the same {@link #argExtraction} gate: one type check for every {@code argMapping} binding,
-     * whichever directive authored it.
+     * intermediate.
      */
     static GraphQLInputType resolvePathLeafType(PathExpr path, Map<String, GraphQLInputType> slotTypes) {
         if (path == null || slotTypes == null) return null;
@@ -1035,25 +985,6 @@ class ServiceCatalog {
             current = field.getType();
         }
         return null;
-    }
-
-    /**
-     * Whether the SDL declaration a {@link PathExpr} binds to carries {@code @nodeId}.
-     *
-     * <p>The {@code @routine} parameter gate reads this and stands aside on {@code true} rather
-     * than running {@link #argExtraction}. Not a laxity: a
-     * {@code @nodeId} leaf is a wire value that is decoded before anything consumes it, so the
-     * parameter receives a key column's own value and never the {@code ID}'s coercion output. A gate
-     * comparing the SDL leaf's coercion output against the declared Java type is therefore comparing
-     * two things that never meet, and it rejects exactly the binding the decode exists to make work.
-     * Whether the key column's type is one the parameter can take is still the store's to answer,
-     * and so is whether the key's arity fits a slot holding one value: the walk runs before capture
-     * and has neither the key list's width nor the catalog's binding type to answer them with.
-     */
-    static boolean pathLeafDeclaresNodeId(PathExpr path, GraphQLFieldDefinition fieldDef,
-                                          Map<String, GraphQLInputType> slotTypes) {
-        var declaration = pathLeafDeclaration(path, fieldDef, slotTypes);
-        return declaration != null && declaration.hasAppliedDirective(BuildContext.DIR_NODE_ID);
     }
 
     /**

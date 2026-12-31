@@ -555,14 +555,12 @@ public sealed interface GraphitronType
 
     /**
      * A GraphQL enum type, recorded so {@code schema.types()} is complete for emission.
-     * {@link #values} is the per-value spec list the classifier lifts {@code @field(name:)} into;
-     * nothing reads it, the store stating each value's runtime name. No emitter reads this record's
-     * values or {@code schemaType}; the enum's schema class renders from the emitted schema.
+     * The store states each value's runtime name, and no emitter reads {@code schemaType}: the
+     * enum's schema class renders from the emitted schema.
      */
     record EnumType(
         String name,
         SourceLocation location,
-        List<EnumValueSpec> values,
         GraphQLEnumType schemaType
     ) implements GraphitronType {}
 

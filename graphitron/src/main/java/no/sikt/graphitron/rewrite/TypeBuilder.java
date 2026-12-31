@@ -1015,13 +1015,8 @@ class TypeBuilder {
                     + " which the store refuses as ARGMAPPING_NOT_TAKEN (ARGMAPPING_UNPARSEABLE where it does"
                     + " not parse) before the walk reads it");
             }
-            var specs = new ArrayList<no.sikt.graphitron.rewrite.model.EnumValueSpec>();
-            for (var value : enumType.getValues()) {
-                String runtimeValue = argString(value, DIR_FIELD, ARG_NAME).orElse(value.getName());
-                specs.add(new no.sikt.graphitron.rewrite.model.EnumValueSpec(value.getName(), runtimeValue));
-            }
             return new no.sikt.graphitron.rewrite.model.GraphitronType.EnumType(
-                enumType.getName(), locationOf(enumType), List.copyOf(specs), enumType);
+                enumType.getName(), locationOf(enumType), enumType);
         }
         if (namedType instanceof GraphQLInputObjectType inputType) {
             return buildInputType(inputType);

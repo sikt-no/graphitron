@@ -425,12 +425,8 @@ class FieldBuilder {
             String parentTypeName, GraphQLFieldDefinition fieldDef, TableRef table, String returnTypeName, NodeIdArgPlan plan,
             Set<NodeIdDecodeCoordinate> spentInputs) {
         warnAsConnectionSameTable(fieldDef, plan);
-        var classifyErrors = new ArrayList<String>();
-        var refs = classifyArguments(parentTypeName, fieldDef, table, returnTypeName, plan,
-            spentInputs, classifyErrors);
-        var rejections = new ArrayList<Rejection>();
-        for (String e : classifyErrors) rejections.add(Rejection.structural(e));
-        return projectForFilter(refs, parentTypeName, fieldDef, table, returnTypeName, rejections);
+        var refs = classifyArguments(parentTypeName, fieldDef, table, returnTypeName, plan, spentInputs);
+        return projectForFilter(refs, parentTypeName, fieldDef, table, returnTypeName);
     }
 
     /**
@@ -730,8 +726,7 @@ class FieldBuilder {
      * all that is refused here is a valid pivot over a type a {@code @routine} or a mutation returns too.
      *
      * <p>The slot → token map is resolved registry-free off the SDL: the {@code vocabulary:}
-     * enum's values are read with the same {@code argString(value, DIR_FIELD, ARG_NAME)}
-     * derivation {@code TypeBuilder} lifts into {@link no.sikt.graphitron.rewrite.model.EnumValueSpec#runtimeValue},
+     * enum's values are read with {@code argString(value, DIR_FIELD, ARG_NAME)} off the schema,
      * so the mapping cannot depend on whether the enum type's own classification has run yet
      * (the registry-read-free invariant this classifier holds everywhere else).
      */
@@ -859,8 +854,7 @@ class FieldBuilder {
      * multiple projections can read the same classification. See
      * {@code docs/argument-resolution.md}.
      *
-     * <p>Errors append to {@code errors} but never cause a {@code null} return: every arg maps
-     * to a variant. Variants like {@link ArgumentRef.ScalarArg.UnboundArg} and
+     * <p>Every arg maps to a variant. Variants like {@link ArgumentRef.ScalarArg.UnboundArg} and
      * {@link ArgumentRef.UnclassifiedArg} carry a {@code reason} that {@link #projectFilters}
      * surfaces into the field-level {@code errors} list.
      *
@@ -877,9 +871,9 @@ class FieldBuilder {
      */
     List<ArgumentRef> classifyArguments(String parentTypeName, GraphQLFieldDefinition fieldDef,
                                         TableRef rt, String targetTypeName,
-                                        NodeIdArgPlan plan, List<String> errors) {
+                                        NodeIdArgPlan plan) {
         return classifyArguments(parentTypeName, fieldDef, rt, targetTypeName, plan,
-            Set.<NodeIdDecodeCoordinate>of(), errors);
+            Set.<NodeIdDecodeCoordinate>of());
     }
 
     /**
@@ -893,8 +887,7 @@ class FieldBuilder {
      */
     List<ArgumentRef> classifyArguments(String parentTypeName, GraphQLFieldDefinition fieldDef,
                                         TableRef rt, String targetTypeName,
-                                        NodeIdArgPlan plan, Set<NodeIdDecodeCoordinate> spentInputs,
-                                        List<String> errors) {
+                                        NodeIdArgPlan plan, Set<NodeIdDecodeCoordinate> spentInputs) {
         var fieldCondition = ctx.readConditionDirective(fieldDef);
         boolean fieldOverride = fieldCondition != null && fieldCondition.override();
         var refs = new ArrayList<ArgumentRef>();
@@ -904,7 +897,7 @@ class FieldBuilder {
                 continue;
             }
             var ref = classifyArgument(parentTypeName, fieldDef, arg, rt, targetTypeName,
-                fieldOverride, plan, spentInputs, errors);
+                fieldOverride, plan, spentInputs);
             disposeRefusedNodeIdArgument(parentTypeName, fieldDef, arg, ref);
             refs.add(ref);
         }
@@ -951,8 +944,7 @@ class FieldBuilder {
     private ArgumentRef classifyArgument(String parentTypeName, GraphQLFieldDefinition fieldDef,
                                          GraphQLArgument arg,
                                          TableRef rt, String targetTypeName, boolean fieldOverride,
-                                         NodeIdArgPlan plan, Set<NodeIdDecodeCoordinate> spentInputs,
-                                         List<String> errors) {
+                                         NodeIdArgPlan plan, Set<NodeIdDecodeCoordinate> spentInputs) {
         String name = arg.getName();
         // The use site every input surface under this argument hangs from, and the coordinate an
         // argument-carried @nodeId instruction is itself at.
@@ -963,7 +955,7 @@ class FieldBuilder {
         String typeName = ((GraphQLNamedType) GraphQLTypeUtil.unwrapAll(type)).getName();
 
         if (arg.hasAppliedDirective(DIR_ORDER_BY)) {
-            return classifyOrderByArg(arg, name, typeName, nonNull, list, errors);
+            return classifyOrderByArg(arg, name, typeName, nonNull, list);
         }
         // The pagination fact's gathered row is the sole producer of the reserved-name role
         // assignment; the classifier routes off the row instead of carrying its own name list.
@@ -1013,7 +1005,7 @@ class FieldBuilder {
                 // consuming field's fact, not the input's.
                 if (arg.hasAppliedDirective(DIR_LOOKUP_KEY)) {
                     return classifyPlainLookupKeyArg(iot, name, typeName, nonNull, list, rt,
-                        argCondition, useSite, errors);
+                        argCondition, useSite);
                 }
             }
             // Thread the call site's cascade override flag into the classifier. The
@@ -1224,16 +1216,10 @@ class FieldBuilder {
                     name, typeName, nonNull, list, refColumnName, reason);
             }
             var refColumnRef = refCol.get();
-            String refEnumClassName;
-            switch (enumMappingResolver.validateEnumFilter(typeName, refColumnRef)) {
-                case EnumMappingResolver.EnumValidation.NotEnum n -> refEnumClassName = null;
-                case EnumMappingResolver.EnumValidation.Valid v -> refEnumClassName = v.fqcn();
-                case EnumMappingResolver.EnumValidation.Mismatch m -> {
-                    errors.add(m.message());
-                    return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
-                        Rejection.structural("enum filter validation failed for column '" + refColumnRef.sqlName() + "'"));
-                }
-            }
+            String refEnumClassName = switch (enumMappingResolver.validateEnumFilter(typeName, refColumnRef)) {
+                case EnumMappingResolver.EnumValidation.NotEnum n -> null;
+                case EnumMappingResolver.EnumValidation.Valid v -> v.fqcn();
+            };
             CallSiteExtraction refExtraction = enumMappingResolver.deriveExtraction(typeName, refColumnRef, refEnumClassName);
             boolean refIsLookupKey = arg.hasAppliedDirective(DIR_LOOKUP_KEY);
             return new ArgumentRef.ScalarArg.ColumnBackedArg(
@@ -1261,19 +1247,10 @@ class FieldBuilder {
             return new ArgumentRef.ScalarArg.UnboundArg(name, typeName, nonNull, list, columnName, reason);
         }
         var columnRef = new ColumnRef(col.get().sqlName(), col.get().javaName(), col.get().columnClass(), col.get().databaseType());
-        String enumClassName;
-        switch (enumMappingResolver.validateEnumFilter(typeName, columnRef)) {
-            case EnumMappingResolver.EnumValidation.NotEnum n -> enumClassName = null;
-            case EnumMappingResolver.EnumValidation.Valid v -> enumClassName = v.fqcn();
-            case EnumMappingResolver.EnumValidation.Mismatch m -> {
-                errors.add(m.message());
-                // Emit UnclassifiedArg so projectFilters surfaces the structural failure (even
-                // though the mismatch is already an error; keeping this consistent keeps the
-                // classify-never-returns-null invariant).
-                return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
-                    Rejection.structural("enum filter validation failed for column '" + columnRef.sqlName() + "'"));
-            }
-        }
+        String enumClassName = switch (enumMappingResolver.validateEnumFilter(typeName, columnRef)) {
+            case EnumMappingResolver.EnumValidation.NotEnum n -> null;
+            case EnumMappingResolver.EnumValidation.Valid v -> v.fqcn();
+        };
         CallSiteExtraction extraction = enumMappingResolver.deriveExtraction(typeName, columnRef, enumClassName);
         boolean isLookupKey = arg.hasAppliedDirective(DIR_LOOKUP_KEY);
         return new ArgumentRef.ScalarArg.ColumnBackedArg(
@@ -1299,8 +1276,7 @@ class FieldBuilder {
      */
     private ArgumentRef classifyPlainLookupKeyArg(
         GraphQLInputObjectType iot, String name, String typeName, boolean nonNull, boolean list,
-        TableRef rt, Optional<ArgConditionRef> argCondition, ClassifyContext.UseSite useSite,
-        List<String> errors
+        TableRef rt, Optional<ArgConditionRef> argCondition, ClassifyContext.UseSite useSite
     ) {
         var resolution = typeBuilder.resolveInputFields(typeName, iot.getFieldDefinitions(), rt, useSite);
         if (resolution instanceof TypeBuilder.InputFieldsResolution.Failed failed) {
@@ -1317,13 +1293,13 @@ class FieldBuilder {
                 + String.join("', '", unbound) + "' name no column of table '" + rt.tableName()
                 + "', which the store refuses as COLUMN_UNRESOLVED before the walk reads it");
         }
-        var bindings = enumMappingResolver.buildLookupBindings(resolvedFields, errors);
+        var bindings = enumMappingResolver.buildLookupBindings(resolvedFields);
         return ArgumentRef.InputTypeArg.TableInputArg.of(
             name, typeName, nonNull, list, rt, bindings, argCondition, resolvedFields);
     }
 
     private ArgumentRef classifyOrderByArg(GraphQLArgument arg, String name, String typeName,
-                                           boolean nonNull, boolean list, List<String> errors) {
+                                           boolean nonNull, boolean list) {
         String sortFieldName = null;
         String directionFieldName = null;
         var rawType = ctx.schema.getType(typeName);
@@ -1392,8 +1368,8 @@ class FieldBuilder {
      */
     private TableFieldComponents projectForFilter(List<ArgumentRef> refs, String parentTypeName,
                                                   GraphQLFieldDefinition fieldDef,
-                                                  TableRef rt, String returnTypeName,
-                                                  List<Rejection> errors) {
+                                                  TableRef rt, String returnTypeName) {
+        var errors = new ArrayList<Rejection>();
         var columnSlots = new ArrayList<ColumnBindingLedger.ColumnBoundSlot>();
         var filters = projectFilters(refs, parentTypeName, fieldDef, rt, returnTypeName, errors,
             columnSlots);
@@ -1434,14 +1410,9 @@ class FieldBuilder {
         // Scalar NodeId @lookupKey args fold onto ColumnMapping carrying ScalarLookupArg
         // with NodeIdDecodeKeys.ThrowOnMismatch.
         if (hasLookupKeyAnywhere(fieldDef) && lookup instanceof LookupResolution.None) {
-            // A binding failure buildLookupBindings recorded says why; a key naming no column is the
-            // store's.
-            if (errors.isEmpty()) {
-                throw new IllegalStateException("no @lookupKey argument of " + parentTypeName + "."
-                    + fieldDef.getName() + " names a column of '" + rt.tableName() + "', which the store refuses"
-                    + " as COLUMN_UNRESOLVED or LOOKUP_KEY_UNBOUND before the walk reads it");
-            }
-            return new TableFieldComponents.Rejected(foldRejections(errors));
+            throw new IllegalStateException("no @lookupKey argument of " + parentTypeName + "."
+                + fieldDef.getName() + " names a column of '" + rt.tableName() + "', which the store refuses"
+                + " as COLUMN_UNRESOLVED or LOOKUP_KEY_UNBOUND before the walk reads it");
         }
         // Recorded only for a surface that projects, with its final filter list, so a rejected
         // field leaves no row.
@@ -3727,7 +3698,6 @@ class FieldBuilder {
             boolean text = switch (enumMappingResolver.validateEnumFilter(typeName, column)) {
                 case EnumMappingResolver.EnumValidation.NotEnum ignored -> String.class.getName().equals(column.columnClass());
                 case EnumMappingResolver.EnumValidation.Valid ignored -> false;
-                case EnumMappingResolver.EnumValidation.Mismatch ignored -> false;
             };
             if (!text) {
                 return direct;

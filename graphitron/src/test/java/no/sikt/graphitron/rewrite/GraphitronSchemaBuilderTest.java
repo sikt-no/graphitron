@@ -6067,7 +6067,7 @@ class GraphitronSchemaBuilderTest {
 
     enum EnumTypeCase implements ClassificationCase {
         PLAIN_ENUM(
-            "SDL-declared enum classifies as EnumType with pre-resolved value specs and GraphQLEnumType retained",
+            "SDL-declared enum classifies as EnumType with its GraphQLEnumType retained",
             """
             enum Status { ACTIVE INACTIVE }
             type Query { s: Status }
@@ -6077,29 +6077,6 @@ class GraphitronSchemaBuilderTest {
                     schema.type("Status");
                 assertThat(t.name()).isEqualTo("Status");
                 assertThat(t.schemaType()).isNotNull();
-                assertThat(t.values()).extracting(v -> v.sdlName())
-                    .containsExactly("ACTIVE", "INACTIVE");
-                // No @field(name:) → runtimeValue falls back to sdlName
-                assertThat(t.values()).allSatisfy(v ->
-                    assertThat(v.runtimeValue()).isEqualTo(v.sdlName()));
-            }),
-
-        ENUM_WITH_FIELD_NAME_DIRECTIVE(
-            "R229: @field(name:) on an enum value lifts to EnumValueSpec.runtimeValue at classify time",
-            """
-            enum PersonIdentifikasjon {
-                FODSELSNUMMER @field(name: "FØDSELSNUMMER")
-                ANNET
-            }
-            type Query { id: PersonIdentifikasjon }
-            """,
-            schema -> {
-                var t = (no.sikt.graphitron.rewrite.model.GraphitronType.EnumType)
-                    schema.type("PersonIdentifikasjon");
-                var fodsel = t.values().stream().filter(v -> v.sdlName().equals("FODSELSNUMMER")).findFirst().orElseThrow();
-                assertThat(fodsel.runtimeValue()).isEqualTo("FØDSELSNUMMER");
-                var annet = t.values().stream().filter(v -> v.sdlName().equals("ANNET")).findFirst().orElseThrow();
-                assertThat(annet.runtimeValue()).isEqualTo("ANNET");
             });
 
         final String sdl;
