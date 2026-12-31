@@ -51,11 +51,11 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R797` | Pull diagnostics, so a client can ask, cancel, and be told to ask again | Spec | 2026-08-21 | [plan](pull-diagnostics-so-a-client-can-ask-and-cancel.md) |
 | `R1096` | Select a translated text column by the request language (Accept-Language) <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Spec | 2026-10-23 | [plan](request-language-column-selection.md) |
 | `R810` | Transitional surfaces say so where a reader arrives, and say why | Spec | 2026-08-22 | [plan](transitional-surfaces-say-so.md) |
-| `R1303` | Whether a capture finished is stated, not worked out from two timestamps | Spec | 2026-12-30 <sub>created 2026-12-26</sub> | [plan](unfinished-capture-is-stated-not-inferred.md) |
 | `R1251` | A facet value can carry the row its key references <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | Ready | 2026-12-10 | [plan](facet-value-carries-referenced-row.md) |
 | `R1137` | A rejected @error type cascades into misleading diagnostics on the types around it | Ready | 2026-10-31 <sub>created 2026-10-30</sub> | [plan](rejected-type-cascades-into-secondary-diagnostics.md) |
 | `R1217` | An argMapping binds a node id as sent with encoded(...) | Ready | 2026-11-30 | [plan](argmapping-binds-encoded-node-id.md) |
 | `R555` | Deprecate @externalField: fold the computed-field shape into @service | Ready | 2026-08-06 <sub>created 2026-07-28</sub> | [plan](deprecate-externalfield-fold-into-service.md) |
+| `R1303` | Whether a capture finished is stated, not worked out from two timestamps | Ready | 2026-12-31 <sub>created 2026-12-26</sub> | [plan](unfinished-capture-is-stated-not-inferred.md) |
 | `R1131` | A clean build runs in under five minutes <sub>blocked by: [tests-read-shared-fact-stores](tests-read-shared-fact-stores.md)</sub> | In Progress | 2026-12-22 <sub>created 2026-10-30</sub> | [plan](clean-build-under-five-minutes.md) |
 | `R1160` | Every schema a test captures is a fact document, and the test strategy is rebuilt on them | In Progress | 2026-12-02 <sub>created 2026-11-06</sub> | [plan](tests-read-shared-fact-stores.md) |
 | `R1107` | Two foreign keys to a node type resolve to the one whose referenced columns are the node key | In Progress | 2026-12-10 <sub>created 2026-10-27</sub> | [plan](fk-ambiguity-resolved-by-node-key-columns.md) |
@@ -730,7 +730,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R359` [**Guard ColumnRef.sqlName() comparisons against case-sensitivity drift**](column-sqlname-comparison-case-guard.md) — Backlog, cleanup
 - `R898` [**The argMapping candidate tree stops one level above the key column**](candidate-tree-reaches-the-key-column.md) — Backlog, architecture, blocked by [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)
 - `R900` [**The argMapping relations spell their own subject three different ways**](argmapping-relation-names-standardise.md) — Backlog, cleanup
-- `R1303` [**Whether a capture finished is stated, not worked out from two timestamps**](unfinished-capture-is-stated-not-inferred.md) — Spec, bug
+- `R1303` [**Whether a capture finished is stated, not worked out from two timestamps**](unfinished-capture-is-stated-not-inferred.md) — Ready, bug
 - `R1276` [**Which member a name reaches on a class is decided once, for every reader**](name-to-member-decided-once.md) — Backlog, architecture
 - `R729` [**findColumn picks silently where two columns answer one spelled name**](findcolumn-picks-silently-on-a-colliding-table.md) — Backlog, cleanup
 - `R239` [**Lift ColumnBackedField.parentTable from emitter parameter to record component**](column-field-parent-table-record-component.md) — Backlog, architecture

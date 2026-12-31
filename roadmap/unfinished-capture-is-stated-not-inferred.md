@@ -1,13 +1,13 @@
 ---
 id: R1303
 title: "Whether a capture finished is stated, not worked out from two timestamps"
-status: Spec
+status: Ready
 bucket: bug
 priority: 5
 theme: model-cleanup
 depends-on: []
 created: 2026-12-26
-last-updated: 2026-12-30
+last-updated: 2026-12-31
 ---
 
 # Whether a capture finished is stated, not worked out from two timestamps
@@ -90,3 +90,11 @@ Each clock case fails on today's code, which the implementer shows once before c
 - **A relation of captures.** A history nobody reads.
 
 The architecture consultation (`principles-architect`) judged a first draft that numbered the starts. It asked for the stored position in place of the numbering, a plain `finished` in place of the pair of numbers, and that the report be kept out of the stopping point; all three are in the plan. The position against the numbering is Alf's and Filip's to settle if they see it otherwise.
+
+## Reviewer findings
+
+### Round 1: Spec → Ready, signed off (session_01WkW2JEZqRj9FUcokgxUXox, 2026-12-31)
+
+Both questions pass. One thing for the implementer, not blocking:
+
+- **`WriteTimes` keeps a list of its own.** `WriteTimes.UNCOUNTED` names the bookkeeping relations whose statements are not timed, `store_graph_progress` and `store_graph_capture_failure` among them. The plan registers `store_graph_capture_position` in `RelationRegistrationGateTest` and `FirstReadingInsertTest` but does not name this list. Left out of it, the position's writes are counted in `store_graph_write` under each gatherer and the relation is analysed as one the capture changed, and none of the planned cases would show it.
