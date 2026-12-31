@@ -1,7 +1,7 @@
 ---
 id: R1309
 title: "Running generate again with nothing changed does not start over"
-status: In Progress
+status: In Review
 bucket: architecture
 priority: 6
 theme: model-cleanup
@@ -37,7 +37,7 @@ Measured again on 2026-12-31 with what was built, on the same kind of sandbox bu
 
 ## Implementation
 
-Built as planned, with these additions, met while building it or raised by `principles-architect` before the handover:
+Shipped at `fe4b82e53b`, as planned, with these additions, met while building it or raised by `principles-architect` before the handover:
 
 - **The order the schema files were last written in is an input.** Where several files extend one type, the oldest file's members come first (`SchemaLoader.oldestFirst`), so two files that change places generate different code with no byte changed. The order is stamped, not the times, so a file written again in the same place changes nothing.
 - **The default locale is an input.** A few places lower-case a name or coerce a literal by it.
