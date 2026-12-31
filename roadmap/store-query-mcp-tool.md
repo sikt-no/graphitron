@@ -1,7 +1,7 @@
 ---
 id: R776
 title: "An agent cannot run SQL against the fact store, only the queries we anticipated"
-status: Spec
+status: Ready
 bucket: dx
 priority: 2
 theme: tooling
@@ -117,3 +117,11 @@ The section `store-console` of `docs/manual/how-to/mcp-agent-context.adoc` opens
 ## Architect consult
 
 Consulted 2026-12-30 on this revision. It found that naming unfinished graphs departs from the page above (since ruled on, under Decided), that a third door on `StoreReader` would hand SQL from outside to every holder (now a type of its own), that the census test would not see the door, and that the text check on `FOR UPDATE` is a hand-kept filter and must say so: all taken. It asked for more statements to be measured; they are in the lists above.
+
+## Reviewer findings
+
+Round 1, Spec → Ready review (session_01WkW2JErmufMqqybPxtLDkm), 2026-12-31: sign off.
+
+An agent gets rows for any SQL it can write, in the tool's own answer, with nothing to enable. The plan extends the readers the store mints and closes, before running, what the grant lets through; statements beyond the plan's lists, tried on today's store, found no further way past the grant, the three checks and the budget.
+
+Non-blocking: `ScriptReader` counts `SELECT 1; -- done` as two statements unless told to skip remarks (`setSkipRemarks(true)`), so a trailing comment belongs among the cases that are not refused.
