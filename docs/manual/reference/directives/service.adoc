@@ -116,7 +116,9 @@ the `@service`, and one names what the client sends:
   A node id decoded onto a parameter is the `@nodeId` rules' to judge.
   A list reaches a `List` or a `Collection` as graphql-java delivers it, and a `Set` or an array
   copied in the list's order, whether its elements are scalars, enum constants or beans built from
-  input objects.
+  input objects. A parameter or member declared as an `Iterable`, an `Optional<List<...>>` or a jOOQ
+  `Result` takes many in a container graphitron builds none of, and a list reaching it is refused:
+  declare it as a `List`, a `Set`, a `Collection` or an array.
 * *Primitive taking null* (`PRIMITIVE_BOUND_TO_NULLABLE`): the argument or input field a primitive
   parameter or bean member takes, an `int` or a `boolean`, is nullable, or is read through an input
   object that is (for a member, a grouping inside the bean), and a primitive has no null to take. Make the argument non-null, or declare the

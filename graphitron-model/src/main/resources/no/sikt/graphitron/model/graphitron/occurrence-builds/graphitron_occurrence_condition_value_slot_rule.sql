@@ -1,5 +1,5 @@
 -- The places values that are no node id land on, and whether each fits: the class a place takes one
--- value as and whether it takes many, as graphitron_occurrence_value_place states it, beside whether the
+-- value as, whether it takes many and in what, as graphitron_occurrence_value_place states it, beside whether the
 -- value arrives as many and which arrival answers the class. A parameter's value arrives as many where
 -- its path reads through a list; a member's where its own input field is a list, a list of the objects
 -- above it building each one in turn. A generated scalar's component, which a pair names past it,
@@ -17,6 +17,7 @@ SELECT pl.graph_name,
        pl.stated_by,
        pl.element_class,
        pl.takes_many,
+       pl.container,
        CASE WHEN pl.kind = 'MEMBER' THEN it.is_list
             ELSE EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step st
                           WHERE st.graph_name = pl.graph_name AND st.coordinate = pl.coordinate AND st.is_list) END AS arrives_many,

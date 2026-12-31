@@ -12,8 +12,10 @@
 -- otherwise. In that order, the first that holds. Decided from the kind of the type the value is and
 -- the Java type taking it together: an enum value reaching a String takes its name as sent.
 -- The container, as the call's declared parameter states it, which copies it from where it is stated
--- once, code_type.container or sql_routine_parameter.container; a list where it states none, a Java
--- type taking many in a class no list is built as, and one value where nothing declares the parameter.
+-- once, code_type.container or sql_routine_parameter.container, and one value where nothing declares
+-- the parameter. A Java type taking many in a class no list is built as, an Iterable, an
+-- Optional<List> or a jOOQ Result, states none and has no row: the value slot refuses it as
+-- PARAMETER_MISMATCH, and a node id's slot as NODE_ID_SLOT_SHAPE_MISMATCH.
 SELECT b.graph_name,
        b.coordinate,
        b.bound,
@@ -25,9 +27,7 @@ SELECT b.graph_name,
                           WHERE bc.graph_name = b.graph_name AND bc.coordinate = b.coordinate) THEN 'BUILT'
             WHEN it.type_kind = 'ENUM' AND dp.extraction = 'ENUM_VALUE_OF' THEN 'ENUM_VALUE_OF'
             ELSE 'AS_SENT' END AS extraction,
-       CASE WHEN dp.container IS NOT NULL THEN dp.container
-            WHEN dp.takes_many THEN 'LIST'
-            ELSE 'SINGLE' END AS container,
+       COALESCE(dp.container, 'SINGLE') AS container,
        COALESCE(al.trailing_name, kn.column_name) AS component
   FROM graphitron_occurrence_binding_parameter b
   LEFT JOIN graphitron_occurrence_input_type it
@@ -62,6 +62,8 @@ SELECT b.graph_name,
  -- where the pair names one, else the record or a tuple of the key taken whole. One no shape fits
  -- has no row, and its refusal is the build defect rule's, which runs after this in the stage.
  WHERE b.graph_name = ?1
+   -- A declared parameter states its container unless it takes many in a class no list is built as.
+   AND (dp.container IS NOT NULL OR dp.coordinate IS NULL)
    AND (ns.coordinate IS NULL OR al.trailing_name IS NOT NULL
         OR EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_shape sh
                     WHERE sh.graph_name = ns.graph_name AND sh.coordinate = ns.coordinate AND sh.slot = ns.slot
@@ -71,7 +73,7 @@ UNION ALL
 -- slot; an input object built into the member's class; an enum value as the constant of its name where
 -- the member takes values of a Java enum, the class it takes one value as declaring enum constants
 -- among the classes the graph read; and as it arrives otherwise. The container is the member's
--- declared type's, code_type.container, as a parameter's is.
+-- declared type's, code_type.container, as a parameter's is, and a member stating none has no row.
 SELECT bm.graph_name,
        bm.coordinate,
        bm.bound,
@@ -90,7 +92,7 @@ SELECT bm.graph_name,
                             AND g.class_name = COALESCE(ws.element_class, ws.erased_class))
             THEN 'ENUM_VALUE_OF'
             ELSE 'AS_SENT' END,
-       COALESCE(t.container, 'LIST'),
+       t.container,
        CAST(NULL AS VARCHAR)
   FROM graphitron_occurrence_binding_member bm
   JOIN code_write_slot ws
@@ -100,7 +102,7 @@ SELECT bm.graph_name,
   JOIN code_type t ON t.source_name = ws.source_name AND t.type_name = ws.slot_type
   JOIN graphitron_occurrence lo ON lo.graph_name = bm.graph_name AND lo.coordinate = bm.coordinate
   JOIN graphitron_occurrence_input_type it ON it.graph_name = bm.graph_name AND it.coordinate = bm.coordinate
- WHERE bm.graph_name = ?1
+ WHERE bm.graph_name = ?1 AND t.container IS NOT NULL
 UNION ALL
 -- At a routine step's parameter: a node id decoded into its record, as
 -- graphitron_occurrence_node_id_slot_step_parameter states its slot; an enum value as the constant of

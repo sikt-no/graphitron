@@ -1,5 +1,5 @@
 -- The call parameters a value that is no node id may land on, and the class arriving at each: the
--- class a parameter takes one value as and whether it takes many, as the call's declared parameter
+-- class a parameter takes one value as, whether it takes many and in what, as the call's declared parameter
 -- states it for a @condition's parameter, beside the class of the generated scalar's component the
 -- parameter's pair names past it. A node id has no place here, and neither has a parameter whose
 -- declaration does not state its element, an array parameter.
@@ -16,6 +16,8 @@ SELECT cp.graph_name,
        CAST(NULL AS VARCHAR) AS bound,
        dc.element_class,
        d.takes_many,
+       -- What it gathers its values in, as the declaration states it once.
+       d.container,
        -- One pair fills a parameter; two are the parameter's own defect, and the class is then either.
        (SELECT MAX(gc.java_class)
           FROM graphitron_occurrence_call_parameter_pair pp

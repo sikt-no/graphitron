@@ -12217,6 +12217,7 @@ CREATE TABLE graphitron_occurrence_value_place (
   bound           VARCHAR,
   element_class   VARCHAR   NOT NULL,
   takes_many      BOOLEAN   NOT NULL,
+  container       VARCHAR,
   component_class VARCHAR,
   slot            VARCHAR GENERATED ALWAYS AS (
                     CASE WHEN kind = 'PARAMETER' THEN call_coordinate || ' ' || call || ' ' || position
@@ -12237,7 +12238,9 @@ CREATE TABLE graphitron_occurrence_value_place (
   CHECK ((call IS NOT NULL) = (kind = 'PARAMETER')),
   CHECK ((position IS NOT NULL) = (kind = 'PARAMETER')),
   CHECK ((bound IS NOT NULL) = (kind = 'MEMBER')),
-  CHECK (component_class IS NULL OR kind = 'PARAMETER')
+  CHECK (component_class IS NULL OR kind = 'PARAMETER'),
+  CHECK (container IS NULL OR container IN ('SINGLE', 'LIST', 'SET', 'ARRAY')),
+  CHECK (container IS NOT NULL OR takes_many)
 );
 COMMENT ON TABLE graphitron_occurrence_value_place IS 'The place a value that is no node id may land on in Java, and the class arriving there: one row per occurrence and call parameter or built class member an argument or input field fills, whether or not a known class answers its type. For example Query.filmsForActor(actorId:) may land on the routine parameter pActorId of public.films_for_actor, which takes one java.lang.Integer, and no generated scalar''s component arrives there.';
 COMMENT ON COLUMN graphitron_occurrence_value_place.graph_name IS 'the owning graph''s partition';
@@ -12250,6 +12253,7 @@ COMMENT ON COLUMN graphitron_occurrence_value_place.position IS 'for a PARAMETER
 COMMENT ON COLUMN graphitron_occurrence_value_place.bound IS 'for a MEMBER, the member, as its MEMBER binding''s bound spells it';
 COMMENT ON COLUMN graphitron_occurrence_value_place.element_class IS 'the class one value lands as: the parameter''s or the member''s once its containers or array are peeled off, as the method, the catalog''s routine or the write slot states it';
 COMMENT ON COLUMN graphitron_occurrence_value_place.takes_many IS 'whether the place takes many of that class, a collection or an array';
+COMMENT ON COLUMN graphitron_occurrence_value_place.container IS 'what the place gathers its values in, copied from the declaration that states it once, code_type.container at a Java parameter or a member and sql_routine_parameter.container at a routine''s: ARRAY, LIST for a List or a Collection, SET, or SINGLE; NULL where it takes many in a class no list is built as, an Iterable, an Optional<List> or a jOOQ Result';
 COMMENT ON COLUMN graphitron_occurrence_value_place.component_class IS 'for a PARAMETER a written argMapping pair fills past a generated scalar, the class of the component the pair names, which is what arrives; NULL where no pair names one, and always for a MEMBER';
 COMMENT ON COLUMN graphitron_occurrence_value_place.slot IS 'the place spelled from its own key: a parameter as its call coordinate, call and position, a member as its bound, as graphitron_occurrence_value_slot spells it. Generated, so nothing writes it';
 
@@ -12261,11 +12265,13 @@ CREATE TABLE graphitron_occurrence_value_slot (
   stated_by     VARCHAR   NOT NULL,
   element_class VARCHAR   NOT NULL,
   takes_many    BOOLEAN   NOT NULL,
+  container     VARCHAR,
   arrives_many  BOOLEAN   NOT NULL,
   arrival_kind  VARCHAR,
   fits          BOOLEAN GENERATED ALWAYS AS (
                   arrival_kind IS NOT NULL
-                  AND (takes_many = arrives_many
+                  AND (takes_many AND container IS NOT NULL AND arrives_many
+                       OR NOT takes_many AND NOT arrives_many
                        OR stated_by IN ('SERVICE', 'CONDITION', 'GETTER') AND arrival_kind = 'UNTYPED'
                           AND element_class = 'java.lang.Object' AND NOT takes_many)),
   PRIMARY KEY (graph_name, coordinate, slot),
@@ -12279,7 +12285,9 @@ CREATE TABLE graphitron_occurrence_value_slot (
     REFERENCES graphitron_occurrence_value_place (graph_name, coordinate, slot) ON DELETE CASCADE,
   CHECK (kind IN ('PARAMETER', 'MEMBER')),
   CHECK (stated_by IN ('SERVICE', 'ROUTINE', 'CONDITION', 'GETTER')),
-  CHECK (arrival_kind IS NULL OR arrival_kind IN ('EXACT', 'UNTYPED', 'ANY_NON_JDK', 'COMPONENT'))
+  CHECK (arrival_kind IS NULL OR arrival_kind IN ('EXACT', 'UNTYPED', 'ANY_NON_JDK', 'COMPONENT')),
+  CHECK (container IS NULL OR container IN ('SINGLE', 'LIST', 'SET', 'ARRAY')),
+  CHECK (container IS NOT NULL OR takes_many)
 );
 COMMENT ON TABLE graphitron_occurrence_value_slot IS 'Where a value that is no node id lands in Java, and whether it fits there: one row per occurrence and place an argument or input field fills, a scalar, an enum, an input object or a generated scalar''s component. For example Query.filmsForActor(actorId:), an Int filling the routine parameter pActorId, which takes a java.lang.Integer, arrives EXACT and fits.';
 COMMENT ON COLUMN graphitron_occurrence_value_slot.graph_name IS 'the owning graph''s partition';
@@ -12289,9 +12297,10 @@ COMMENT ON COLUMN graphitron_occurrence_value_slot.kind IS 'what kind of place, 
 COMMENT ON COLUMN graphitron_occurrence_value_slot.stated_by IS 'the kind of call whose place it is, SERVICE, ROUTINE or CONDITION, as the member binding states it for a member, which says the stage that writes the row';
 COMMENT ON COLUMN graphitron_occurrence_value_slot.element_class IS 'the class one value lands as: the parameter''s once its containers or array are peeled off';
 COMMENT ON COLUMN graphitron_occurrence_value_slot.takes_many IS 'whether the place takes many of that class, a collection or an array';
+COMMENT ON COLUMN graphitron_occurrence_value_slot.container IS 'what the place gathers its values in, as graphitron_occurrence_value_place states it; NULL where it takes many in a class no list is built as, which no value fits';
 COMMENT ON COLUMN graphitron_occurrence_value_slot.arrives_many IS 'whether the value arrives as many: for a parameter, filled once per call, the occurrence''s path reading through a list; for a member, filled once per instance built, a list of the objects above building each in turn, its own input field being one';
 COMMENT ON COLUMN graphitron_occurrence_value_slot.arrival_kind IS 'which arrival answers the class, as graphitron_type_arrival states it: EXACT, the class itself; UNTYPED, java.lang.Object or java.util.Map taking the value whole, or a service''s or a @condition''s Object taking a component; ANY_NON_JDK, a class outside java. an enum is taken as by its constant or an input object built into; COMPONENT, the class of the generated scalar''s component the pair names. NULL where none does';
-COMMENT ON COLUMN graphitron_occurrence_value_slot.fits IS 'whether the value fits: an arrival answers, and the place takes many exactly where the value arrives as many, or it is a service''s or a @condition''s parameter or member taking one Object, which takes a value whole, a list too. Generated, so nothing writes it';
+COMMENT ON COLUMN graphitron_occurrence_value_slot.fits IS 'whether the value fits: an arrival answers, and the place takes many, in a container graphitron builds a list as, exactly where the value arrives as many, or it is a service''s or a @condition''s parameter or member taking one Object, which takes a value whole, a list too. Generated, so nothing writes it';
 
 CREATE TABLE graphitron_occurrence_value_slot_parameter (
   graph_name      VARCHAR   NOT NULL,
@@ -12779,7 +12788,7 @@ COMMENT ON COLUMN graphitron_occurrence_binding_extraction.coordinate IS 'the ar
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.bound IS 'the parameter or the member, spelled as graphitron_occurrence_binding_parameter, graphitron_occurrence_binding_step_parameter or graphitron_occurrence_binding_member spells it';
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.kind IS 'PARAMETER, STEP_PARAMETER or MEMBER, the binding''s kind, pinned so the foreign key holds the row to a binding of that kind';
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.extraction IS 'what each value is turned into on its way to the parameter or the member: SCALAR_COMPONENT, one component of a generated scalar decoded once per call; NODE_ID_RECORD, a node id decoded into its record, the parameter taking the key column component names, or the record or a tuple of its key whole where component is null, as graphitron_occurrence_node_id_shape states at the slot; BUILT, an input object built into its class; ENUM_VALUE_OF, an enum value as the Java enum''s constant of its name, where the parameter or member takes values of a Java enum, decided from the enum kind of the value''s type and the Java type taking it, an enum reaching a String taking its name AS_SENT; AS_SENT, the value as it arrives, which a node id never is: an argument wanting the id as sent declares no @nodeId';
-COMMENT ON COLUMN graphitron_occurrence_binding_extraction.container IS 'the container the parameter or the member gathers the values in, as its declaration states it once: a Java position''s code_type.container, ARRAY, LIST for a List or a Collection, SET or SINGLE, and LIST where it takes many in a class no list is built as; a routine''s parameter''s sql_routine_parameter.container, ARRAY or SINGLE; a write''s argument LIST where it takes many and SINGLE otherwise. A list arrives from the client as a java.util.List, which a LIST takes as it is and a SET or an ARRAY is copied into, in the list''s order';
+COMMENT ON COLUMN graphitron_occurrence_binding_extraction.container IS 'the container the parameter or the member gathers the values in, as its declaration states it once: a Java position''s code_type.container, ARRAY, LIST for a List or a Collection, SET or SINGLE, a position taking many in a class no list is built as having no row; a routine''s parameter''s sql_routine_parameter.container, ARRAY or SINGLE; a write''s argument LIST where it takes many and SINGLE otherwise. A list arrives from the client as a java.util.List, which a LIST takes as it is and a SET or an ARRAY is copied into, in the list''s order';
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.component IS 'the component of the generated scalar the parameter takes, always at SCALAR_COMPONENT; at NODE_ID_RECORD the key column of the decoded record the pair names past the id, null where the record or a tuple of its key is taken whole; null otherwise';
 
 CREATE TABLE graphitron_occurrence_producer_node (
@@ -18923,7 +18932,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('PARAMETER_TYPE_UNSPELLED', 'error', 'UNSUPPORTED', 'GRAPHITRON_PARAMETER_TYPE_UNSPELLED',
    'A @condition method''s parameter is typed as a member of a parameterised class, Outer<A>.Inner, which the generated condition cannot declare a local of yet: take the member''s own class, or a type the argument arrives as.'),
   ('PARAMETER_MISMATCH', 'error', 'GRAPHITRON', 'GRAPHITRON_PARAMETER_MISMATCH',
-   'A parameter of a method a call makes does not accept what the call passes there, so the call does not compile or the value does not cast: an @externalField''s table parameter typed on a table its field''s values are not rows of, or a @service parameter or input member taking one value where its argument is a list or a list where it is one, a @condition parameter taking one Java enum where its argument is a list of them, a @condition''s table parameter an argMapping entry sends an argument to, or a class the value does not arrive as, a Long for an ID or an Int, or a jOOQ record for a scalar; or a parameter an argMapping entry hands $session or one of its members, declared as neither what the handle or the member yields, its box for a primitive member, nor Object; or a @service or root @routine parameter an argMapping hands a generated scalar''s component, typed as another class than the component''s; or a root @routine parameter bound to an input object, where the function takes one value, or one taking one value where its argument is a list, an array where it is one value, or a class the value or element does not arrive as. Type it as what arrives, or decode a node id onto a record with @nodeId(typeName:).'),
+   'A parameter of a method a call makes does not accept what the call passes there, so the call does not compile or the value does not cast: an @externalField''s table parameter typed on a table its field''s values are not rows of, or a @service parameter or input member taking one value where its argument is a list or a list where it is one, a @service or @condition parameter or input member taking a list in a class graphitron builds none of, an Iterable, an Optional<List> or a jOOQ Result, a @condition parameter taking one Java enum where its argument is a list of them, a @condition''s table parameter an argMapping entry sends an argument to, or a class the value does not arrive as, a Long for an ID or an Int, or a jOOQ record for a scalar; or a parameter an argMapping entry hands $session or one of its members, declared as neither what the handle or the member yields, its box for a primitive member, nor Object; or a @service or root @routine parameter an argMapping hands a generated scalar''s component, typed as another class than the component''s; or a root @routine parameter bound to an input object, where the function takes one value, or one taking one value where its argument is a list, an array where it is one value, or a class the value or element does not arrive as. Type it as what arrives, a list as a List, a Set, a Collection or an array, or decode a node id onto a record with @nodeId(typeName:).'),
   ('NODE_ID_CONTAINING_TYPE_NOT_NODE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_CONTAINING_TYPE_NOT_NODE',
    'A bare @nodeId on a field with no @reference inherits its node from the type the field is declared on, and that type is not a node, so the id has no node to identify: write typeName: or make the type a node.'),
   ('NODE_ID_TYPE_NAME_NOT_NODE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_TYPE_NAME_NOT_NODE',

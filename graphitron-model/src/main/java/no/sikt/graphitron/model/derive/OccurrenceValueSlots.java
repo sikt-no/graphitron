@@ -60,7 +60,7 @@ public final class OccurrenceValueSlots {
         var placeKey = List.of(pl.GRAPH_NAME, pl.COORDINATE, pl.SLOT);
         var placeIdentity = List.of(pl.GRAPH_NAME, pl.COORDINATE, pl.SLOT, pl.KIND, pl.STATED_BY);
         var placeColumns = List.of(pl.GRAPH_NAME, pl.COORDINATE, pl.KIND, pl.STATED_BY, pl.CALL_COORDINATE,
-            pl.CALL, pl.POSITION, pl.BOUND, pl.ELEMENT_CLASS, pl.TAKES_MANY, pl.COMPONENT_CLASS);
+            pl.CALL, pl.POSITION, pl.BOUND, pl.ELEMENT_CLASS, pl.TAKES_MANY, pl.CONTAINER, pl.COMPONENT_CLASS);
         // The places' rule files are one per kind, so they bind the graph and the call kind alone.
         Object[] placeParameters = new Object[parameters.length - 1];
         placeParameters[0] = parameters[0];
@@ -73,7 +73,7 @@ public final class OccurrenceValueSlots {
         var slotKey = List.of(s.GRAPH_NAME, s.COORDINATE, s.SLOT);
         var slotIdentity = List.of(s.GRAPH_NAME, s.COORDINATE, s.SLOT, s.KIND, s.STATED_BY);
         var slotColumns = List.of(s.GRAPH_NAME, s.COORDINATE, s.SLOT, s.KIND, s.STATED_BY, s.ELEMENT_CLASS,
-            s.TAKES_MANY, s.ARRIVES_MANY, s.ARRIVAL_KIND);
+            s.TAKES_MANY, s.CONTAINER, s.ARRIVES_MANY, s.ARRIVAL_KIND);
         RuleText.fill(dsl, s, slotKey, slotColumns, "graphitron", stage, prefix + "slot_rule", parameters);
         RuleText.prune(dsl, s, slotIdentity, s.KIND.eq(kind).and(s.STATED_BY.eq(statedBy)), graph);
         RuleText.merge(dsl, s, slotKey, slotIdentity, slotColumns, graph);

@@ -3,8 +3,9 @@
 # what the place gathers its values in is its declared type's, code_type.container, stated once at
 # capture for the slot and the binding's extraction alike, and the decode lands on the element or the
 # component. A Collection gathers in a list, the ArrayList the decode builds being one. An Iterable,
-# not ruled on yet, and a Map, one value, take no list of ids and are refused on the
-# slot's shape. NodeIdContainerService and NodeIdContainerConditions hold one method per container,
+# which graphitron builds none of, and a Map, one value, take no list of ids and are refused on the
+# slot's shape; a list that is no node id is refused at an Iterable as well, in
+# defects/parameter-container.graphqls. NodeIdContainerService and NodeIdContainerConditions hold one method per container,
 # and a member of an input built into a record is judged as a parameter is.
 #
 # A root @routine's parameter states its container on the catalog's parameter: filmsByRefs projects
@@ -115,7 +116,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
 
 # Where the container is stated, once per declared type and once per routine parameter: each Java
 # type the service's parameters are declared as, and films_by_ids's array beside films_for_actor's
-# one value. The Iterable states none until it is ruled on.
+# one value. The Iterable states none, graphitron building none.
 extend schema @assertContains(relation: "code_type",
     where: "type_name IN ('java.util.List<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>', 'java.util.Collection<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>', 'java.util.Set<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>', 'no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord[]', 'java.lang.Iterable<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>', 'java.lang.String')", rows: """
   type_name,                                                                                    container

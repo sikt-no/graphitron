@@ -1,0 +1,98 @@
+# A list reaching a parameter or a member declared in a container graphitron builds no list as, and
+# the PARAMETER_MISMATCH it draws. A list arrives as a java.util.List, which a List or a Collection
+# takes as it is and a Set or an array is copied into; an Iterable, an Optional<List> and a jOOQ Result
+# take many in a container graphitron builds none of, code_type.container stating none, so no value
+# fits there. ParameterContainerService's ofIterable, ofOptionalList and ofResult are refused at the
+# @service; ofList, ofCollection, ofSet and ofArray, and ofFilmList beside ofResult, are the near
+# misses. A member of an input built into a record is judged as a parameter is: TitlesIterable's
+# Iterable member is refused at its input field, TitlesList's List member is not. A @condition's
+# parameter alike: titledAmongIterable is refused, titledAmongList is not. A node id at an Iterable is
+# the node id rules' to judge, defects/node-id-container.graphqls.
+
+type Film @table(name: "film") { title: String }
+
+input FilmDraftInput @table(name: "film") { title: String }
+input TitlesIterableInput { titles: [String!] }
+input TitlesListInput { titles: [String!] }
+
+type Query {
+  ofIterable(titles: [String!]): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ParameterContainerService", method: "ofIterable"})
+  ofOptionalList(titles: [String!]): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ParameterContainerService", method: "ofOptionalList"})
+  ofResult(films: [FilmDraftInput!]): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ParameterContainerService", method: "ofResult"})
+  ofList(titles: [String!]): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ParameterContainerService", method: "ofList"})
+  ofCollection(titles: [String!]): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ParameterContainerService", method: "ofCollection"})
+  ofSet(titles: [String!]): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ParameterContainerService", method: "ofSet"})
+  ofArray(titles: [String!]): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ParameterContainerService", method: "ofArray"})
+  ofFilmList(films: [FilmDraftInput!]): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ParameterContainerService", method: "ofFilmList"})
+  withIterable(in: TitlesIterableInput!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ParameterContainerService", method: "withIterable"})
+  withList(in: TitlesListInput!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ParameterContainerService", method: "withList"})
+  filmsAmongIterable(titles: [String!]): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ParameterContainerConditions",
+      method: "titledAmongIterable"}, override: true)
+  filmsAmongList(titles: [String!]): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ParameterContainerConditions",
+      method: "titledAmongList"}, override: true)
+}
+
+# Each place takes many, and what it gathers them in: none for the Iterable, the Optional<List> and the
+# Result, so their lists do not fit; the List, the Collection and the Set do. The array is no place
+# yet, the code family stating no component for a Java array.
+extend schema @expectEquals(relation: "graphitron_occurrence_value_slot",
+    where: "takes_many", rows: """
+  coordinate,                         kind,      takes_many, container, arrives_many, fits
+  Query.ofIterable(titles:),          PARAMETER, TRUE,       ,          TRUE,         FALSE
+  Query.ofOptionalList(titles:),      PARAMETER, TRUE,       ,          TRUE,         FALSE
+  Query.ofResult(films:),             PARAMETER, TRUE,       ,          TRUE,         FALSE
+  Query.ofList(titles:),              PARAMETER, TRUE,       LIST,      TRUE,         TRUE
+  Query.ofCollection(titles:),        PARAMETER, TRUE,       LIST,      TRUE,         TRUE
+  Query.ofSet(titles:),               PARAMETER, TRUE,       SET,       TRUE,         TRUE
+  Query.ofFilmList(films:),           PARAMETER, TRUE,       LIST,      TRUE,         TRUE
+  Query.filmsAmongIterable(titles:),  PARAMETER, TRUE,       ,          TRUE,         FALSE
+  Query.filmsAmongList(titles:),      PARAMETER, TRUE,       LIST,      TRUE,         TRUE
+  Query.withIterable(in.titles:),     MEMBER,    TRUE,       ,          TRUE,         FALSE
+  Query.withList(in.titles:),         MEMBER,    TRUE,       LIST,      TRUE,         TRUE
+  """)
+
+# The three refused at the @service, the parameter named, and nothing at the near misses.
+extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter_defect",
+    where: "code = 'PARAMETER_MISMATCH'", rows: """
+  coordinate,           call_kind, parameter_name
+  Query.ofIterable,     SERVICE,   titles
+  Query.ofOptionalList, SERVICE,   titles
+  Query.ofResult,       SERVICE,   films
+  """)
+
+# What an author reads: the three parameters, the Iterable member at its input field and the
+# @condition's Iterable parameter at its method reference; nothing at a List, a Collection, a Set or an
+# array.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'PARAMETER_MISMATCH'", rows: """
+  code,               coordinate
+  PARAMETER_MISMATCH, Query.ofIterable
+  PARAMETER_MISMATCH, Query.ofOptionalList
+  PARAMETER_MISMATCH, Query.ofResult
+  PARAMETER_MISMATCH, TitlesIterableInput.titles
+  PARAMETER_MISMATCH, Query.filmsAmongIterable
+  """)
+
+# No extraction is stated where no container is: the generated call has nothing to gather the list
+# in. The near misses state theirs.
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction",
+    where: "coordinate IN ('Query.ofIterable(titles:)', 'Query.ofOptionalList(titles:)', 'Query.ofResult(films:)', 'Query.ofList(titles:)', 'Query.ofCollection(titles:)', 'Query.ofSet(titles:)', 'Query.ofArray(titles:)', 'Query.withIterable(in.titles:)', 'Query.withList(in.titles:)')", rows: """
+  coordinate,                  kind,      container
+  Query.ofList(titles:),       PARAMETER, LIST
+  Query.ofCollection(titles:), PARAMETER, LIST
+  Query.ofSet(titles:),        PARAMETER, SET
+  Query.ofArray(titles:),      PARAMETER, ARRAY
+  Query.withList(in.titles:),  MEMBER,    LIST
+  """)
