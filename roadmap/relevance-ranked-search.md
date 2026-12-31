@@ -129,7 +129,7 @@ contract.
    engines external to the database (Elasticsearch, OpenSearch, etc.)
    are **out of scope** unless real demand appears. We are opinionated
    about what we support; unsupported backing shapes are rejected at
-   build time (the R13 `rejectFacetMisuse` pattern).
+   build time, each by a stored defect, as `@asFacet`'s are.
 5. **Weights and analyzers are index-time facts, not SDL.** Per-field
    weighting lives in the consumer's `setweight(...)` expression (or Oracle
    Text preferences), authored in their migrations. An SDL weight argument
@@ -499,16 +499,16 @@ Runtime semantics:
 ### Validation (`rejectTypeaheadMisuse`, the R13 template)
 
 Diagnostics via `ctx.addDiagnostic(ValidationError.forField(...))` in
-`GraphitronSchemaBuilder`, message shape mirroring `rejectFacetMisuse`
-(`GraphitronSchemaBuilder.java:972`), with one structural improvement over
-that template: **the carrier fact is asserted once and single-sourced**.
+`GraphitronSchemaBuilder`. The check this was modelled on, R13's for a facet named as another
+filter, is gone, and `@asFacet`'s refusals are stored defects now, so where these are written is
+settled again when the item is taken. What holds either way:
+**the carrier fact is asserted once and single-sourced**.
 Every `@typeahead` directive application is exhaustively resolved by the
 classifier arm into either a populated `TypeaheadSpec` or a typed `Rejection`;
 the misuse pass drains those rejections rather than re-deriving
 well-formedness from the raw SDL surface, and the emitter keys off the same
 `TypeaheadSpec` presence. No application can fall through both passes silently
-(the implicit-coordination smell the `rejectFacetMisuse` shape tolerates
-only because facets are an unpopulated placeholder today). The v1 rejection
+(the implicit-coordination smell). The v1 rejection
 matrix:
 
 - **Carrier shape**: `@typeahead` only on a root `Query` field returning a bare

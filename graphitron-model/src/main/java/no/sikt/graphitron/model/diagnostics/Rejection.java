@@ -329,11 +329,11 @@ public sealed interface Rejection permits Rejection.AuthorError, Rejection.Inval
      * Structural rule violations the author can't fix without dropping or
      * replacing a directive: "this combination cannot work, period". Sub-arms split
      * by data shape, as in {@link AuthorError}: a minority of sites are
-     * directive-conflict ("@X conflicts with @Y") or case-fold collisions; the
+     * directive-conflict ("@X conflicts with @Y"); the
      * majority are structural rules without a clean directive enumeration
      * ("lookup fields must not return a connection").
      */
-    sealed interface InvalidSchema extends Rejection permits InvalidSchema.DirectiveConflict, InvalidSchema.CaseFoldCollision, InvalidSchema.Structural {
+    sealed interface InvalidSchema extends Rejection permits InvalidSchema.DirectiveConflict, InvalidSchema.Structural {
 
         /**
          * Two or more directives co-occur on the same declaration in a combination
@@ -359,65 +359,6 @@ public sealed interface Rejection permits Rejection.AuthorError, Rejection.Inval
 
             @Override public Rejection prefixedWith(String prefix) {
                 return new DirectiveConflict(directives, prefix + reason);
-            }
-        }
-
-        /**
-         * Two or more type-name stems are case-equivalent. Graphitron emits one Java file per
-         * type-name stem; on case-insensitive filesystems (APFS, NTFS) the colliding names map to
-         * the same filename and clobber each other. Each member of the collision group is demoted
-         * to {@code GraphitronType.UnclassifiedType} carrying its own {@code CaseFoldCollision}
-         * with this same {@code group} and the demoted member's {@code origin}, so the validator
-         * surfaces one {@link no.sikt.graphitron.model.diagnostics.ValidationError} per member from either
-         * entry point.
-         *
-         * <p>{@code group} carries every case-equivalent type name in registry-iteration order;
-         * {@code origin} names the classifier arm the demoted member came from; {@code prefix}
-         * accumulates wrap-site prose threaded through {@link #prefixedWith(String)} (the
-         * validator prepends {@code "Type 'X': "} on every diagnostic). {@link #message()} renders
-         * {@code prefix} ahead of the origin-specialised fix hint; the typed {@code group} and
-         * {@code origin} survive every {@code prefixedWith} pass.
-         *
-         * <p>Producer: {@code GraphitronSchemaBuilder} case-fold
-         * uniqueness pass.
-         */
-        record CaseFoldCollision(
-            List<String> group,
-            Origin origin,
-            String prefix
-        ) implements InvalidSchema {
-            public CaseFoldCollision {
-                group = List.copyOf(group);
-            }
-
-            @Override public String message() {
-                String groupList = group.stream()
-                    .map(n -> "'" + n + "'")
-                    .collect(Collectors.joining(", "));
-                String body = switch (origin) {
-                    case SYNTH_CONNECTION ->
-                        "synthesised connection type collides case-insensitively with " + groupList
-                            + "; rename the source field or set @asConnection(connectionName: \"...\") to a name that is unique under case-folding";
-                    case SYNTH_EDGE ->
-                        "synthesised edge type collides case-insensitively with " + groupList
-                            + "; rename the connection (source field or @asConnection(connectionName: \"...\")) so the derived edge name is unique under case-folding";
-                    case SYNTH_PAGE_INFO ->
-                        "synthesised PageInfo type collides case-insensitively with " + groupList
-                            + "; rename the conflicting SDL type so PageInfo can be synthesised without clash";
-                    case SDL ->
-                        "collides case-insensitively with " + groupList
-                            + "; rename one of the colliding types (case-only differences are not portable across case-insensitive filesystems)";
-                };
-                return prefix + body;
-            }
-
-            @Override public Rejection prefixedWith(String prefix) {
-                return new CaseFoldCollision(group, origin, prefix + this.prefix);
-            }
-
-            /** Origin arm; identifies the classifier arm the demoted member came from. */
-            public enum Origin {
-                SDL, SYNTH_CONNECTION, SYNTH_EDGE, SYNTH_PAGE_INFO
             }
         }
 
@@ -518,11 +459,6 @@ public sealed interface Rejection permits Rejection.AuthorError, Rejection.Inval
     /** {@link InvalidSchema.DirectiveConflict} factory. */
     static Rejection directiveConflict(List<String> directives, String reason) {
         return new InvalidSchema.DirectiveConflict(directives, reason);
-    }
-
-    /** {@link InvalidSchema.CaseFoldCollision} factory; starts with an empty {@code prefix}. */
-    static Rejection caseFoldCollision(List<String> group, InvalidSchema.CaseFoldCollision.Origin origin) {
-        return new InvalidSchema.CaseFoldCollision(group, origin, "");
     }
 
     /**

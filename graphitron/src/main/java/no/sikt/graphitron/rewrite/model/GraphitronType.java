@@ -35,7 +35,7 @@ public sealed interface GraphitronType
      * A GraphQL type backed by a resolved jOOQ table.
      * All permitted sub-types carry a {@link TableRef} and generate SQL (SELECT or DML).
      */
-    sealed interface TableBackedType extends GraphitronType, EmitsPerTypeFile
+    sealed interface TableBackedType extends GraphitronType
         permits GraphitronType.TableType, GraphitronType.NodeType, GraphitronType.TableInterfaceType {
 
         TableRef table();
@@ -103,7 +103,7 @@ public sealed interface GraphitronType
      * producer's return type (a {@code @service} method return or a
      * parent-accessor chain) at build time.
      */
-    sealed interface ResultType extends GraphitronType, EmitsPerTypeFile
+    sealed interface ResultType extends GraphitronType
         permits GraphitronType.JavaRecordType, GraphitronType.PojoResultType,
                 GraphitronType.JooqRecordCarrier {
 
@@ -201,7 +201,7 @@ public sealed interface GraphitronType
     record RootType(
         String name,
         SourceLocation location
-    ) implements GraphitronType, EmitsPerTypeFile {}
+    ) implements GraphitronType {}
 
     /**
      * An interface annotated with {@code @table} and {@code @discriminate}, where implementing
@@ -244,7 +244,7 @@ public sealed interface GraphitronType
         String name,
         SourceLocation location,
         List<ParticipantRef> participants
-    ) implements GraphitronType, EmitsPerTypeFile {}
+    ) implements GraphitronType {}
 
     /**
      * A union type whose member types all have {@code @table}.
@@ -255,7 +255,7 @@ public sealed interface GraphitronType
         String name,
         SourceLocation location,
         List<ParticipantRef> participants
-    ) implements GraphitronType, EmitsPerTypeFile {}
+    ) implements GraphitronType {}
 
     /**
      * An object type annotated with {@code @error}. Maps Java exceptions to GraphQL error responses.
@@ -273,7 +273,7 @@ public sealed interface GraphitronType
         String name,
         SourceLocation location,
         List<Handler> handlers
-    ) implements GraphitronType, EmitsPerTypeFile {
+    ) implements GraphitronType {
 
         /**
          * One entry in the {@code handlers} argument of the {@code @error} directive. Sealed by
@@ -460,7 +460,7 @@ public sealed interface GraphitronType
      * result side's {@link PojoResultType} carries it, so consumers fork on the null rather than
      * on an arm.
      */
-    sealed interface InputType extends GraphitronType, EmitsPerTypeFile
+    sealed interface InputType extends GraphitronType
         permits GraphitronType.JavaRecordInputType, GraphitronType.PojoInputType,
                 GraphitronType.JooqRecordInputType, GraphitronType.JooqTableRecordInputType {
 
@@ -551,7 +551,7 @@ public sealed interface GraphitronType
         String name,
         SourceLocation location,
         GraphQLObjectType schemaType
-    ) implements GraphitronType, EmitsPerTypeFile, CarriesObjectForm {}
+    ) implements GraphitronType, CarriesObjectForm {}
 
     /**
      * A GraphQL enum type, recorded so {@code schema.types()} is complete for emission.
@@ -565,7 +565,7 @@ public sealed interface GraphitronType
         SourceLocation location,
         List<EnumValueSpec> values,
         GraphQLEnumType schemaType
-    ) implements GraphitronType, EmitsPerTypeFile {}
+    ) implements GraphitronType {}
 
     /**
      * A GraphQL scalar type whose Java type and {@code GraphQLScalarType} constant (or inline
@@ -656,7 +656,7 @@ public sealed interface GraphitronType
         boolean shareable,
         List<FacetSpec> facets,
         GraphQLObjectType schemaType
-    ) implements GraphitronType, EmitsPerTypeFile, CarriesObjectForm {}
+    ) implements GraphitronType, CarriesObjectForm {}
 
     /**
      * A Relay edge object type — the inner wrapper whose fields are {@code cursor: String!} and
@@ -674,7 +674,7 @@ public sealed interface GraphitronType
         boolean itemNullable,
         boolean shareable,
         GraphQLObjectType schemaType
-    ) implements GraphitronType, EmitsPerTypeFile, CarriesObjectForm {}
+    ) implements GraphitronType, CarriesObjectForm {}
 
     /**
      * The Relay {@code PageInfo} object type. Exactly one instance per schema; the classifier
@@ -690,7 +690,7 @@ public sealed interface GraphitronType
         SourceLocation location,
         boolean shareable,
         GraphQLObjectType schemaType
-    ) implements GraphitronType, EmitsPerTypeFile, CarriesObjectForm {
+    ) implements GraphitronType, CarriesObjectForm {
 
         /** The fields the Relay Cursor Connections specification gives {@code PageInfo}, in order. */
         public static final List<String> SPEC_FIELDS =
@@ -722,7 +722,7 @@ public sealed interface GraphitronType
         SourceLocation location,
         String connectionName,
         GraphQLObjectType schemaType
-    ) implements GraphitronType, EmitsPerTypeFile, CarriesObjectForm {}
+    ) implements GraphitronType, CarriesObjectForm {}
 
     /**
      * A synthesised, cross-schema-reusable facet value type, e.g.
@@ -741,5 +741,5 @@ public sealed interface GraphitronType
         String valueTypeName,
         boolean valueNullable,
         GraphQLObjectType schemaType
-    ) implements GraphitronType, EmitsPerTypeFile, CarriesObjectForm {}
+    ) implements GraphitronType, CarriesObjectForm {}
 }

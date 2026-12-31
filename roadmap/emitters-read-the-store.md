@@ -2216,7 +2216,7 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       needing a stored defect, 6 dead and 20 looking needless or accepted by the store. Methods (the
       service and condition catalogs, `ExternalField`, TB:1016), enums (`EnumMappingResolver` and
       its readers) and tenants (`TenantIndex`, FB:916, V:287) are R876 C's. Landing order: (1) the
-      covered and the dead sites, done; (2) `@asFacet`, `@error`, scalars, types, `@splitQuery`,
+      covered and the dead sites, done; (2), done but for what is named below, `@asFacet`, `@error`, scalars, types, `@splitQuery`,
       array keys; (3) a child's and a mutation's `@routine`, `@lookupKey`; (4) `@nodeId`, paths,
       polymorphic children; (5) the shared nested type. Name collisions, classes, advisories and
       assembly go in landing 2 where a SQL rule with no new mechanism says them. The cap of 22
@@ -2232,16 +2232,40 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       handler checks, and `@defaultOrder` that resolves to nothing. 29 stay. Four are covered and
       stay with their arm or by ruling. The other 25 were reached on graphs the store accepts, so
       they need a defect or an answer in the walk; one is kept in doubt, unreached.
-      Three causes stand behind most of those. A path written under a class-backed parent is judged
-      by nothing in the store. A field inherits the path of the same-named field of an interface its
+      Two causes stand behind most of those. A path written under a class-backed parent is judged by
+      nothing in the store. A field inherits the path of the same-named field of an interface its
       type implements in the store and not in the walk, so the walk refuses a field the store has a
-      path for; that one wants the walk's reader gone rather than a defect. Two minted names
-      differing only in case, `FooConnection` and `fooConnection`, draw no
-      `TYPE_NAME_CASE_COLLISION`, which reports at an authored declaration. Under the first two
-      causes some earlier throws are reached as well, an `IllegalStateException` on an accepted
-      graph: an ambiguous key, a key not leaving the table stood on, a primary key column missing in
-      one of the tables, and a participant with no route to infer.
-      Left, 120, by line at `e75f52ba07` (FB `FieldBuilder`, BC `BuildContext`, NL
+      path for; that one wants the walk's reader gone rather than a defect. Under both some earlier
+      throws are reached as well, an `IllegalStateException` on an accepted graph: an ambiguous key,
+      a key not leaving the table stood on, a primary key column missing in one of the tables, and a
+      participant with no route to infer. The three of them reached under a class-backed parent are
+      refusals in `BuildContext` until the store judges the path.
+      Ruled by Alf, all four for landing 4. The store judges a path written under a parent that is a
+      Java object, with the defects it has under a table, and the three refusals go with that. A
+      field inherits the path of the interface: the store is right, and the walk is not mended. A
+      set, an array, any `Iterable` and an `Optional`, of a scalar too, are containers, so the
+      walk's check for a `List` alone goes once the emitted read of each is shown to work. A node id
+      may be encoded from a member right under a `@service`: the store accepts it where the class
+      has the member.
+      Landing 2 took 22 sites on `SCALAR_TYPE_MISSING`, `SCALAR_TYPE_INPUT_UNRESOLVED`,
+      `ERROR_TYPE_SHAPE`, `ERROR_HANDLER_SHAPE`, `FACET_BINDING_MALFORMED`, `FACET_NAME_REPEATED`,
+      `CONNECTION_TOTAL_COUNT_NOT_INT`, `NODE_KEY_COLUMN_ARRAY`,
+      `SPLIT_QUERY_ON_NESTING_UNSUPPORTED` and `TYPE_NAME_CASE_COLLISION`, widened to two minted
+      names; `@defaultOrder(fields: null)`, a crash, is `ORDER_SURFACES`. Newly refused are an
+      `@error` type and a connection-shaped type of an ill shape that no field reaches, which the
+      walk never looked at. Newly accepted is a federation scalar the `@link` imports by name or
+      alias. Left of its groups: the two `DATABASE` handler checks, taken by
+      `outbox-refusal-claimed-by-error-handler`; V:376, which no table reaches; V:113; the types
+      SB:839, FB:844, TB:1080, where the walk takes the same unbound member under a plain interface,
+      and TB:1135; a class with no member (FB:4282), which needs the store to tell a class read and
+      found empty from one not read; V:1182; the advisories; and assembly, unplaced.
+      Ruled by Alf, 2026-12-31. Two filters of one name are accepted when at most one of them is a
+      facet, so the walk's check (SB:1319) is gone, an execution test holding a plain argument and a
+      second input's field beside the facet; two facets of one name stay refused. `@asFacet` needs
+      no `@field` where the field's own name is the column. The seven advisories follow
+      `excludedTypes` as the other lint rules do, in landing 3, where they become rules of
+      `lint-findings` and `LintSuppressionPipelineTest`, which pins the opposite, changes.
+      Left, 98, by line at `e75f52ba07` (FB `FieldBuilder`, BC `BuildContext`, NL
       `NodeIdLeafResolver`, V `GraphitronSchemaValidator`, TB `TypeBuilder`, SB
       `GraphitronSchemaBuilder`, RD `RoutineDirectiveResolver`, OB `OrderByResolver`, IB
       `InputBeanResolver`): PK step in a path, 7 (BC:2212, BC:2251, BC:2472, BC:2477, BC
@@ -2252,22 +2276,18 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       FB:1315, FB:5021, FB:3882, FB:3541, FB:3572, NL:304, V:602, V:89, NodeIdDecodeCoverage:70;
       accepted by the store or needless: NL:274, IB:615; covered, staying: FB:3877). More than 22
       columns, 4 (accepted by the store or needless: FB:2068, NL:325, V:570, V:589). Array column as
-      key, 2 (V:376, V:466). Child `@routine`, 11 (RD:148, RD:199, RD:237, RD:267, RD:325/358,
-      RD:422, RD:434, RD:440, FB:2617, FB:2856, FB:2871). Mutation's `@routine`, 5 (FB:2754
-      (BC:1185), FB:2754 (BC:1205), FB:2765, FB:2774; covered, staying: FB:2754 (BC:1220)).
-      `@lookupKey`, 5 (FB:1472, FB:1599, EM:231, EM:287, V:553). `@asFacet`, 7 (SB:1299, SB:1319,
-      SB:1337 (1), SB:1337 (2), SB:1337 (3), SB:1337 (4), SB:1337 (5)). `@splitQuery` on a type with
-      no table, 1 (FB:778). `@pivot`, 1 (accepted by the store or needless: FB:875). Polymorphic
-      children, 4 (V:146; accepted by the store or needless: TB:936, TB:948, TB:972); seven more went
-      with the walk's children over participants, `e45f50c6f6`. Shared nested type, 9 (V:669, V:753, V:985,
+      key, 1 (V:376). Child `@routine`, 11 (RD:148, RD:199, RD:237, RD:267, RD:325/358, RD:422,
+      RD:434, RD:440, FB:2617, FB:2856, FB:2871). Mutation's `@routine`, 5 (FB:2754 (BC:1185),
+      FB:2754 (BC:1205), FB:2765, FB:2774; covered, staying: FB:2754 (BC:1220)). `@lookupKey`, 5
+      (FB:1472, FB:1599, EM:231, EM:287, V:553). `@pivot`, 1 (accepted by the store or needless: FB:875). Polymorphic children, 4
+      (V:146; accepted by the store or needless: TB:936, TB:948, TB:972); seven more went with the
+      walk's children over participants, `e45f50c6f6`. Shared nested type, 9 (V:669, V:753, V:985,
       V:1042; accepted by the store or needless: V:831, V:909, V:913, V:924, V:1011). Name
-      collisions, 3 (SB:1157, V:113; accepted by the store or needless: V:183). Types, 5 (SB:839,
-      FB:844, TB:1080, TB:1135, V:513). Scalars, 4 (TB:1255, TB:1322, TB:1329, TB:1334). `@error`
-      types, 9 (TB:1591 (path), TB:1591 (message), TB:1591 (@field), TB:1591 (blank), TB:1591
-      (GENERIC, class), TB:1591 (GENERIC, sql), TB:1591 (DATABASE, both), TB:1591 (DATABASE, class),
-      TB:1591 (VALIDATION)). Classes, 3 (FB:4282, V:1182; covered, staying: FB:3876). Sorting, 1
-      (covered, staying: OB:668). Advisories, 7 (FB:476, FB:3143, FB:3761, SB:1207, TB:659, TB:676,
-      TB:684). Assembly, 1 (SB:1367, 1370). Follow-on lines of another refusal are not counted.
+      collisions, 2 (V:113; accepted by the store or needless: V:183). Types, 4 (SB:839, FB:844,
+      TB:1080, TB:1135). `@error` types, 2 (TB:1591 (DATABASE, both), TB:1591 (DATABASE, class)).
+      Classes, 3 (FB:4282, V:1182; covered, staying: FB:3876). Sorting, 1 (covered, staying:
+      OB:668). Advisories, 7 (FB:476, FB:3143, FB:3761, SB:1207, TB:659, TB:676, TB:684). Assembly,
+      1 (SB:1367, 1370). Follow-on lines of another refusal are not counted.
     * **The walk's dead refusals are deleted** `done`, held by R876 C (Alf, 2026-12-29: "C kan ta de
       døde avvisningene"), which deleted 37 of the walk's 44 duplicated refusals in `e9178027ec` and
       `91ebcbcb46` and keeps seven with grounds. Weakest grounds first:
@@ -2548,8 +2568,8 @@ the store is not, each emitter's query being its own.
     is wider than `graphitron_type_schema_reach`: a type behind a key no router enters
     (`error-type-behind-an-unresolvable-key`). `MEMBER_TYPE_DISAGREES`, new, and
     `LIST_OVER_ONE_VALUE`, wider, are raised at `occurrence-values` for a member whose type does not
-    fit its field, so `accessorMismatch` goes with the leaves. Two disagreements left standing and
-    put to the adviser: the walk takes a `List` alone under a list field and no `Optional` of an
+    fit its field, so `accessorMismatch` goes with the leaves. Two disagreements left standing, both
+    ruled for the wider reading (Alf, at "Each group of gaps gets its stored defect"): the walk takes a `List` alone under a list field and no `Optional` of an
     object, where the store takes a set, an array, any `Iterable` and that `Optional`; and the store
     refuses, `SERVICE_RETURN_MISMATCH`, a payload right under a `@service` encoding a member's key as
     a node id, which the walk reads. Not judged by the store yet: a `@nodeId` reading a handed

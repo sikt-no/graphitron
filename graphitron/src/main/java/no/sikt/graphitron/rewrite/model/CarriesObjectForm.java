@@ -14,8 +14,7 @@ import graphql.schema.GraphQLObjectType;
  * {@link GraphitronType.NestingType} carries the assembled-schema object it was classified from at
  * its embedding edge.
  *
- * <p>Read via {@code instanceof CarriesObjectForm}, following the {@link EmitsPerTypeFile}
- * precedent: an orthogonal capability marker, deliberately outside the sealed hierarchy so a
+ * <p>Read via {@code instanceof CarriesObjectForm}: an orthogonal capability marker, deliberately outside the sealed hierarchy so a
  * variant opts in without the hierarchy being restructured. Consumers are the {@code additionalType}
  * resolution and the unregistered-scalar guard in {@code GraphitronSchemaBuilder}, and the
  * scalar-demand sweep in {@code ConnectionPromoter}, which reaches every minted form through this

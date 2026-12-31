@@ -68,13 +68,11 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.List;
 import java.util.Set;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import no.sikt.graphitron.common.configuration.TestConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.tuple;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 
@@ -1683,72 +1681,6 @@ class GraphitronSchemaBuilderTest {
             schema -> {
                 assertThat(schema.field("Film", "details")).isInstanceOf(NestingField.class);
                 assertThat(schema.field("FilmList", "details")).isInstanceOf(NestingField.class);
-            }),
-
-        SPLIT_QUERY_ON_NESTING_DEFERRED(
-            "@splitQuery on a nesting field → verdict kept, deferred diagnostic on the channel",
-            """
-            type FilmDetails { title: String }
-            type Film @table(name: "film") { details: FilmDetails @splitQuery }
-            type Query { film: Film }
-            """,
-            schema -> {
-                // The verdict is not demoted: the nested subtree stays classified (the editor
-                // view keeps its completions), and the build fails through the diagnostic
-                // drain instead.
-                assertThat(schema.field("Film", "details")).isInstanceOf(NestingField.class);
-                assertThat(schema.diagnostics()).singleElement().satisfies(d -> {
-                    assertThat(d.coordinate()).isEqualTo("Film.details");
-                    assertThat(d.rejection()).isInstanceOf(Rejection.Deferred.class);
-                    assertThat(d.message())
-                        .contains("@splitQuery on a nesting field is not yet supported")
-                        .contains("Remove @splitQuery to keep the inline projection");
-                });
-            }),
-
-        SPLIT_QUERY_ON_MIXED_SOURCE_NESTING_NAMES_PRODUCER(
-            "@splitQuery on a mixed-source nesting field → deferred diagnostic names the producer",
-            """
-            type FilmDetails { rating: String }
-            type Film @table(name: "film") { details: FilmDetails @splitQuery }
-            type Query {
-                film: Film
-                prodFilmDetails: FilmDetails @service(service: {className: "no.sikt.graphitron.codereferences.dummyreferences.DummyService", method: "makeFilmDetailsRating"})
-            }
-            """,
-            schema -> {
-                // An author splitting a type that is also producer-backed most likely meant to
-                // return the produced value; the diagnostic carries the producer hint the
-                // unresolvable-nested-child path already composes.
-                assertThat(schema.field("Film", "details")).isInstanceOf(NestingField.class);
-                assertThat(schema.diagnostics()).singleElement().satisfies(d -> {
-                    assertThat(d.coordinate()).isEqualTo("Film.details");
-                    assertThat(d.rejection()).isInstanceOf(Rejection.Deferred.class);
-                    assertThat(d.message())
-                        .contains("@splitQuery on a nesting field is not yet supported")
-                        .contains("'FilmDetails' is also produced")
-                        .contains("add @service, @reference, or @externalField");
-                });
-            }),
-
-        SPLIT_QUERY_ON_SHARED_NESTED_MEMBER_DIAGNOSED_ONCE(
-            "@splitQuery on a shared nesting type's nested member → one diagnostic, not one per host",
-            """
-            type FilmMeta { title: String }
-            type FilmDetails { meta: FilmMeta @splitQuery }
-            type Film @table(name: "film") { details: FilmDetails }
-            type FilmList @table(name: "film_list") { details: FilmDetails }
-            type Query { film: Film films: [FilmList] }
-            """,
-            schema -> {
-                // Each host classifies the shared type's members independently, so the nested
-                // coordinate is visited once per host; the diagnostic channel carries it once.
-                assertThat(schema.field("Film", "details")).isInstanceOf(NestingField.class);
-                assertThat(schema.field("FilmList", "details")).isInstanceOf(NestingField.class);
-                assertThat(schema.diagnostics()).singleElement().satisfies(d -> {
-                    assertThat(d.coordinate()).isEqualTo("FilmDetails.meta");
-                    assertThat(d.rejection()).isInstanceOf(Rejection.Deferred.class);
-                });
             });
 
         final String sdl;
@@ -4468,19 +4400,6 @@ class GraphitronSchemaBuilderTest {
                     .isEqualTo("no.sikt.graphitron.rewrite.scalarfixture.Money");
             }),
 
-        DIRECTIVE_COERCING_ERASED_REJECTS(
-            "@scalarType pointing at a raw Coercing → UnclassifiedType with CoercingErased reason",
-            """
-            scalar Money @scalarType(scalar: "no.sikt.graphitron.rewrite.scalarfixture.ScalarConstants.RAW_MONEY")
-            type Query { x: Money }
-            """,
-            schema -> {
-                var t = (UnclassifiedType) schema.type("Money");
-                assertThat(t.reason()).contains("erased type parameters").contains("RAW_TYPE");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(); }
-        },
-
         DIRECTIVE_RESOLVES_ARRAY_COERCING_SCALAR(
             "@scalarType over a Coercing<String[], ...> → ScalarType whose Java type is String[]",
             """
@@ -4505,22 +4424,6 @@ class GraphitronSchemaBuilderTest {
                     ParameterizedTypeName.get(ClassName.get(java.util.List.class), ClassName.get(String.class)));
             }),
 
-        DIRECTIVE_COERCING_INPUT_NOT_CONCRETE_REJECTS(
-            "@scalarType over a Coercing<List<?>, ...> → UnclassifiedType naming the wildcard shape",
-            """
-            scalar WildcardList @scalarType(scalar: "no.sikt.graphitron.rewrite.scalarfixture.ScalarConstants.WILDCARD_LIST")
-            type Query { x: WildcardList }
-            """,
-            schema -> {
-                var t = (UnclassifiedType) schema.type("WildcardList");
-                assertThat(t.reason())
-                    .contains("scalar 'WildcardList'")
-                    .contains("java.util.List<?>")
-                    .contains("not concrete");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(); }
-        },
-
         ARRAY_COERCING_SCALAR_OVER_ARRAY_COLUMN(
             "an array-coercing scalar on a @table field over a text[] column classifies as a column field",
             """
@@ -4533,24 +4436,6 @@ class GraphitronSchemaBuilderTest {
                 var col = (ColumnBackedField) schema.field("ArrayHolder", "tags");
                 assertThat(col.columns().get(0).sqlName()).isEqualTo("tags");
             }),
-
-        UNANNOTATED_NON_SPEC_SCALAR_ESCALATES(
-            "non-spec, non-federation scalar with no @scalarType → UnclassifiedType with the "
-                + "@scalarType-pointing structural rejection (the single-path contract; there is no "
-                + "convention fallback, so a re-added fallback fails this)",
-            """
-            scalar Money
-            type Query { x: Money }
-            """,
-            schema -> {
-                var t = (UnclassifiedType) schema.type("Money");
-                assertThat(t.reason())
-                    .contains("scalar 'Money'")
-                    .contains("@scalarType")
-                    .contains("fully.qualified.Class.FIELD");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(); }
-        },
 
         DIRECTIVE_ALIASES_TO_DIFFERENT_CONSTANT(
             "scalar named 'BigDecimal' with @scalarType pointing at a differently-named constant → Synthesised",
@@ -4786,48 +4671,6 @@ class GraphitronSchemaBuilderTest {
                 assertThat(handlers.get(1)).isInstanceOf(ErrorType.DatabaseHandler.class);
             }),
 
-        REJECT_GENERIC_WITHOUT_CLASS_NAME(
-            "GENERIC without className → UnclassifiedType",
-            """
-            type BadError @error(handlers: [{handler: GENERIC}]) {
-                path: [String!]!
-                message: String!
-            }
-            type Query { err: BadError }
-            """,
-            schema -> {
-                var t = (UnclassifiedType) schema.type("BadError");
-                assertThat(t.reason()).contains("GENERIC").contains("className");
-            }),
-
-        REJECT_GENERIC_WITH_SQL_STATE(
-            "GENERIC with sqlState → UnclassifiedType",
-            """
-            type BadError @error(handlers: [{handler: GENERIC, className: "com.example.Ex", sqlState: "23503"}]) {
-                path: [String!]!
-                message: String!
-            }
-            type Query { err: BadError }
-            """,
-            schema -> {
-                var t = (UnclassifiedType) schema.type("BadError");
-                assertThat(t.reason()).contains("GENERIC").contains("sqlState");
-            }),
-
-        REJECT_GENERIC_WITH_CODE(
-            "GENERIC with code → UnclassifiedType",
-            """
-            type BadError @error(handlers: [{handler: GENERIC, className: "com.example.Ex", code: "1"}]) {
-                path: [String!]!
-                message: String!
-            }
-            type Query { err: BadError }
-            """,
-            schema -> {
-                var t = (UnclassifiedType) schema.type("BadError");
-                assertThat(t.reason()).contains("GENERIC").contains("code");
-            }),
-
         REJECT_DATABASE_WITH_BOTH_DISCRIMINATORS(
             "DATABASE with both sqlState and code → UnclassifiedType",
             """
@@ -4870,66 +4713,6 @@ class GraphitronSchemaBuilderTest {
                 assertThat(t.reason()).contains("VALIDATION").contains("className");
             }),
 
-        REJECT_VALIDATION_WITH_SQL_STATE(
-            "VALIDATION with sqlState → UnclassifiedType",
-            """
-            type BadError @error(handlers: [{handler: VALIDATION, sqlState: "23503"}]) {
-                path: [String!]!
-                message: String!
-            }
-            type Query { err: BadError }
-            """,
-            schema -> {
-                var t = (UnclassifiedType) schema.type("BadError");
-                assertThat(t.reason()).contains("VALIDATION").contains("sqlState");
-            }),
-
-        REJECT_VALIDATION_WITH_CODE(
-            "VALIDATION with code → UnclassifiedType",
-            """
-            type BadError @error(handlers: [{handler: VALIDATION, code: "1"}]) {
-                path: [String!]!
-                message: String!
-            }
-            type Query { err: BadError }
-            """,
-            schema -> {
-                var t = (UnclassifiedType) schema.type("BadError");
-                assertThat(t.reason()).contains("VALIDATION").contains("code");
-            }),
-
-        REJECT_VALIDATION_WITH_DESCRIPTION(
-            "VALIDATION with description → UnclassifiedType",
-            """
-            type BadError @error(handlers: [{handler: VALIDATION, description: "input invalid"}]) {
-                path: [String!]!
-                message: String!
-            }
-            type Query { err: BadError }
-            """,
-            schema -> {
-                // The validator emits one error per violation, each carrying that violation's
-                // own interpolated message, so a single authored string has no grain to land at.
-                // The rejection points the author at the constraint annotation's own attribute.
-                var t = (UnclassifiedType) schema.type("BadError");
-                assertThat(t.reason()).contains("VALIDATION").contains("description")
-                    .contains("constraint annotation's 'message' attribute");
-            }),
-
-        REJECT_VALIDATION_WITH_MATCHES(
-            "VALIDATION with matches → UnclassifiedType",
-            """
-            type BadError @error(handlers: [{handler: VALIDATION, matches: "foo"}]) {
-                path: [String!]!
-                message: String!
-            }
-            type Query { err: BadError }
-            """,
-            schema -> {
-                var t = (UnclassifiedType) schema.type("BadError");
-                assertThat(t.reason()).contains("VALIDATION").contains("matches");
-            }),
-
         REJECT_MISSING_PATH_FIELD(
             "@error type missing 'path' field → UnclassifiedType",
             """
@@ -4941,44 +4724,9 @@ class GraphitronSchemaBuilderTest {
             schema -> assertThat(((UnclassifiedType) schema.type("BadError")).reason())
                 .contains("path")),
 
-        REJECT_MISSING_MESSAGE_FIELD(
-            "@error type missing 'message' field → UnclassifiedType",
-            """
-            type BadError @error(handlers: [{handler: GENERIC, className: "com.example.Ex"}]) {
-                path: [String!]!
-            }
-            type Query { err: BadError }
-            """,
-            schema -> assertThat(((UnclassifiedType) schema.type("BadError")).reason())
-                .contains("message")),
-
         // The `@error with a field beyond path/message -> ErrorType` admission nuance lives in
         // the spec-by-example corpus (the `error-type` corpus document's ExtraFieldError).
         // This enum keeps the slot-asserting ErrorTypeCase rows and the projection test below.
-
-        REJECT_WRONG_PATH_SHAPE(
-            "@error type with path: String (not [String!]!) → UnclassifiedType",
-            """
-            type BadError @error(handlers: [{handler: GENERIC, className: "com.example.Ex"}]) {
-                path: String
-                message: String!
-            }
-            type Query { err: BadError }
-            """,
-            schema -> assertThat(((UnclassifiedType) schema.type("BadError")).reason())
-                .contains("path").contains("[String!]!")),
-
-        REJECT_WRONG_MESSAGE_SHAPE(
-            "@error type with message: String (nullable, not String!) → UnclassifiedType",
-            """
-            type BadError @error(handlers: [{handler: GENERIC, className: "com.example.Ex"}]) {
-                path: [String!]!
-                message: String
-            }
-            type Query { err: BadError }
-            """,
-            schema -> assertThat(((UnclassifiedType) schema.type("BadError")).reason())
-                .contains("message").contains("String!")),
 
         REJECT_GENERIC_WITH_UNRESOLVABLE_CLASS_NAME(
             "GENERIC with className that cannot be loaded on the classifier classpath → UnclassifiedType",
@@ -5024,56 +4772,6 @@ class GraphitronSchemaBuilderTest {
                 assertThat(t.reason())
                     .contains("java.lang.String")
                     .contains("Throwable");
-            }),
-
-        // @field(name:) parse rejections on the @error surface.
-        REJECT_BLANK_FIELD_DIRECTIVE_ON_EXTRA_FIELD(
-            "extra field with @field(name: \"\") (blank) → UnclassifiedType",
-            """
-            type BadError @error(handlers: [{handler: GENERIC, className: "java.lang.RuntimeException"}]) {
-                path: [String!]!
-                message: String!
-                detail: String @field(name: "")
-            }
-            type Query { err: BadError }
-            """,
-            schema -> {
-                var t = (UnclassifiedType) schema.type("BadError");
-                assertThat(t.reason())
-                    .contains("detail")
-                    .contains("blank");
-            }),
-
-        REJECT_FIELD_DIRECTIVE_ON_PATH(
-            "@field on 'path' → UnclassifiedType (path is populated by Graphitron)",
-            """
-            type BadError @error(handlers: [{handler: GENERIC, className: "java.lang.RuntimeException"}]) {
-                path: [String!]! @field(name: "somethingElse")
-                message: String!
-            }
-            type Query { err: BadError }
-            """,
-            schema -> {
-                var t = (UnclassifiedType) schema.type("BadError");
-                assertThat(t.reason())
-                    .contains("@field")
-                    .contains("path");
-            }),
-
-        REJECT_FIELD_DIRECTIVE_ON_MESSAGE(
-            "@field on 'message' → UnclassifiedType (message is populated by Graphitron)",
-            """
-            type BadError @error(handlers: [{handler: GENERIC, className: "java.lang.RuntimeException"}]) {
-                path: [String!]!
-                message: String! @field(name: "somethingElse")
-            }
-            type Query { err: BadError }
-            """,
-            schema -> {
-                var t = (UnclassifiedType) schema.type("BadError");
-                assertThat(t.reason())
-                    .contains("@field")
-                    .contains("message");
             });
 
         // This enum keeps the slot-asserting ErrorTypeCase rows and the projection test below.
@@ -5386,7 +5084,7 @@ class GraphitronSchemaBuilderTest {
         ENTITY_QUERY_FIELD(
             "field named '_entities' has no special handling; the store's whole, as any root over no one table",
             """
-            scalar _Any
+            scalar _Any @scalarType(scalar: "graphql.scalars.ExtendedScalars.GraphQLBigDecimal")
             union _Entity = Film
             type Film @table(name: "film") { title: String }
             type Query { _entities(representations: [_Any!]!): [_Entity]! }
@@ -6595,248 +6293,6 @@ class GraphitronSchemaBuilderTest {
     @EnumSource(EnumTypeCase.class)
     void enumTypeClassification(EnumTypeCase tc) {
         tc.assertions.accept(build(tc.sdl));
-    }
-
-    // ===== Case-insensitive type-name collision =====
-
-    enum CaseInsensitiveTypeClashCase implements ClassificationCase {
-        SDL_VS_SDL(
-            "two SDL types differing only in case keep their classified verdict; the collision surfaces "
-                + "as full-group validation diagnostics (R317 slice 5; was demote-to-UnclassifiedType)",
-            """
-            type Poengklasse @table(name: "film") { v: String }
-            type poengklasse @table(name: "film") { v: String }
-            type Query { a: Poengklasse b: poengklasse }
-            """,
-            (schema, sdl) -> {
-                // The case-fold collision does not demote; verdicts stay real and the
-                // collision rides the validation channel.
-                assertThat(schema.type("Poengklasse")).isNotInstanceOf(UnclassifiedType.class);
-                assertThat(schema.type("poengklasse")).isNotInstanceOf(UnclassifiedType.class);
-                var errors = new GraphitronSchemaValidator().validate(schema);
-                assertThat(errors)
-                    .filteredOn(e -> e.message().contains("case-insensitively"))
-                    .extracting(ValidationError::kind, ValidationError::message)
-                    .containsExactlyInAnyOrder(
-                        tuple(RejectionKind.INVALID_SCHEMA,
-                            "Type 'Poengklasse': collides case-insensitively with 'Poengklasse', 'poengklasse'"
-                                + "; rename one of the colliding types (case-only differences are not portable across case-insensitive filesystems)"),
-                        tuple(RejectionKind.INVALID_SCHEMA,
-                            "Type 'poengklasse': collides case-insensitively with 'Poengklasse', 'poengklasse'"
-                                + "; rename one of the colliding types (case-only differences are not portable across case-insensitive filesystems)"));
-            }),
-
-        SYNTH_VS_SYNTH(
-            "two @asConnection carriers whose synth Connection-names differ only in case demote both",
-            """
-            type Item @table(name: "film") { v: String }
-            type Query {
-                foo: [Item!]! @asConnection(connectionName: "FooConnection")
-                bar: [Item!]! @asConnection(connectionName: "fooConnection")
-            }
-            """,
-            (schema, sdl) -> {
-                assertThat(schema.type("FooConnection")).isNotInstanceOf(UnclassifiedType.class);
-                assertThat(schema.type("fooConnection")).isNotInstanceOf(UnclassifiedType.class);
-                var errors = new GraphitronSchemaValidator().validate(schema);
-                assertThat(errors)
-                    .filteredOn(e -> e.message().contains("case-insensitively"))
-                    .extracting(ValidationError::kind, ValidationError::message)
-                    .contains(
-                        tuple(RejectionKind.INVALID_SCHEMA,
-                            "Type 'FooConnection': synthesised connection type collides case-insensitively with 'FooConnection', 'fooConnection'"
-                                + "; rename the source field or set @asConnection(connectionName: \"...\") to a name that is unique under case-folding"),
-                        tuple(RejectionKind.INVALID_SCHEMA,
-                            "Type 'fooConnection': synthesised connection type collides case-insensitively with 'FooConnection', 'fooConnection'"
-                                + "; rename the source field or set @asConnection(connectionName: \"...\") to a name that is unique under case-folding"));
-                // Synthesised Connection's SourceLocation pins at the @asConnection carrier
-                // field. preludeLineCount accounts for directives.graphqls + the Node-interface
-                // line the test helper prepends; line 3 of the user SDL is the `foo` carrier and
-                // line 4 is `bar`. Column 5 is "    foo:" (4-space indent + 1-indexed column).
-                int preludeLines = TestSchemaHelper.preludeLineCount(sdl);
-                var fooErr = errors.stream()
-                    .filter(e -> e.coordinate().equals("FooConnection") && e.message().contains("case-insensitively"))
-                    .findFirst().orElseThrow();
-                assertThat(fooErr.location()).isNotNull();
-                assertThat(fooErr.location().getLine()).isEqualTo(preludeLines + 3);
-                assertThat(fooErr.location().getColumn()).isEqualTo(5);
-                var barErr = errors.stream()
-                    .filter(e -> e.coordinate().equals("fooConnection") && e.message().contains("case-insensitively"))
-                    .findFirst().orElseThrow();
-                assertThat(barErr.location()).isNotNull();
-                assertThat(barErr.location().getLine()).isEqualTo(preludeLines + 4);
-                assertThat(barErr.location().getColumn()).isEqualTo(5);
-            }),
-
-        SDL_VS_SYNTH(
-            "an SDL type whose name case-equals a synthesised Connection-name demotes both",
-            """
-            type Item @table(name: "film") { v: String }
-            type fooConnection @table(name: "film") { v: String }
-            type Query {
-                foo: [Item!]! @asConnection(connectionName: "FooConnection")
-                stash: fooConnection
-            }
-            """,
-            (schema, sdl) -> {
-                assertThat(schema.type("FooConnection")).isNotInstanceOf(UnclassifiedType.class);
-                assertThat(schema.type("fooConnection")).isNotInstanceOf(UnclassifiedType.class);
-                var errors = new GraphitronSchemaValidator().validate(schema);
-                var clashMessages = errors.stream()
-                    .filter(e -> e.message().contains("case-insensitively"))
-                    .map(ValidationError::message)
-                    .toList();
-                assertThat(clashMessages)
-                    .anyMatch(m -> m.startsWith("Type 'FooConnection':")
-                        && m.contains("synthesised connection type")
-                        && m.contains("'FooConnection'") && m.contains("'fooConnection'"))
-                    .anyMatch(m -> m.startsWith("Type 'fooConnection':")
-                        && m.contains("collides case-insensitively")
-                        && m.contains("'FooConnection'") && m.contains("'fooConnection'"));
-                // Synth-Connection side carries the @asConnection carrier-field location;
-                // SDL side carries its own parse location.
-                var synthErr = errors.stream()
-                    .filter(e -> e.coordinate().equals("FooConnection") && e.message().contains("case-insensitively"))
-                    .findFirst().orElseThrow();
-                assertThat(synthErr.location()).isNotNull();
-                assertThat(synthErr.location().getColumn()).isEqualTo(5);
-                var sdlErr = errors.stream()
-                    .filter(e -> e.coordinate().equals("fooConnection") && e.message().contains("case-insensitively"))
-                    .findFirst().orElseThrow();
-                assertThat(sdlErr.location()).isNotNull();
-            }),
-
-        SYNTH_EDGE_VS_SDL(
-            "an SDL type case-equal to a synthesised Edge name demotes both via the SYNTH_EDGE origin arm",
-            """
-            type Item @table(name: "film") { v: String }
-            type fooConnectionEdge @table(name: "film") { v: String }
-            type Query {
-                foo: [Item!]! @asConnection(connectionName: "FooConnection")
-                stash: fooConnectionEdge
-            }
-            """,
-            (schema, sdl) -> {
-                assertThat(schema.type("FooConnectionEdge")).isNotInstanceOf(UnclassifiedType.class);
-                assertThat(schema.type("fooConnectionEdge")).isNotInstanceOf(UnclassifiedType.class);
-                var errors = new GraphitronSchemaValidator().validate(schema);
-                var clashMessages = errors.stream()
-                    .filter(e -> e.message().contains("case-insensitively"))
-                    .map(ValidationError::message)
-                    .toList();
-                assertThat(clashMessages)
-                    .anyMatch(m -> m.startsWith("Type 'FooConnectionEdge':")
-                        && m.contains("synthesised edge type")
-                        && m.contains("'FooConnectionEdge'") && m.contains("'fooConnectionEdge'"))
-                    .anyMatch(m -> m.startsWith("Type 'fooConnectionEdge':")
-                        && m.contains("collides case-insensitively")
-                        && m.contains("'FooConnectionEdge'") && m.contains("'fooConnectionEdge'"));
-                // Synth-Edge side carries the @asConnection carrier-field location;
-                // SDL side carries its own parse location.
-                var synthErr = errors.stream()
-                    .filter(e -> e.coordinate().equals("FooConnectionEdge") && e.message().contains("case-insensitively"))
-                    .findFirst().orElseThrow();
-                assertThat(synthErr.location()).isNotNull();
-                assertThat(synthErr.location().getColumn()).isEqualTo(5);
-                var sdlErr = errors.stream()
-                    .filter(e -> e.coordinate().equals("fooConnectionEdge") && e.message().contains("case-insensitively"))
-                    .findFirst().orElseThrow();
-                assertThat(sdlErr.location()).isNotNull();
-            }),
-
-        SYNTH_PAGE_INFO_VS_SDL(
-            "an SDL type case-equal to the synthesised PageInfo demotes both via the SYNTH_PAGE_INFO origin arm",
-            """
-            type Item @table(name: "film") { v: String }
-            type pageInfo @table(name: "film") { v: String }
-            type Query {
-                foo: [Item!]! @asConnection
-                stash: pageInfo
-            }
-            """,
-            (schema, sdl) -> {
-                assertThat(schema.type("PageInfo")).isNotInstanceOf(UnclassifiedType.class);
-                assertThat(schema.type("pageInfo")).isNotInstanceOf(UnclassifiedType.class);
-                var errors = new GraphitronSchemaValidator().validate(schema);
-                var clashMessages = errors.stream()
-                    .filter(e -> e.message().contains("case-insensitively"))
-                    .map(ValidationError::message)
-                    .toList();
-                assertThat(clashMessages)
-                    .anyMatch(m -> m.startsWith("Type 'PageInfo':")
-                        && m.contains("synthesised PageInfo type")
-                        && m.contains("'PageInfo'") && m.contains("'pageInfo'"))
-                    .anyMatch(m -> m.startsWith("Type 'pageInfo':")
-                        && m.contains("collides case-insensitively")
-                        && m.contains("'PageInfo'") && m.contains("'pageInfo'"));
-                // Synth-PageInfo deliberately has null location. A single PageInfo serves
-                // every connection in the schema, so no carrier site is the actionable one; the
-                // SDL member's parse location anchors the diagnostic.
-                var synthErr = errors.stream()
-                    .filter(e -> e.coordinate().equals("PageInfo") && e.message().contains("case-insensitively"))
-                    .findFirst().orElseThrow();
-                assertThat(synthErr.location()).isNull();
-                var sdlErr = errors.stream()
-                    .filter(e -> e.coordinate().equals("pageInfo") && e.message().contains("case-insensitively"))
-                    .findFirst().orElseThrow();
-                assertThat(sdlErr.location()).isNotNull();
-            }),
-
-        THREE_WAY_GROUP(
-            "three case-equivalent SDL types each surface a ValidationError naming all three",
-            """
-            type Foo @table(name: "film") { v: String }
-            type FOO @table(name: "film") { v: String }
-            type foo @table(name: "film") { v: String }
-            type Query { a: Foo b: FOO c: foo }
-            """,
-            (schema, sdl) -> {
-                assertThat(schema.type("Foo")).isNotInstanceOf(UnclassifiedType.class);
-                assertThat(schema.type("FOO")).isNotInstanceOf(UnclassifiedType.class);
-                assertThat(schema.type("foo")).isNotInstanceOf(UnclassifiedType.class);
-                var errors = new GraphitronSchemaValidator().validate(schema);
-                var clashMessages = errors.stream()
-                    .filter(e -> e.message().contains("case-insensitively"))
-                    .map(ValidationError::message)
-                    .toList();
-                // Every member's message names the full collision group.
-                assertThat(clashMessages).hasSize(3)
-                    .allMatch(m -> m.contains("'Foo'") && m.contains("'FOO'") && m.contains("'foo'"));
-                assertThat(clashMessages).anyMatch(m -> m.startsWith("Type 'Foo':"));
-                assertThat(clashMessages).anyMatch(m -> m.startsWith("Type 'FOO':"));
-                assertThat(clashMessages).anyMatch(m -> m.startsWith("Type 'foo':"));
-            }),
-
-        NO_CLASH_BASELINE(
-            "distinct type names without case-equivalence produce no collision diagnostics",
-            """
-            type Foo @table(name: "film") { v: String }
-            type Bar @table(name: "film") { v: String }
-            type Query { a: Foo b: Bar }
-            """,
-            (schema, sdl) -> {
-                assertThat(schema.type("Foo")).isNotInstanceOf(UnclassifiedType.class);
-                assertThat(schema.type("Bar")).isNotInstanceOf(UnclassifiedType.class);
-                var errors = new GraphitronSchemaValidator().validate(schema);
-                assertThat(errors)
-                    .extracting(ValidationError::message)
-                    .noneMatch(m -> m.contains("case-insensitively"));
-            });
-
-        final String sdl;
-        final BiConsumer<GraphitronSchema, String> assertions;
-        CaseInsensitiveTypeClashCase(String description, String sdl, BiConsumer<GraphitronSchema, String> assertions) {
-            this.sdl = sdl;
-            this.assertions = assertions;
-        }
-        @Override public Set<Class<?>> variants() { return Set.of(UnclassifiedType.class); }
-        @Override public String toString() { return name().toLowerCase().replace('_', ' '); }
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @EnumSource(CaseInsensitiveTypeClashCase.class)
-    void caseInsensitiveTypeClash(CaseInsensitiveTypeClashCase tc) {
-        tc.assertions.accept(build(tc.sdl), tc.sdl);
     }
 
     // ===== Helper =====

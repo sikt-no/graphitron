@@ -543,25 +543,15 @@ final class ConnectionPromoter {
      * list-element type exactly, so a client can feed {@code facetValue.value} straight back into
      * the filter; the column comes from {@code @field(name:)}.
      *
-     * <p>Malformed applications are <em>skipped</em> here, not rejected: inclusion is gated on
-     * the shared definition-keyed predicate {@link FacetFieldValidation#definitionKeyedRejection},
-     * the single home both this walk and {@code GraphitronSchemaBuilder}'s facet-misuse reduction
-     * read, so a skipped field is by construction one the reduction rejects with a named
-     * diagnostic, and this walk stays a pure projection of the valid facets.
+     * <p>An application that binds no one column, and two of one name, are the store's
+     * {@code FACET_BINDING_MALFORMED} and {@code FACET_NAME_REPEATED}, refused before this walk.
      */
     private static List<FacetSpec> facetSpecsFor(GraphQLFieldDefinition fieldDef) {
         List<FacetSpec> specs = new ArrayList<>();
-        // First occurrence wins on a duplicate facet name across this carrier's filter inputs:
-        // the synthesised <ConnName>Facets object cannot carry two same-named fields (graphql-java
-        // would refuse to build it). The duplicate itself is rejected with a named diagnostic by
-        // GraphitronSchemaBuilder's facet-misuse reduction; the dedup here only keeps synthesis
-        // from crashing before that diagnostic surfaces.
-        var seenNames = new java.util.HashSet<String>();
         for (var arg : fieldDef.getArguments()) {
             if (!(GraphQLTypeUtil.unwrapAll(arg.getType()) instanceof GraphQLInputObjectType inputType)) continue;
             for (var inputField : inputType.getFieldDefinitions()) {
                 if (!inputField.hasAppliedDirective(DIR_AS_FACET)) continue;
-                if (FacetFieldValidation.definitionKeyedRejection(inputField) != null) continue;
                 String columnName = BuildContext.argString(inputField, DIR_FIELD, ARG_NAME).orElse(null);
                 if (columnName == null) continue;
                 // Element type: for a list field the list element, otherwise the field itself.
@@ -576,7 +566,6 @@ final class ConnectionPromoter {
                 boolean valueNullable = !(elementLayer instanceof GraphQLNonNull);
                 GraphQLType leaf = GraphQLTypeUtil.unwrapAll(elementLayer);
                 if (!(leaf instanceof GraphQLNamedType named)) continue;
-                if (!seenNames.add(inputField.getName())) continue;
                 specs.add(new FacetSpec(arg.getName(), inputField.getName(), columnName,
                     named.getName(), valueNullable,
                     FacetNaming.facetValueTypeName(named.getName(), valueNullable),

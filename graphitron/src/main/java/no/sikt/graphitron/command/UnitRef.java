@@ -30,9 +30,8 @@ public record UnitRef(String packageName, String simpleName) {
      * is the position a schema-only validator mirror is in. Package-independent, so it is
      * well-defined on a ref whose package is a placeholder.
      *
-     * <p>The filesystem rationale is the same one
-     * {@link no.sikt.graphitron.model.diagnostics.Rejection.InvalidSchema.CaseFoldCollision} carries for
-     * authored type names. It is the only rationale that licenses folding a generated name: a fold
+     * <p>The filesystem rationale is the same one the store's {@code TYPE_NAME_CASE_COLLISION}
+     * carries for type names. It is the only rationale that licenses folding a generated name: a fold
      * is honest exactly where a Java identifier becomes a path segment. Minted <em>method</em> names
      * never cross that boundary, so there is no accessor here for them and none should be added.
      *

@@ -8,7 +8,6 @@ import graphql.schema.idl.SchemaParser;
 import graphql.schema.idl.TypeDefinitionRegistry;
 import no.sikt.graphitron.rewrite.model.ConnectionSynthesis;
 import no.sikt.graphitron.rewrite.model.FacetSpec;
-import no.sikt.graphitron.rewrite.model.FieldWrapper;
 import no.sikt.graphitron.rewrite.model.GraphitronType.ConnectionType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.EdgeType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.FacetsType;
@@ -681,31 +680,6 @@ class ConnectionPromoterTest {
             type Film { id: ID! }
             input FilmFilter {
                 title: String @field(name: "title")
-            }
-            type Query {
-                films(filter: FilmFilter): [Film!]! @asConnection
-            }
-            """;
-        var bctx = buildBuildContext(sdl);
-
-        promoteAll(bctx);
-
-        var conn = (ConnectionType) bctx.types.get("QueryFilmsConnection");
-        assertThat(conn.facets()).isEmpty();
-        assertThat(conn.schemaType().getFieldDefinition("facets")).isNull();
-        assertThat(bctx.types.get("QueryFilmsConnectionFacets")).isNull();
-    }
-
-    @Test
-    void malformedAsFacet_isSkippedByTheSynthesisWalk() {
-        // The walk projects only well-formed facets; each malformed application is rejected with a
-        // named build diagnostic by GraphitronSchemaBuilder's facet-misuse reduction (pipeline-tier
-        // coverage in FacetedConnectionPipelineTest), so nothing half-synthesised reaches the model.
-        String sdl = """
-            type Film { id: ID! }
-            input FilmFilter {
-                noColumn: [String!] @asFacet
-                conditionBound: [String!] @field(name: "title") @condition @asFacet
             }
             type Query {
                 films(filter: FilmFilter): [Film!]! @asConnection

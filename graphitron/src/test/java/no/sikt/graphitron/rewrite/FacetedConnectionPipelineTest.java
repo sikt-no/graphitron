@@ -14,12 +14,8 @@ import no.sikt.graphitron.model.diagnostics.ValidationError;
  * asserts that a faceted {@code @asConnection} carrier lands a populated
  * {@link GraphitronType.ConnectionType#facets()} plus the synthesised
  * {@link GraphitronType.FacetsType} / {@link GraphitronType.FacetValueType} entries; the rejection
- * half pins each misuse arm of {@code GraphitronSchemaBuilder.rejectFacetMisuse}.
- *
- * <p>Like {@link RejectNonIdNodeIdPipelineTest}, the rejection cases assert on the typed
- * {@link ValidationError} draining the schema's diagnostic channel: the misuse leaves no trace on
- * the classified model (the promoter's facet walk skips malformed applications), so the diagnostic
- * is the only surface.
+ * half pins a facet sharing its name with another filter, a diagnostic the validator drains. What a facet
+ * binds is the store's to refuse.
  */
 @PipelineTier
 class FacetedConnectionPipelineTest {
@@ -103,45 +99,6 @@ class FacetedConnectionPipelineTest {
         assertThat(schema.types().get("QueryFilmsConnectionFacets")).isNull();
     }
 
-    // ===== Rejections (definition-keyed binding checks) =====
-
-    @Test
-    void asFacetWithoutFieldDirective_rejected() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
-            input FilmFilter {
-                title: [String!] @asFacet
-            }
-            type Query {
-                films(filter: FilmFilter): [Film!]! @asConnection @defaultOrder(primaryKey: true)
-            }
-            """);
-
-        assertThat(schema.diagnostics())
-            .anyMatch(e -> e.kind() == RejectionKind.INVALID_SCHEMA
-                && e.message().contains("FilmFilter.title")
-                && e.message().contains("@asFacet requires @field(name:)"));
-    }
-
-    @Test
-    void asFacetOnConditionBoundField_rejected() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
-            input FilmFilter {
-                title: [String!] @field(name: "title") @asFacet
-                    @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "inputColumnCondition", argMapping: "filmId: title"})
-            }
-            type Query {
-                films(filter: FilmFilter): [Film!]! @asConnection @defaultOrder(primaryKey: true)
-            }
-            """);
-
-        assertThat(schema.diagnostics())
-            .anyMatch(e -> e.kind() == RejectionKind.INVALID_SCHEMA
-                && e.message().contains("FilmFilter.title")
-                && e.message().contains("remove @condition / @nodeId from the facet field"));
-    }
-
     @Test
     void asFacetOnReferenceBoundField_synthesisesTheFacet() {
         // @reference names the table the @field column is on; the facet surface depends only on
@@ -169,64 +126,6 @@ class FacetedConnectionPipelineTest {
     }
 
     @Test
-    void asFacetOnIdField_rejected() {
-        // Rejecting the ID type outright, not just @nodeId co-occurrence, keeps the rule readable
-        // off the SDL: ID is where a node-id reading can arise without a directive to point at, and
-        // a facet groups on a plain column.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
-            input FilmFilter {
-                filmId: [ID!] @field(name: "film_id") @asFacet
-            }
-            type Query {
-                films(filter: FilmFilter): [Film!]! @asConnection @defaultOrder(primaryKey: true)
-            }
-            """);
-
-        assertThat(schema.diagnostics())
-            .anyMatch(e -> e.kind() == RejectionKind.INVALID_SCHEMA
-                && e.message().contains("FilmFilter.filmId")
-                && e.message().contains("@asFacet on an ID field is not supported"));
-    }
-
-    @Test
-    void asFacetWithNodeIdCoOccurrence_rejected() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") @node { title: String }
-            input FilmFilter {
-                ids: [ID!] @nodeId(typeName: "Film") @asFacet
-            }
-            type Query {
-                films(filter: FilmFilter): [Film!]! @asConnection @defaultOrder(primaryKey: true)
-            }
-            """);
-
-        assertThat(schema.diagnostics())
-            .anyMatch(e -> e.kind() == RejectionKind.INVALID_SCHEMA
-                && e.message().contains("FilmFilter.ids")
-                && e.message().contains("remove @condition / @nodeId from the facet field"));
-    }
-
-    @Test
-    void asFacetOnInputObjectField_rejected() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
-            input TitleBox { title: String @field(name: "title") }
-            input FilmFilter {
-                nested: TitleBox @field(name: "title") @asFacet
-            }
-            type Query {
-                films(filter: FilmFilter): [Film!]! @asConnection @defaultOrder(primaryKey: true)
-            }
-            """);
-
-        assertThat(schema.diagnostics())
-            .anyMatch(e -> e.kind() == RejectionKind.INVALID_SCHEMA
-                && e.message().contains("FilmFilter.nested")
-                && e.message().contains("must mark a scalar or enum field"));
-    }
-
-    @Test
     void asFacetInputSharedWithStructuralConnection_notRejected() {
         // A structural connection carrier (declared Connection return type, @asConnection
         // alongside) never gains facets, so @asFacet is inert there per the spec's "inert at
@@ -247,27 +146,6 @@ class FacetedConnectionPipelineTest {
 
         assertThat(schema.diagnostics())
             .noneMatch(e -> e.message().contains("@asFacet"));
-    }
-
-    @Test
-    void asFacetOnNonNullField_rejected() {
-        // Phase 4 rationale: the generated filter-minus-self fragments suppress a facet's own
-        // predicate by leaving its argument unset, which requires the binding to be optional; and
-        // an always-active filter value could never show unfiltered pivot counts anyway.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
-            input FilmFilter {
-                title: [String!]! @field(name: "title") @asFacet
-            }
-            type Query {
-                films(filter: FilmFilter): [Film!]! @asConnection @defaultOrder(primaryKey: true)
-            }
-            """);
-
-        assertThat(schema.diagnostics())
-            .anyMatch(e -> e.kind() == RejectionKind.INVALID_SCHEMA
-                && e.message().contains("FilmFilter.title")
-                && e.message().contains("@asFacet requires a nullable"));
     }
 
     @Test
@@ -303,6 +181,8 @@ class FacetedConnectionPipelineTest {
             .containsExactly(new FacetSpec("filter", "title", "title", "String", false, "StringFacetValue", false));
     }
 
+    // ===== Rejection =====
+
     @Test
     void facetNameCollidingWithSiblingArgFilterField_rejected() {
         // A non-facet filter field on a sibling input arg shares the facet's name. The facet
@@ -327,30 +207,6 @@ class FacetedConnectionPipelineTest {
             .anyMatch(e -> e.kind() == RejectionKind.INVALID_SCHEMA
                 && e.message().contains("Query.films")
                 && e.message().contains("facet 'length' shares its name"));
-    }
-
-    @Test
-    void duplicateFacetNameAcrossFilterInputs_rejected() {
-        // Each facet becomes one field on the synthesised <Conn>Facets object, so two filter
-        // inputs on the same carrier cannot both facet a field named 'title'.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
-            input FilmFilterA {
-                title: [String!] @field(name: "title") @asFacet
-            }
-            input FilmFilterB {
-                title: [String!] @field(name: "title") @asFacet
-            }
-            type Query {
-                films(a: FilmFilterA, b: FilmFilterB): [Film!]!
-                    @asConnection @defaultOrder(primaryKey: true)
-            }
-            """);
-
-        assertThat(schema.diagnostics())
-            .anyMatch(e -> e.kind() == RejectionKind.INVALID_SCHEMA
-                && e.message().contains("Query.films")
-                && e.message().contains("duplicate facet field name 'title'"));
     }
 
     // ===== A non-connection consumer leaves the facet inert =====

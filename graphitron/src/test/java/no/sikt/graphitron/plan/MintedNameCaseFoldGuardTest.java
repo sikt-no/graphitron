@@ -17,9 +17,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Structural guard. A case fold over a generated name is honest in exactly one situation: where a
  * Java identifier becomes a path segment, because case-insensitive filesystems (APFS, NTFS) collapse
  * case there and two names that differ only in case would clobber each other's file. That is the
- * rationale
- * {@link no.sikt.graphitron.model.diagnostics.Rejection.InvalidSchema.CaseFoldCollision} carries for
- * authored type names, and it is the only rationale that licenses folding a minted name.
+ * rationale the store's {@code TYPE_NAME_CASE_COLLISION} carries for
+ * type names, and it is the only rationale that licenses folding a minted name.
  *
  * <p>Minted <em>unit addresses</em> cross that boundary, so the fold has one legitimate home, the
  * type that owns the address: {@link no.sikt.graphitron.command.UnitRef#foldedStem()} (what a
@@ -46,13 +45,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <h2>What the scan deliberately does not cover</h2>
  *
  * <ul>
- *   <li><em>Raw-string folds.</em>
- *       {@link no.sikt.graphitron.rewrite.GraphitronSchemaBuilder} folds authored GraphQL type names
- *       into file stems. That is the <em>same</em> boundary and the same rule over the authored
- *       population rather than the minted one, and it has its own gate in the typed
- *       {@code CaseFoldCollision} rejection. It is out of <em>scan</em> scope for a mechanical reason
- *       only: it folds a raw registry key, so no minted-name anchor appears in the statement and the
- *       scan never sees it.
  *   <li><em>Intermediate-variable evasion.</em> An anchor landed in a local and folded in a later
  *       statement escapes, the same trade the precedent guard makes. This is a tripwire against
  *       borrowing a fold by analogy, not a data-flow analysis.

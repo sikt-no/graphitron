@@ -50,7 +50,7 @@ class RejectionResidueDrainageTest {
         "ReflectionError.ReturnTypeMismatch",
         "ReflectionError.ParameterNamesMissing",
         "WireCoercionError.Assignability", "WireCoercionError.EnumConstantDivergence",
-        "Rejection.InvalidSchema.DirectiveConflict", "Rejection.InvalidSchema.CaseFoldCollision",
+        "Rejection.InvalidSchema.DirectiveConflict",
         "Rejection.InvalidSchema.Structural", "Rejection.Deferred");
 
     /**

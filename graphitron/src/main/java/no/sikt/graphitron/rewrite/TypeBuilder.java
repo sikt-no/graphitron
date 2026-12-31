@@ -1204,7 +1204,7 @@ class TypeBuilder {
             if (resolution instanceof ScalarResolution.Resolved r) {
                 return new no.sikt.graphitron.rewrite.model.GraphitronType.ScalarType(name, location, r, scalarType);
             }
-            return new UnclassifiedType(name, location, asRejection(resolution, name));
+            throw refusedScalar(resolution, name);
         }
 
         if (ScalarTypeResolver.isFederationNamespaceScalar(name)) {
@@ -1219,7 +1219,7 @@ class TypeBuilder {
             if (resolution instanceof ScalarResolution.Successful s) {
                 return new no.sikt.graphitron.rewrite.model.GraphitronType.ScalarType(name, location, s, scalarType);
             }
-            return new UnclassifiedType(name, location, asRejection(resolution, name));
+            throw refusedScalar(resolution, name);
         }
 
         if (ctx.generatedScalars.contains(name)) {
@@ -1245,13 +1245,11 @@ class TypeBuilder {
             if (resolution instanceof ScalarResolution.Successful s) {
                 return new no.sikt.graphitron.rewrite.model.GraphitronType.ScalarType(name, location, s, scalarType);
             }
-            return new UnclassifiedType(name, location, asRejection(resolution, name));
+            throw refusedScalar(resolution, name);
         }
 
-        return new UnclassifiedType(name, location, Rejection.structural(
-            "scalar '" + name + "' is not resolvable to a Java type. Add "
-                + "@" + DIR_SCALAR_TYPE + "(" + ARG_SCALAR + ": \"fully.qualified.Class.FIELD\") "
-                + "pointing at a public static final GraphQLScalarType."));
+        throw new IllegalStateException("scalar '" + name + "' has no @" + DIR_SCALAR_TYPE
+            + ", which the store refuses as SCALAR_TYPE_MISSING before the walk reads it");
     }
 
     /**
@@ -1294,45 +1292,23 @@ class TypeBuilder {
     }
 
     /**
-     * Projects a {@link ScalarResolution.Rejected} arm to a {@link Rejection} the validator
-     * surfaces alongside the rest of the type-classification rejections. Each arm carries the
-     * structured payload the per-arm LSP fix-it consumes; the prose here is the build-log surface
-     * only.
+     * What a {@code @scalarType} the store has refused before this walk reads it would say, by the code
+     * of the refusal; no accepted graph reaches it.
      */
-    private static Rejection asRejection(ScalarResolution resolution, String scalarName) {
-        return switch (resolution) {
+    private static IllegalStateException refusedScalar(ScalarResolution resolution, String scalarName) {
+        String code = switch (resolution) {
+            case ScalarResolution.Rejected.ClassNotFound ignored -> "SCALAR_TYPE_CLASS_NOT_READ";
+            case ScalarResolution.Rejected.FieldNotFound ignored -> "SCALAR_TYPE_CONSTANT_NOT_FOUND";
+            case ScalarResolution.Rejected.FieldNotAccessible ignored -> "SCALAR_TYPE_CONSTANT_NOT_FOUND";
+            case ScalarResolution.Rejected.NotAScalarType ignored -> "SCALAR_TYPE_CONSTANT_NOT_FOUND";
+            case ScalarResolution.Rejected.NullAtCodegen ignored -> "SCALAR_TYPE_INPUT_UNRESOLVED";
+            case ScalarResolution.Rejected.CoercingErased ignored -> "SCALAR_TYPE_INPUT_UNRESOLVED";
+            case ScalarResolution.Rejected.CoercingInputNotConcrete ignored -> "SCALAR_TYPE_INPUT_UNRESOLVED";
             case ScalarResolution.Successful ignored ->
-                throw new IllegalStateException("asRejection invoked on Successful");
-            case ScalarResolution.Rejected.ClassNotFound r -> throw new IllegalStateException(
-                "scalar '" + scalarName + "': @scalarType references class '" + r.fqn()
-                    + "', not on the codegen classpath, which the store refuses as"
-                    + " SCALAR_TYPE_CLASS_NOT_READ before the walk reads it");
-            case ScalarResolution.Rejected.FieldNotFound r -> throw new IllegalStateException(
-                "scalar '" + scalarName + "': @scalarType references field '" + r.fieldName()
-                    + "' on '" + r.className() + "', which does not exist, which the store refuses"
-                    + " as SCALAR_TYPE_CONSTANT_NOT_FOUND before the walk reads it");
-            case ScalarResolution.Rejected.FieldNotAccessible r -> throw new IllegalStateException(
-                "scalar '" + scalarName + "': @scalarType references '" + r.className() + "."
-                    + r.fieldName() + "', which is not public static, which the store refuses as"
-                    + " SCALAR_TYPE_CONSTANT_NOT_FOUND before the walk reads it");
-            case ScalarResolution.Rejected.NullAtCodegen r -> Rejection.structural(
-                "scalar '" + scalarName + "': @scalarType references '" + r.className() + "."
-                    + r.fieldName() + "' which evaluates to null at codegen.");
-            case ScalarResolution.Rejected.NotAScalarType r -> throw new IllegalStateException(
-                "scalar '" + scalarName + "': @scalarType references '" + r.className() + "."
-                    + r.fieldName() + "', which is not declared as a GraphQLScalarType, which the"
-                    + " store refuses as SCALAR_TYPE_CONSTANT_NOT_FOUND before the walk reads it");
-            case ScalarResolution.Rejected.CoercingErased r -> Rejection.structural(
-                "scalar '" + scalarName + "': the Coercing on '" + r.coercingClass()
-                    + "' has erased type parameters (" + r.declarationKind()
-                    + "). Declare concrete <Input, Output> parameters so the resolver can "
-                    + "recover the Java type without falling back to Object.");
-            case ScalarResolution.Rejected.CoercingInputNotConcrete r -> Rejection.structural(
-                "scalar '" + scalarName + "': the Coercing on '" + r.coercingClass()
-                    + "' declares input type '" + r.declaredInput() + "', which is not concrete: "
-                    + "it names a wildcard, type variable or Object where a concrete Java type "
-                    + "is needed. Declare a concrete type such as List<String>.");
+                throw new IllegalArgumentException("scalar '" + scalarName + "' resolves");
         };
+        return new IllegalStateException("scalar '" + scalarName + "': " + resolution
+            + ", which the store refuses as " + code + " before the walk reads it");
     }
 
     /**
@@ -1539,24 +1515,9 @@ class TypeBuilder {
         String name = objType.getName();
         SourceLocation location = locationOf(objType);
 
-        // Structural field check: every @error type declares path: [String!]! and message: String!.
-        // Extras are admitted here; the store judges each against each handler's source class.
+        // The two fields every @error type declares and a @field on either are the store's
+        // ERROR_TYPE_SHAPE, and every other field's read its ERROR_FIELD_UNREADABLE.
         List<String> rejectReasons = new ArrayList<>();
-        var pathField = objType.getFieldDefinition("path");
-        if (pathField == null) {
-            rejectReasons.add("missing required field 'path: [String!]!'");
-        } else if (!isStringNonNullListNonNull(pathField.getType())) {
-            rejectReasons.add("'path' must be declared as [String!]! (got '"
-                + GraphQLTypeUtil.simplePrint(pathField.getType()) + "')");
-        }
-        var messageField = objType.getFieldDefinition("message");
-        if (messageField == null) {
-            rejectReasons.add("missing required field 'message: String!'");
-        } else if (!isStringNonNull(messageField.getType())) {
-            rejectReasons.add("'message' must be declared as String! (got '"
-                + GraphQLTypeUtil.simplePrint(messageField.getType()) + "')");
-        }
-
         var dir = objType.getAppliedDirective(DIR_ERROR);
         var handlersArg = dir.getArgument(ARG_HANDLERS);
         Object value = handlersArg.getValue();
@@ -1568,38 +1529,11 @@ class TypeBuilder {
             if (h != null) handlers.add(h);
         }
 
-        for (var f : objType.getFieldDefinitions()) {
-            String fieldName = f.getName();
-            if ("path".equals(fieldName) || "message".equals(fieldName)) {
-                if (f.getAppliedDirective(DIR_FIELD) != null) {
-                    rejectReasons.add("@field on '" + fieldName + "' is not allowed: that field is "
-                        + "populated by Graphitron, so the directive can never take effect");
-                }
-                continue;
-            }
-            if (argString(f, DIR_FIELD, ARG_NAME).filter(String::isBlank).isPresent()) {
-                rejectReasons.add("extra field '" + fieldName + "' carries @field(name:) with a "
-                    + "blank value; give it the source-class accessor name to read, or drop the "
-                    + "directive to read by the field's own name");
-            }
-        }
-
         if (!rejectReasons.isEmpty()) {
             return new UnclassifiedType(name, location, Rejection.structural(
                 "@error type rejected: " + String.join("; ", rejectReasons)));
         }
         return new ErrorType(name, location, List.copyOf(handlers));
-    }
-
-    private static boolean isStringNonNull(GraphQLType type) {
-        if (!(type instanceof GraphQLNonNull nn)) return false;
-        return nn.getWrappedType() instanceof GraphQLScalarType st && "String".equals(st.getName());
-    }
-
-    private static boolean isStringNonNullListNonNull(GraphQLType type) {
-        if (!(type instanceof GraphQLNonNull outer)) return false;
-        if (!(outer.getWrappedType() instanceof GraphQLList list)) return false;
-        return isStringNonNull(list.getWrappedType());
     }
 
     private GraphitronType buildInputType(GraphQLInputObjectType inputType) {
@@ -1808,7 +1742,7 @@ class TypeBuilder {
      * Lifts one entry from the {@code handlers} array on an {@code @error} directive into the
      * sealed {@link ErrorType.Handler} variant matching the entry's discriminator. Returns
      * {@code null} and appends a reason to {@code rejectReasons} if the entry is unparseable or
-     * violates one of the parse-time intra-handler reject rules (the numbered rules below).
+     * breaks a rule the store does not state; an argument a kind does not read is ERROR_HANDLER_SHAPE.
      * Channel-level reject rules live with the carrier classifier; the no-fields-beyond-
      * path/message rule is applied by the caller.
      */
@@ -1831,16 +1765,9 @@ class TypeBuilder {
 
         switch (handlerType) {
             case GENERIC -> {
-                // Rule 1: GENERIC requires className.
                 if (className == null) {
-                    rejectReasons.add("@error handler {handler: GENERIC} missing required 'className'");
-                    return null;
-                }
-                // Rule 2: GENERIC ignores SQL discriminators.
-                if (sqlState != null || code != null) {
-                    rejectReasons.add("@error handler {handler: GENERIC} cannot carry 'sqlState' or 'code'"
-                        + " (those apply to DATABASE only)");
-                    return null;
+                    throw new IllegalStateException("@error handler {handler: GENERIC} names no className,"
+                        + " which the store refuses as ERROR_HANDLER_SHAPE before the walk reads it");
                 }
                 // The client exception this run emits is recognised by name: no classpath carries
                 // it before the first compile, and the generator fixes its Throwable superclass.
@@ -1859,13 +1786,13 @@ class TypeBuilder {
                     new ErrorType.ExceptionClass.ClasspathClass(className), matchesOpt, clientMessage);
             }
             case DATABASE -> {
-                // Rule 3: DATABASE cannot AND both vendor discriminators.
+                // DATABASE cannot AND both vendor discriminators.
                 if (sqlState != null && code != null) {
                     rejectReasons.add("@error handler {handler: DATABASE} cannot carry both 'sqlState' and 'code'"
                         + " (vendor-conflicting); split into two entries — one per discriminator");
                     return null;
                 }
-                // Rule 4: DATABASE no longer matches on class identity; explicit className is misleading.
+                // DATABASE no longer matches on class identity; explicit className is misleading.
                 if (className != null) {
                     rejectReasons.add("@error handler {handler: DATABASE} cannot carry 'className'"
                         + " (DATABASE matches any SQLException; use {handler: GENERIC, className: \"...\"} for class-narrowed matching)");
@@ -1879,27 +1806,11 @@ class TypeBuilder {
                 return new ErrorType.DatabaseHandler(discriminator, matchesOpt, clientMessage);
             }
             case VALIDATION -> {
-                // Rule 5: VALIDATION takes neither discriminators, nor matches, nor a client
-                // message. The tail has to be true of whichever subset fired, so it states both
-                // reasons: the pre-execution step never runs a match (which is what rules out the
-                // discriminators), and it produces one GraphQLError per ConstraintViolation, each
-                // already carrying its own interpolated message (which is what rules out
-                // 'description', and names where that authoring surface does live).
-                List<String> disallowed = new ArrayList<>();
-                if (className != null) disallowed.add("className");
-                if (sqlState != null) disallowed.add("sqlState");
-                if (code != null) disallowed.add("code");
-                if (matches != null) disallowed.add("matches");
-                if (description != null) disallowed.add("description");
-                if (!disallowed.isEmpty()) {
-                    rejectReasons.add("@error handler {handler: VALIDATION} cannot carry "
-                        + String.join(", ", disallowed)
+                if (className != null) {
+                    rejectReasons.add("@error handler {handler: VALIDATION} cannot carry className"
                         + " (validation runs as a wrapper pre-execution step against"
-                        + " jakarta.validation.Validator, matching nothing, so class identity and"
-                        + " SQL discriminators do not apply; and it emits one error per"
-                        + " constraint violation carrying that violation's own interpolated"
-                        + " message, so a single client-facing string belongs on the constraint"
-                        + " annotation's 'message' attribute, not here)");
+                        + " jakarta.validation.Validator, matching nothing, so class identity does"
+                        + " not apply)");
                     return null;
                 }
                 return new ErrorType.ValidationHandler();

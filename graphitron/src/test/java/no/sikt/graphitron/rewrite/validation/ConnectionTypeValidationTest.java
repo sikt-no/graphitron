@@ -74,44 +74,6 @@ class ConnectionTypeValidationTest {
             .isTrue();
     }
 
-    @Test
-    void structuralConnection_withTotalCountString_failsValidation() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { id: ID }
-            type FilmsConnection { edges: [FilmsEdge!]! nodes: [Film!]! pageInfo: PageInfo! totalCount: String }
-            type FilmsEdge { cursor: String! node: Film! }
-            type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: String endCursor: String }
-            type Query { films: FilmsConnection }
-            """);
-        var errors = new GraphitronSchemaValidator().validate(schema);
-        assertThat(errors)
-            .filteredOn(e -> e.coordinate().equals("FilmsConnection.totalCount"))
-            .singleElement()
-            .satisfies(e -> {
-                assertThat(e.kind()).isEqualTo(RejectionKind.INVALID_SCHEMA);
-                assertThat(e.message()).contains("must be of type 'Int'");
-                assertThat(e.message()).contains("String");
-                // Coordinate and location both point at the field, not the type.
-                assertThat(e.location()).isNotNull();
-            });
-    }
-
-    @Test
-    void structuralConnection_withTotalCountListInt_failsValidation() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { id: ID }
-            type FilmsConnection { edges: [FilmsEdge!]! nodes: [Film!]! pageInfo: PageInfo! totalCount: [Int!] }
-            type FilmsEdge { cursor: String! node: Film! }
-            type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: String endCursor: String }
-            type Query { films: FilmsConnection }
-            """);
-        var errors = new GraphitronSchemaValidator().validate(schema);
-        assertThat(errors)
-            .filteredOn(e -> e.coordinate().equals("FilmsConnection.totalCount"))
-            .singleElement()
-            .satisfies(e -> assertThat(e.kind()).isEqualTo(RejectionKind.INVALID_SCHEMA));
-    }
-
     // ===== structural edge naming =====
 
     @Test

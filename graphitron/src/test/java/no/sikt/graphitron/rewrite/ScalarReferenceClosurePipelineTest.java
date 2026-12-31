@@ -90,14 +90,13 @@ class ScalarReferenceClosurePipelineTest {
 
     /**
      * The emitted schema publishes a type nothing leads to, so its scalars are registered as any
-     * type's are, and one bound to no Java type is refused.
+     * type's are.
      */
     @Test
-    void aScalarOnlyAnUnreachedTypeNamesIsRegisteredOrRefused() {
+    void aScalarOnlyAnUnreachedTypeNamesIsRegistered() {
         var attributed = AttributedRegistry.from(new SchemaParser().parse(directivePrelude() + """
             scalar Weight @scalarType(scalar: "graphql.scalars.ExtendedScalars.GraphQLBigDecimal")
-            scalar Unbound
-            type Shelf { capacity: Weight unbound: Unbound }
+            type Shelf { capacity: Weight }
             type Film @table(name: "film") { title: String }
             type Query { films: [Film!]! @defaultOrder(primaryKey: true) }
             """));
@@ -105,11 +104,10 @@ class ScalarReferenceClosurePipelineTest {
 
         var model = GraphitronSchemaBuilder.buildBundle(attributed, assembled, FIXTURE_CTX, Set.of(), Map.of(),
             Map.of(), List.of(), Set.of(), List.of(), Set.of(), ConstructEmission.none(),
-            EnumLiteralQuery.EnumLiterals.none(), Set.of("String", "Unbound", "Weight")).model();
+            EnumLiteralQuery.EnumLiterals.none(), Set.of("String", "Weight")).model();
 
         assertThat(model.types().get("Weight")).isInstanceOf(GraphitronType.ScalarType.class);
-        assertThat(new GraphitronSchemaValidator().validate(model)).singleElement()
-            .satisfies(e -> assertThat(e.message()).contains("scalar 'Unbound'").contains("@scalarType"));
+        assertThat(new GraphitronSchemaValidator().validate(model)).isEmpty();
     }
 
     private static final RunContext FIXTURE_CTX = new RunContext(

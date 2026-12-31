@@ -30,7 +30,6 @@ import no.sikt.graphitron.model.schema.OneOfDirectiveSdl;
 import no.sikt.graphitron.model.schema.SchemaAssembly;
 import no.sikt.graphitron.rewrite.model.DomainReturnType;
 import no.sikt.graphitron.rewrite.model.MutationField;
-import no.sikt.graphitron.rewrite.model.EmitsPerTypeFile;
 import no.sikt.graphitron.rewrite.model.EntityResolution;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
@@ -41,7 +40,6 @@ import no.sikt.graphitron.rewrite.model.GraphitronType.PageInfoType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.UnclassifiedType;
 import no.sikt.graphitron.rewrite.model.DmlKind;
 import no.sikt.graphitron.model.diagnostics.Rejection;
-import no.sikt.graphitron.model.diagnostics.Rejection.InvalidSchema.CaseFoldCollision.Origin;
 import no.sikt.graphitron.rewrite.schema.federation.EntityResolutionBuilder;
 import no.sikt.graphitron.model.schema.federation.FederationSpec;
 import no.sikt.graphitron.model.schema.input.FederationLinkApplier;
@@ -51,7 +49,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -502,13 +499,8 @@ public class GraphitronSchemaBuilder {
         // schema (it resolves the forms of names whose classification does not carry one) and must
         // precede emission, so it sits here rather than beside its sibling guards below.
         rejectUnregisteredScalarReferences(ctx, rebuiltAssembled);
-        // Ordering constraint, review-only prose: runs after the walk's synthesis has registered
-        // every minted name, so synth-vs-synth Connection-name clashes are visible; the relation
-        // does not entail the ordering (the reduction reads the registry, not the relation). See
-        // rejectCaseInsensitiveTypeCollisions.
-        rejectCaseInsensitiveTypeCollisions(ctx);
         emitTableOnInputDeprecationWarnings(ctx);
-        rejectFacetMisuse(ctx, connectionSynthesis);
+        rejectFacetNamedAsFilter(ctx, connectionSynthesis);
         var classifiedFields = ctx.fieldRegistry.entries();
         Map<String, EntityResolution> entitiesByType =
             EntityResolutionBuilder.build(ctx.typeRegistry, classifiedFields, rebuiltAssembled);
@@ -1099,58 +1091,9 @@ public class GraphitronSchemaBuilder {
     }
 
     /**
-     * Rejects every type whose name collides case-insensitively with another emit-producing
-     * type. Graphitron emits one Java file per type-name stem, and GraphQL identifiers are
-     * case-sensitive ({@code type Foo} and {@code type foo} parse as distinct types); on
-     * case-insensitive filesystems (APFS, NTFS) the two map to the same filename and clobber each
-     * other. Rather than introduce a content-suffix collision strategy, we reject at build time:
-     * case-only collisions are an API-design smell, and graphitron pushes back rather than papering
-     * over.
-     *
-     * <p>One case-folded pass over {@code ctx.typeRegistry.entries()}, skipping variants that do
-     * not implement {@link EmitsPerTypeFile} ({@link
-     * no.sikt.graphitron.rewrite.model.GraphitronType.ScalarType} and {@link UnclassifiedType}).
-     * For each collision group of two or more members, every member's typed
-     * {@link Rejection.InvalidSchema.CaseFoldCollision} rejection (naming the full group plus the
-     * member's classifier-arm {@link Origin}) is registered as a build-time {@link ValidationError}
-     * on the diagnostic channel; the colliding types keep their classified verdict and the
-     * validator surfaces one error per member by draining the channel.
-     *
-     * <p>Every member is rejected (rather than first-wins) because there's no logical winner
-     * between two SDL-declared types: silently picking one would tilt the schema's public surface
-     * against the author. Synthesised Connection / Edge / PageInfo arms specialise the message to
-     * hint at the {@code @asConnection(connectionName:)} fix.
-     *
-     * <p>{@link Locale#ROOT} for the fold; GraphQL identifiers are ASCII-only per the spec rule
-     * {@code [_A-Za-z][_0-9A-Za-z]*} (no non-ASCII letters, no locale-dependent folding hazards).
-     */
-    private static void rejectCaseInsensitiveTypeCollisions(BuildContext ctx) {
-        Map<String, List<String>> groups = new LinkedHashMap<>();
-        for (var entry : ctx.typeRegistry.entries().entrySet()) {
-            if (!(entry.getValue() instanceof EmitsPerTypeFile)) continue;
-            String folded = entry.getKey().toLowerCase(Locale.ROOT);
-            groups.computeIfAbsent(folded, k -> new ArrayList<>()).add(entry.getKey());
-        }
-        for (var group : groups.values()) {
-            if (group.size() < 2) continue;
-            for (String name : group) {
-                GraphitronType existing = ctx.typeRegistry.get(name);
-                Origin origin = switch (existing) {
-                    case ConnectionType ignored -> Origin.SYNTH_CONNECTION;
-                    case EdgeType ignored -> Origin.SYNTH_EDGE;
-                    case PageInfoType ignored -> Origin.SYNTH_PAGE_INFO;
-                    default -> Origin.SDL;
-                };
-                ctx.addDiagnostic(ValidationError.forType(name,
-                    Rejection.caseFoldCollision(group, origin), existing.location()));
-            }
-        }
-    }
-
-    /**
      * The actionable tier of the {@code @table}-on-input deprecation signal. Walks every
      * {@code INPUT_OBJECT} that declares {@code @table} (read off {@code ctx.schema} applied
-     * directives, like {@link #rejectFacetMisuse}) and emits a non-fatal
+     * directives) and emits a non-fatal
      * {@link BuildWarning.NoRule} advisory per usage. No input is carved out: DELETE, INSERT, and
      * UPDATE all have field-relative write-target paths, so the warning fires on every
      * author-written {@code @table} input and names the per-verb replacement explicitly.
@@ -1236,94 +1179,41 @@ public class GraphitronSchemaBuilder {
     }
 
     /**
-     * Rejects every misused {@code @asFacet} application. The rejection split follows a
-     * definition-keyed / use-keyed axis: the binding checks (a facet must be a plain
-     * {@code @field}-bound scalar/enum column, optionally through {@code @reference};
-     * {@code @condition} / {@code @nodeId} bindings and {@code ID} fields are unsupported) are
-     * authored-directive facts at the input type's member coordinate. Whether a facet surfaces
-     * anywhere, whether the connection surfacing it is one the facet aggregate is generated for,
-     * and whether that connection can count a {@code @reference} facet, are the store's defects
-     * ({@code FACET_SURFACED_NOWHERE}, {@code FACETED_CONNECTION_UNSUPPORTED} and its siblings),
-     * judged per producing occurrence and stopping the build before this walk runs.
-     *
-     * <p>Rejecting {@code ID} fields outright, rather than only {@code @nodeId} co-occurrence,
-     * keeps the rule readable off the SDL: an {@code ID} field is where a node-id reading can arise
-     * without a directive to point at, and a facet groups on a plain column. A narrower rule
-     * would have to re-derive which readings are node ids to say which {@code ID} fields are
-     * admissible.
-     *
-     * <p>The carrier scan is sourced off the connection-synthesis relation's directive-driven
-     * rows (the validator mirrors the classifier: exactly the carriers the walk promoted are the
-     * carriers whose filter inputs can surface facets), while the per-application binding checks
-     * still read {@code ctx.schema} applied directives, like {@link #emitTableOnInputDeprecationWarnings}: the
-     * promoter's facet walk skips malformed applications, so they leave no trace on the
-     * classified model. Registers build-time diagnostics on the shared channel that
-     * {@link GraphitronSchemaValidator} drains; it demotes no verdict.
+     * Rejects a facet sharing its name with another filter of the connection surfacing it, at the
+     * carrier. Nothing emitted needs it, a facet being keyed by its filter's coordinate and each local
+     * named apart; it stands as a rule the store does not have. What an {@code @asFacet} binds, and
+     * two facets of one name, are its {@code FACET_BINDING_MALFORMED} and {@code FACET_NAME_REPEATED}.
      */
-    private static void rejectFacetMisuse(BuildContext ctx, ConnectionSynthesisRelation connectionSynthesis) {
-        // Per directive-driven carrier: its facet names, unique across its filter surface.
+    private static void rejectFacetNamedAsFilter(BuildContext ctx, ConnectionSynthesisRelation connectionSynthesis) {
         for (var row : connectionSynthesis.rows().values()) {
             if (!(row instanceof no.sikt.graphitron.rewrite.model.ConnectionSynthesis.DirectiveDriven)) {
                 continue;
             }
             var obj = (GraphQLObjectType) ctx.schema.getType(row.parentTypeName());
             var field = obj.getFieldDefinition(row.fieldName());
-            {
-                String carrierCoordinate = obj.getName() + "." + field.getName();
-                var facetNamesOnCarrier = new LinkedHashSet<String>();
-                var duplicateFacetNames = new LinkedHashSet<String>();
-                var filterParamNameCounts = new LinkedHashMap<String, Integer>();
-                for (var arg : field.getArguments()) {
-                    if (GraphQLTypeUtil.unwrapAll(arg.getType()) instanceof GraphQLInputObjectType in) {
-                        // Facet labels must be unique per carrier: each becomes one field on the
-                        // synthesised <ConnName>Facets object (the promoter keeps the first and
-                        // drops repeats so synthesis cannot crash; this is the named rejection).
-                        for (var inputField : in.getFieldDefinitions()) {
-                            filterParamNameCounts.merge(inputField.getName(), 1, Integer::sum);
-                            if (!inputField.hasAppliedDirective(DIR_AS_FACET)) continue;
-                            if (!facetNamesOnCarrier.add(inputField.getName())) {
-                                duplicateFacetNames.add(inputField.getName());
-                                ctx.addDiagnostic(ValidationError.forField(carrierCoordinate,
-                                    Rejection.invalidSchema("Field '" + carrierCoordinate
-                                        + "': duplicate facet field name '" + inputField.getName()
-                                        + "' across this connection's filter inputs; each facet "
-                                        + "surfaces as one field on the synthesised facets object, "
-                                        + "so names must be unique per carrier"),
-                                    locationOf(field)));
-                            }
-                        }
-                    } else {
-                        filterParamNameCounts.merge(arg.getName(), 1, Integer::sum);
+            String carrierCoordinate = obj.getName() + "." + field.getName();
+            var facetNames = new LinkedHashSet<String>();
+            var filterNameCounts = new LinkedHashMap<String, Integer>();
+            for (var arg : field.getArguments()) {
+                if (GraphQLTypeUtil.unwrapAll(arg.getType()) instanceof GraphQLInputObjectType in) {
+                    for (var inputField : in.getFieldDefinitions()) {
+                        filterNameCounts.merge(inputField.getName(), 1, Integer::sum);
+                        if (inputField.hasAppliedDirective(DIR_AS_FACET)) facetNames.add(inputField.getName());
                     }
-                }
-                // A facet's name must be unique across the carrier's whole filter surface
-                // (sibling input args' fields and top-level arguments): the facet fragments and
-                // the generated condition method both key parameters by name, so a same-named
-                // non-facet filter is irreducibly ambiguous at the emission boundary.
-                for (var facetName : facetNamesOnCarrier) {
-                    if (duplicateFacetNames.contains(facetName)) continue;
-                    if (filterParamNameCounts.getOrDefault(facetName, 0) > 1) {
-                        ctx.addDiagnostic(ValidationError.forField(carrierCoordinate,
-                            Rejection.invalidSchema("Field '" + carrierCoordinate + "': facet '"
-                                + facetName + "' shares its name with another filter argument or "
-                                + "filter-input field on this connection; v1 requires a facet's "
-                                + "name to be unique across the carrier's whole filter surface. "
-                                + "Rename one of them"),
-                            locationOf(field)));
-                    }
+                } else {
+                    filterNameCounts.merge(arg.getName(), 1, Integer::sum);
                 }
             }
-        }
-        for (var type : ctx.schema.getAllTypesAsList()) {
-            if (!(type instanceof GraphQLInputObjectType input)) continue;
-            for (var field : input.getFieldDefinitions()) {
-                if (!field.hasAppliedDirective(DIR_AS_FACET)) continue;
-                String reason = FacetFieldValidation.definitionKeyedRejection(field);
-                if (reason == null) continue;
-                String coordinate = input.getName() + "." + field.getName();
-                ctx.addDiagnostic(ValidationError.forField(coordinate,
-                    Rejection.invalidSchema("Field '" + coordinate + "': " + reason),
-                    locationOf(field)));
+            for (var facetName : facetNames) {
+                if (filterNameCounts.get(facetName) > 1) {
+                    ctx.addDiagnostic(ValidationError.forField(carrierCoordinate,
+                        Rejection.invalidSchema("Field '" + carrierCoordinate + "': facet '"
+                            + facetName + "' shares its name with another filter argument or "
+                            + "filter-input field on this connection; v1 requires a facet's "
+                            + "name to be unique across the carrier's whole filter surface. "
+                            + "Rename one of them"),
+                        locationOf(field)));
+                }
             }
         }
     }

@@ -305,7 +305,7 @@ public class GraphitronSchemaValidator {
     private void validateType(GraphitronType type, Map<String, GraphitronType> types, List<ValidationError> errors) {
         switch (type) {
             case no.sikt.graphitron.rewrite.model.GraphitronType.TableType t          -> validateTableType(t, errors);
-            case no.sikt.graphitron.rewrite.model.GraphitronType.NodeType t           -> validateNodeType(t, errors);
+            case no.sikt.graphitron.rewrite.model.GraphitronType.NodeType t           -> {} // an unresolved table or key column, and a key column holding an array, are the store's
             case no.sikt.graphitron.rewrite.model.GraphitronType.ResultType t         -> validateResultType(t, errors);
             case no.sikt.graphitron.rewrite.model.GraphitronType.RootType t           -> validateRootType(t, errors);
             case no.sikt.graphitron.rewrite.model.GraphitronType.TableInterfaceType t -> validateTableInterfaceType(t, errors);
@@ -313,7 +313,7 @@ public class GraphitronSchemaValidator {
             case no.sikt.graphitron.rewrite.model.GraphitronType.UnionType t          -> validateUnionType(t, errors);
             case no.sikt.graphitron.rewrite.model.GraphitronType.ErrorType t          -> {} // no structural validation needed
             case no.sikt.graphitron.rewrite.model.GraphitronType.InputType t          -> validateInputType(t, types, errors);
-            case no.sikt.graphitron.rewrite.model.GraphitronType.ConnectionType t     -> validateConnectionType(t, errors);
+            case no.sikt.graphitron.rewrite.model.GraphitronType.ConnectionType t     -> {} // a totalCount that is no Int is the store's CONNECTION_TOTAL_COUNT_NOT_INT
             case no.sikt.graphitron.rewrite.model.GraphitronType.EdgeType t           -> {} // schema form always present: structural edges reference the declared edges-element type, synthesised edges are built
 
             case no.sikt.graphitron.rewrite.model.GraphitronType.PageInfoType t       -> {} // structural validation is a downstream concern
@@ -450,23 +450,6 @@ public class GraphitronSchemaValidator {
     private void validateTableType(no.sikt.graphitron.rewrite.model.GraphitronType.TableType type, List<ValidationError> errors) {
         // Unresolved tables are caught by the builder (UnclassifiedType). Nothing more to validate here.
     }
-    private void validateNodeType(no.sikt.graphitron.rewrite.model.GraphitronType.NodeType type, List<ValidationError> errors) {
-        // Unresolved tables and unresolved @node key columns are caught by the builder (UnclassifiedType).
-        // An array-typed column used as a NodeId key column would be encoded/decoded and
-        // compared by array reference identity, so distinct rows with equal element content mis-match.
-        // Reject at validate time rather than emitting a NodeId encoder that mis-identifies at runtime.
-        for (var col : type.nodeKeyColumns()) {
-            if (CatalogRefs.columnType(col) instanceof com.palantir.javapoet.ArrayTypeName) {
-                errors.add(ValidationError.forType(
-                    type.name(),
-                    Rejection.structural("@node key column '" + col.sqlName() + "' is array-typed ("
-                        + col.columnClass() + "); array columns cannot be used as NodeId key columns "
-                        + "because Java arrays compare by reference identity, so equal-content rows would "
-                        + "fail to match. Use a scalar key column."),
-                    type.location()));
-            }
-        }
-    }
     private void validateResultType(no.sikt.graphitron.rewrite.model.GraphitronType.ResultType type, List<ValidationError> errors) {}
     private void validateRootType(no.sikt.graphitron.rewrite.model.GraphitronType.RootType type, List<ValidationError> errors) {}
     private void validateTableInterfaceType(no.sikt.graphitron.rewrite.model.GraphitronType.TableInterfaceType type, List<ValidationError> errors) {
@@ -481,36 +464,6 @@ public class GraphitronSchemaValidator {
     private void validateUnionType(no.sikt.graphitron.rewrite.model.GraphitronType.UnionType type, List<ValidationError> errors) {
         validateParticipants(type.name(), type.participants(), errors);
         // Same scoping as validateInterfaceType.
-    }
-
-    /**
-     * Connections carry an optional {@code totalCount: Int} field. When the SDL author declares
-     * the field with any non-{@code Int} scalar (or a list / object type), the build fails with a
-     * compiler-style error rather than silently mis-wiring the resolver. The synthesised path
-     * always uses {@code Int}, so it never trips this check.
-     *
-     * <p>Coordinate and location point at the field, not the containing type, so editors and the
-     * watch-mode formatter highlight the exact line the author needs to fix. The field's AST
-     * {@code FieldDefinition} carries the structural source location; on the rare programmatic
-     * path where it is absent, fall back to the type-level location.
-     */
-    private void validateConnectionType(GraphitronType.ConnectionType type, List<ValidationError> errors) {
-        var fd = type.schemaType().getFieldDefinition("totalCount");
-        if (fd == null) return;
-        // By name: the promoter adds totalCount as a reference to Int, which is not the Int instance.
-        var unwrapped = graphql.schema.GraphQLTypeUtil.unwrapNonNull(fd.getType());
-        if (!(unwrapped instanceof graphql.schema.GraphQLNamedType named && "Int".equals(named.getName()))) {
-            var def = fd.getDefinition();
-            var location = def != null && def.getSourceLocation() != null
-                ? def.getSourceLocation()
-                : type.location();
-            errors.add(new ValidationError(
-                type.name() + ".totalCount",
-            Rejection.invalidSchema("Field '" + type.name() + ".totalCount' must be of type 'Int' (got '"
-                    + graphql.schema.GraphQLTypeUtil.simplePrint(fd.getType()) + "')"),
-                location
-            ));
-        }
     }
 
     private void validateInputType(no.sikt.graphitron.rewrite.model.GraphitronType.InputType type, Map<String, GraphitronType> types, List<ValidationError> errors) {

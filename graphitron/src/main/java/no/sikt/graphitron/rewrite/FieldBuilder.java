@@ -672,31 +672,6 @@ class FieldBuilder {
         if (ctx.schema.getType(elementTypeName) instanceof GraphQLObjectType graphQLObjectType
                 && typeBuilder.isNestingEdgeTarget(elementTypeName)) {
             var wrapper = buildWrapper(fieldDef);
-            // @splitQuery asks for a batched delivery a nesting projection does not have: the
-            // type rides its host's statement as a spliced projection unit, and no launcher
-            // runs it as a separate keyed query. Surface the request as a deferred rejection on
-            // the diagnostic channel instead of demoting the verdict, so the classification and
-            // its nested subtree stay intact for the editor view while the build fails through
-            // the validator's drain. This reads the @splitQuery half of the gathered
-            // delivery-marker relation; @tenantFanOut here is covered by the tenant-binding
-            // fold's unreached-marker sweep. The shared-nesting case, where two hosts classify
-            // the same nested coordinate, collapses on addDiagnostic's value idempotence.
-            if (ctx.facts.delivery().splitQuery(fieldDef)) {
-                String producerNote = typeBuilder.resultProducerFor(elementTypeName)
-                    .map(p -> " Type '" + elementTypeName + "' is also produced (" + p.describe()
-                        + "); if the field should return the produced value rather than project"
-                        + " it off '" + parentTypeName + "', add @service, @reference, or"
-                        + " @externalField on the field.")
-                    .orElse("");
-                var diagnostic = ValidationError.forField(parentTypeName + "." + name,
-                    Rejection.deferred("@splitQuery on a nesting field is not yet supported:"
-                        + " type '" + elementTypeName + "' projects inline off the parent's"
-                        + " table row, and the batched launcher the split implies is not"
-                        + " generated. Remove @splitQuery to keep the inline projection."
-                        + producerNote),
-                    location);
-                ctx.addDiagnostic(diagnostic);
-            }
             if (expandingTypes.contains(elementTypeName)) {
                 throw new IllegalStateException("nesting type '" + elementTypeName + "' reaches itself under '"
                     + parentTypeName + "." + name + "', which the store refuses as NESTING_TYPE_REACHES_ITSELF"

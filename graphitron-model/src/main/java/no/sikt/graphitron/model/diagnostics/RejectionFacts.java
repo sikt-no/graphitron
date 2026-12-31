@@ -154,7 +154,6 @@ public final class RejectionFacts {
             case WireCoercionError e -> coded(e.lspCode());
             case Rejection.InvalidSchema.DirectiveConflict d ->
                 new TypedColumns(null, null, null, null, d.directives());
-            case Rejection.InvalidSchema.CaseFoldCollision ignored -> NONE;
             case Rejection.InvalidSchema.Structural ignored -> NONE;
             case Rejection.Deferred d ->
                 new TypedColumns(null, null, null, stubKeyOf(d.stubKey()), List.of());
