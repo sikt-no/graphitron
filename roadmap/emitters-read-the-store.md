@@ -2414,6 +2414,27 @@ generated Java or SQL as text.
   the generator over `defects/` to hold that it refuses with the stored defect, which is the closing
   proof of "Each group of gaps gets its stored defect". `FactExpectationTest`'s run time waits until
   the walk is gone (Alf, 2026-12-31).
+* **What the documentation and the other roadmap items say of the walk is corrected** `open`, held
+  by no session, part of this item and not left for after it (Alf, 2026-12-31: "this needs to be a
+  node in R1228 that we handle as part of this work"). Counted on 2026-12-31 by a search for the
+  walk's class names and the words for it, not read: 22 pages under `docs` outside the staged
+  roadmap, most under `architecture/explanation` (7) and `manual/how-to` (6), and 155 of the 382
+  roadmap items, 113 of them in Backlog, 21 at Spec, 7 Ready, 9 In Progress and 3 In Review. In
+  three parts. (1) The pages: one that explains the classified model, the validator, the builders or
+  the command layer as how Graphitron works is rewritten to the store, its rules and the emitters,
+  or deleted where the store's own pages say it; a manual page that quotes a refusal quotes the
+  stored defect's wording. `ArchitectureDocSymbolGuardTest` already fails a page naming a class that
+  is gone, so each deletion of a walk class is where its pages are corrected, and this part is done
+  when the guard's allowances for the walk are empty. (2) The roadmap items, each sorted one of
+  three ways: its subject is gone with the walk and it is discarded with a line in the changelog; it
+  stands and its text is restated in the store's terms; or it is already done by this item and is
+  closed against it. Items at Ready and beyond first, since a session may take one as written; the
+  Backlog in batches by theme. `RoadmapReferenceGuardTest` holds the references between items. (3)
+  What a contributor is told to read: `CLAUDE.md`, `roadmap/workflow.adoc`,
+  `development-principles.adoc`, `testing.adoc` and `code-generation-triggers.adoc` name no walk
+  class as the place a change goes. Done by the session that deletes, in the landing that deletes,
+  where the page is about the deleted class; the rest in landings of their own, none of them one per
+  page.
 * **The recompile graph is read from the store** `open`. The dev loop learns which file to rebuild
   from the store, and `PlanCompileGraph` and `FetcherEdgeRelation` go.
 * **`emit` imports no `render` class** `open`. The shared one-spelling helpers move into `emit`, the
