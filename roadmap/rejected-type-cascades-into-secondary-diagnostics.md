@@ -1,13 +1,13 @@
 ---
 id: R1137
 title: "A rejected @error type cascades into misleading diagnostics on the types around it"
-status: Ready
+status: Spec
 bucket: bug
 priority: 5
 theme: diagnostics
 depends-on: []
 created: 2026-10-30
-last-updated: 2026-10-31
+last-updated: 2026-12-31
 ---
 
 # A rejected @error type cascades into misleading diagnostics on the types around it
@@ -153,3 +153,9 @@ rule? Recommended: no, separate item, since it is a different edge and not part 
 fault.
 
 Provenance: reported by the kreg Graphitron 10 port session (fs-plattform's kreg module on 10.0.0-RC46, branch `worktree-kreg-g10` at `7858137af4`, not pushed), 2026-10-30; the reporter found it present on graphitron `origin/main` the same day.
+
+## Pulled back to Spec, 2026-12-31
+
+Was Ready; pulled back because the plan no longer matches the tree (Alf, 2026-12-31: "we should pull all stale ready items back to spec at least"). Found by reading the plan against the code, not by running anything. The goal stands. What a revision has to answer before a new sign-off:
+
+Every change site is walk code that R1228 deletes (`TypeBuilder.buildParticipantList`, `FieldBuilder.classifyFieldInner`, `GraphitronSchemaValidator`, a new `Rejection` arm), with its tests in walk test classes. The case it was filed for, a handler class in an undeclared module, is now the stored defect `CODE_CLASS_IN_UNDECLARED_MODULE`, and a stored refusal returns before the walk classifies, so it no longer cascades. What is left is an `@error` handler class that resolves to no class, which no rule judges. That is one stored defect with a fact document, and it belongs under R1228's "The `@error` handlers are stated"; once it is named there this item can be discarded into it.

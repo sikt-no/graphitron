@@ -1,13 +1,13 @@
 ---
 id: R1168
 title: "An error handler that an earlier handler shadows is reported, as a warning or an error"
-status: Ready
+status: Spec
 bucket: dx
 priority: 3
 theme: error-channel
 depends-on: [error-dispatch-matches-graphitron-9]
 created: 2026-11-11
-last-updated: 2026-11-12
+last-updated: 2026-12-31
 ---
 
 # An error handler that an earlier handler shadows is reported, as a warning or an error
@@ -237,3 +237,9 @@ The goal reads on its own: an author who declares a handler that an earlier hand
 - A pair across two member types is one detail row per union that orders them, so two types that sit together in many unions give one shadowed handler many rows. The build's message is assembled from those rows and wants a bound on how many containers it names.
 - The `diagnostic` view's entry arm reads `t.severity` twice, the second time to decide whether the stale-module hint is appended; both reads take the graph's severity.
 - R1167 went to Ready on trunk while this round was written (`a61cff94`), its order unchanged. The pickup check at the head of "The rule" stands until it lands.
+
+## Pulled back to Spec, 2026-12-31
+
+Was Ready; pulled back because the plan no longer matches the tree (Alf, 2026-12-31: "we should pull all stale ready items back to spec at least"). Found by reading the plan against the code, not by running anything. The goal stands. What a revision has to answer before a new sign-off:
+
+Its account of today is no longer true: `checkDuplicateMatchCriteria`, `ChannelRuleChecks` and `ErrorChannelWalker` are gone, and identical criteria are already the stored defect `ERRORS_FIELD_HANDLERS_REPEATED`. Decision 1 says `<disabledRules>` cannot reach a defect, and `graphitron_suppressed_defect_code` now does. `graphitron_runtime_class` and `LintSuppressionDiagnosticsParityTest`, which it relies on, are gone. The plan has to state the subtype-shadow rule beside `ERRORS_FIELD_HANDLERS_REPEATED`, redo the demotion against the suppression that exists, and drop the sections already delivered.

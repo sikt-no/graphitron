@@ -1,13 +1,13 @@
 ---
 id: R730
 title: "The javadoc reference gate reaches test sources, and the capture-API residue it missed"
-status: Ready
+status: Spec
 bucket: cleanup
 theme: tooling
 priority: 6
 depends-on: []
 created: 2026-08-19
-last-updated: 2026-08-19
+last-updated: 2026-12-31
 ---
 
 # The javadoc reference gate reaches test sources, and the capture-API residue it missed
@@ -175,3 +175,9 @@ one, rather than in a public helper.
   measured. Slice two raises the level for the test execution alone.
 - Anything about nodehood, capture strata, or the views R711 landed. The parameter is gone from the
   code that runs; what is left is prose.
+
+## Pulled back to Spec, 2026-12-31
+
+Was Ready; pulled back because the plan no longer matches the tree (Alf, 2026-12-31: "we should pull all stale ready items back to spec at least"). Found by reading the plan against the code, not by running anything. The goal stands. What a revision has to answer before a new sign-off:
+
+The gate it extends is gone: the `{@link}` check moved into javac (`-Xdoclint:reference/protected`, `1a4c16923`), so its traps and its measurement describe a plugin that no longer runs. Slice one is moot, since the import it removes has no site left and two of the files it names are deleted. Other fixes it lists sit in walk tests that R1228 deletes. What stands is the test sources, which the gate still does not cover: restate as the doclint setting on test compile, measured again.

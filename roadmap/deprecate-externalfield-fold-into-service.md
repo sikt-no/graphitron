@@ -1,13 +1,13 @@
 ---
 id: R555
 title: "Deprecate @externalField: fold the computed-field shape into @service"
-status: Ready
+status: Spec
 bucket: cleanup
 priority: 5
 theme: service
 depends-on: []
 created: 2026-07-28
-last-updated: 2026-08-06
+last-updated: 2026-12-31
 ---
 
 # Deprecate `@externalField`: fold the computed-field shape into `@service`
@@ -564,3 +564,9 @@ In order:
 
 Merging `@externalField` into `@service` is also a DDL edit once R595 ships: one `intent_` relation absorbs the other (applications of the deprecated name still capture), and the claim view's arm list, the classification-axis declaration R589 defines, changes with the merge. A ride-along consideration, not new scope.
 Context and the whole-board picture: `roadmap/audits/2026-08-06-fact-base-impact-sweep.md`.
+
+## Pulled back to Spec, 2026-12-31
+
+Was Ready; pulled back because the plan no longer matches the tree (Alf, 2026-12-31: "we should pull all stale ready items back to spec at least"). Found by reading the plan against the code, not by running anything. The goal stands. What a revision has to answer before a new sign-off:
+
+A dozen classes and relations the plan names are gone, `ServiceDirectiveResolver` among them, and what survives is walk code that R1228 deletes (`FieldBuilder`, `RecordBindingResolver`, `ExternalFieldDirectiveResolver`, `GraphitronSchemaValidator`). The store already reads `@externalField` (`scenarios/result-external-field`, `defects/external-field-expression`). And the direction is contested: R876 holds an open node that makes `@externalField` an alias of `@routine`, where this item folds it into `@service`. That needs a ruling before any revision; on it this item is either restated as store facts, stored defects and a deprecation lint, or discarded into R876's node.

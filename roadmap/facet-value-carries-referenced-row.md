@@ -1,13 +1,13 @@
 ---
 id: R1251
 title: "A facet value can carry the row its key references"
-status: Ready
+status: Spec
 bucket: feature
 priority: 5
 theme: pagination
 depends-on: [emitters-read-the-store]
 created: 2026-12-10
-last-updated: 2026-12-10
+last-updated: 2026-12-31
 ---
 
 # A facet value can carry the row its key references
@@ -175,3 +175,9 @@ Checking these brought in further changes:
 - The no-key and several-keys codes merge into `FACET_REFERENCE_KEY_UNRESOLVED`.
 - The bucket name stays generated, now on `graphitron_connection_facet`.
 - The readers to audit for a `VALUE` lift are the model-side ones.
+
+## Pulled back to Spec, 2026-12-31
+
+Was Ready; pulled back because the plan no longer matches the tree (Alf, 2026-12-31: "we should pull all stale ready items back to spec at least"). Found by reading the plan against the code, not by running anything. The goal stands. What a revision has to answer before a new sign-off:
+
+Its lift, its order and its tests are built on `graphitron_occurrence_producer_lift`, which was split into `graphitron_occurrence_source_key` and `graphitron_occurrence_lift`, with the rule files renamed to match. The value read goes on the source key and the lift states its start; the section's readers have to be audited again. It also cannot be taken while R1228's "`@asFacet` behind an authored connection type" and L3 are open.

@@ -1,13 +1,13 @@
 ---
 id: R427
 title: "Type-ahead search backed by native database indexes"
-status: Ready
+status: Spec
 bucket: architecture
 priority: 8
 theme: search
 depends-on: []
 created: 2026-07-02
-last-updated: 2026-08-06
+last-updated: 2026-12-31
 ---
 
 # Type-ahead search backed by native database indexes
@@ -1200,3 +1200,9 @@ load-bearing for the fulltext case.
 
 The supply side this item adds lands in the model store if R595 has shipped by pickup: a new region of catalog facts is a `catalog_` relation filled by the catalog capture load, a decoded graphitron directive is an `intent_` relation, and resolution failures are detection queries, because new facts land only in the store during the two-model window. Nothing else in the plan moves.
 Context and the whole-board picture: `roadmap/audits/2026-08-06-fact-base-impact-sweep.md`.
+
+## Pulled back to Spec, 2026-12-31
+
+Was Ready; pulled back because the plan no longer matches the tree (Alf, 2026-12-31: "we should pull all stale ready items back to spec at least"). Found by reading the plan against the code, not by running anything. The goal stands. What a revision has to answer before a new sign-off:
+
+The implementation sites are all walk code that R1228 deletes (`ConnectionPromoter`, `FieldBuilder.classifyArguments`, `GraphitronSchemaBuilder`, `TypeFetcherGenerator`, a slot on `QueryTableField`), validation is planned as walk diagnostics, and the precedent it cites, `QueryServiceTableField`, is gone. The plan has to state `@typeahead` as store relations, stored defects and an emitter in `emit` that owns its query. One question in the body is still marked undecided. The SQL design and the two how-to drafts stand.

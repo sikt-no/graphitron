@@ -1,12 +1,12 @@
 ---
 id: R684
 title: "fact-model doctrine: consumers share relations, not queries"
-status: Ready
+status: Spec
 bucket: architecture
 theme: classification-model
 depends-on: []
 created: 2026-08-16
-last-updated: 2026-08-17
+last-updated: 2026-12-31
 ---
 
 # fact-model doctrine: consumers share relations, not queries
@@ -215,3 +215,9 @@ Order matters: the sibling's dependency deletion, then the guard, then the doc, 
 - The planner/emitter item's "Planners share relations, not queries" section and the LSP item's
   settled note can cite the durable section instead of restating it; whether to reword them is
   left to those items.
+
+## Pulled back to Spec, 2026-12-31
+
+Was Ready; pulled back because the plan no longer matches the tree (Alf, 2026-12-31: "we should pull all stale ready items back to spec at least"). Found by reading the plan against the code, not by running anything. The goal stands. What a revision has to answer before a new sign-off:
+
+The doctrine half is delivered: `fact-model.adoc`, "One base, many views", already says each use of the store owns its query and a shared fact moves into the model. The role table is false, since `graphitron` is said to query nothing and some seventy of its classes read the store. Three classes it exempts are gone. What is left is the guard that fails a query helper shared between consumers; narrow the item to that, with the role table redone, or discard it if the guard is not wanted.

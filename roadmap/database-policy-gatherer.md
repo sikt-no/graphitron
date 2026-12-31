@@ -1,13 +1,13 @@
 ---
 id: R1184
 title: "Graphitron reads the database over a live connection: row-level security as facts, definitions on request"
-status: Ready
+status: Spec
 bucket: architecture
 priority: 4
 theme: diagnostics
 depends-on: []
 created: 2026-11-13
-last-updated: 2026-11-17
+last-updated: 2026-12-31
 ---
 
 # Graphitron reads the database over a live connection: row-level security as facts, definitions on request
@@ -748,3 +748,9 @@ Non-blocking, for the implementer:
   needs a home that reads across modules, as `RoadmapReferenceGuardTest` does.
 * The claim's `source_name` has to come from the connector, so `DatabaseConnector` names its
   credential-free source as well as opening a connection.
+
+## Pulled back to Spec, 2026-12-31
+
+Was Ready; pulled back because the plan no longer matches the tree (Alf, 2026-12-31: "we should pull all stale ready items back to spec at least"). Found by reading the plan against the code, not by running anything. The goal stands. What a revision has to answer before a new sign-off:
+
+Not walk work, and nothing of it is delivered, but the store mechanics it builds on are gone: there is no `touched_at` mark and `JooqFactCapture` has no `sweep`; a gatherer now stages, prunes by source and merges. The stamp it leaves null is no longer left null by the gatherer it copies. `FactCapture.derive` and `SessionState`, named in the reviewer's note, are gone. How `DevMojo` hands the database definition to the MCP server has to be squared with R1283 and R1310.

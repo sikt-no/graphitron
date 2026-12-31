@@ -1,13 +1,13 @@
 ---
 id: R1217
 title: "An argMapping binds a node id as sent with encoded(...)"
-status: Ready
+status: Spec
 bucket: feature
 priority: 5
 theme: service
 depends-on: []
 created: 2026-11-30
-last-updated: 2026-11-30
+last-updated: 2026-12-31
 ---
 
 # An argMapping binds a node id as sent with encoded(...)
@@ -54,3 +54,9 @@ Question 1 holds: a `@service` or `@routine` can take one `@nodeId` argument twi
 Ready once the plan says which kind the parameter takes and where an encoded pair leaves the node-id slot and its defects.
 
 Round 2 (session_01WkW2JEx1vP9zaxfdD1U8o5), 2026-11-30: sign off. The encoded pair leaves the node-id slot at the one rule that defines it, takes the existing `AS_SENT`, and is typed by the value-slot fit's `PARAMETER_MISMATCH`, which the routine fit raises too; only the two pair refusals are new. Non-blocking: if the value-slot fit or its mismatch rules exclude node ids by a test other than the slot relation, step 4's "admitted there as no node id" adjusts that test as well.
+
+## Pulled back to Spec, 2026-12-31
+
+Was Ready; pulled back because the plan no longer matches the tree (Alf, 2026-12-31: "we should pull all stale ready items back to spec at least"). Found by reading the plan against the code, not by running anything. The goal stands. What a revision has to answer before a new sign-off:
+
+A light revision. Step 4 puts both refusals in `graphitron_argmapping_pair_defect`, which is gone; pair defects are now arms of `graphitron_argmapping_pair_entry_defect_rule.sql`. And the plan says no emission is new and tests a `@routine`, while the walk still parses a `@routine`'s argMapping (`RoutineDirectiveResolver`): say whether that half waits on R1228's routine nodes or the walk's parser must tolerate the form until it goes.

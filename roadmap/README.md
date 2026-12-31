@@ -25,6 +25,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R872` | The keys say what a source owns, and the gatherer decides how to refresh it | Spec | 2026-09-25 <sub>created 2026-08-28</sub> | [plan](warm-capture-empties-unpartitioned-catalog-relations.md) |
 | `R1310` | An agent can capture any Maven project's graph and ask about it, from any directory <sub>blocked by: [store-query-mcp-tool](store-query-mcp-tool.md)</sub> | Ready | 2026-12-31 <sub>created 2026-12-30</sub> | [plan](mcp-captures-any-project.md) |
 | `R776` | An agent cannot run SQL against the fact store, only the queries we anticipated | Ready | 2026-12-31 <sub>created 2026-08-21</sub> | [plan](store-query-mcp-tool.md) |
+| `R1168` | An error handler that an earlier handler shadows is reported, as a warning or an error <sub>blocked by: [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)</sub> | Spec | 2026-12-31 <sub>created 2026-11-11</sub> | [plan](shadowed-error-handler-is-reported.md) |
 | `R1205` | An unrouted @nodeId argument under a field-level @condition(override: true) is refused, though the override suppresses the predicate a route would serve | Spec | 2026-12-01 <sub>created 2026-11-23</sub> | [plan](unrouted-nodeid-under-field-level-override-refused.md) |
 | `R1099` | Inputs navigate through output fields, and argMapping names its source <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Spec | 2026-11-03 <sub>created 2026-10-24</sub> | [plan](input-navigation-through-output-fields.md) |
 | `R816` | Refuse a routine write's first-hop condition instead of deferring it | Spec | 2026-08-24 <sub>created 2026-08-23</sub> | [plan](routine-write-reread-drops-first-hop-condition.md) |
@@ -32,29 +33,28 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R836` | The fact schema's prose is written for its author, not its reader | Spec | 2026-08-26 | [plan](fact-schema-prose-plain-language.md) |
 | `R1206` | A class in a declared dependency is nameable where the schema names it | Ready | 2026-11-24 | [plan](declared-dependency-class-nameable.md) |
 | `R838` | Agents write archeological, deliberation-narrating javadoc; the conventions and guards only cover roadmap citations | Ready | 2026-08-26 | [plan](declarative-comment-style.md) |
-| `R1168` | An error handler that an earlier handler shadows is reported, as a warning or an error <sub>blocked by: [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)</sub> | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](shadowed-error-handler-is-reported.md) |
 | `R454` | A routine write takes the shapes opptak's slice needs | In Progress | 2026-11-24 <sub>created 2026-07-09</sub> | [plan](routine-write-result-shapes.md) |
 | `R1110` | A single-valued field over a to-many path returns an arbitrary row, and @defaultOrder on it is silently ignored | In Progress | 2026-12-24 <sub>created 2026-10-27</sub> | [plan](single-field-over-to-many-path-returns-arbitrary-row.md) |
 | `R1119` | Signed voucher handover: one subgraph vouches, another grants through RLS | In Progress | 2026-12-07 <sub>created 2026-10-28</sub> | [plan](signed-reference-entities-across-subgraphs.md) |
 | `R1167` | Error-channel dispatch routes every throw where Graphitron 9 routed it | In Review | 2026-12-23 <sub>created 2026-11-11</sub> | [plan](error-dispatch-matches-graphitron-9.md) |
+| `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Spec | 2026-12-31 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
 | `R267` | No graphitron code, generated or its own, suppresses a deprecation for removal | Spec | 2026-12-30 <sub>created 2026-06-01</sub> | [plan](nodeid-encoder-deprecated-convert.md) |
 | `R881` | No write carrier reads column nullability, so a clear or a write into a NOT NULL column is only the database's to refuse | Spec | 2026-11-19 <sub>created 2026-08-31</sub> | [plan](write-carriers-never-read-column-nullability.md) |
 | `R623` | Redirect Maven output to a log file in web sessions via .mvn/maven.config | Spec | 2026-08-11 <sub>created 2026-08-10</sub> | [plan](web-session-maven-build-log.md) |
 | `R842` | Refused patterns gather in one section instead of a residue in every table | Spec | 2026-08-26 | [plan](refused-patterns-gather-in-one-section.md) |
-| `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Ready | 2026-11-17 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
 | `R1232` | @construct builds a type from the current context through argMapping <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | In Progress | 2026-12-26 <sub>created 2026-12-02</sub> | [plan](construct-builds-a-type-from-the-current-context.md) |
 | `R1235` | The fact-model page explains the store, and what is not explanation moves to the page that owns it | In Progress | 2026-12-04 <sub>created 2026-12-02</sub> | [plan](fact-model-page-explains-the-store.md) |
+| `R1251` | A facet value can carry the row its key references <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | Spec | 2026-12-31 <sub>created 2026-12-10</sub> | [plan](facet-value-carries-referenced-row.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
+| `R1137` | A rejected @error type cascades into misleading diagnostics on the types around it | Spec | 2026-12-31 <sub>created 2026-10-30</sub> | [plan](rejected-type-cascades-into-secondary-diagnostics.md) |
 | `R1296` | An @error handler can claim a message the outbox refuses <sub>blocked by: [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)</sub> | Spec | 2026-12-23 | [plan](outbox-refusal-claimed-by-error-handler.md) |
+| `R1217` | An argMapping binds a node id as sent with encoded(...) | Spec | 2026-12-31 <sub>created 2026-11-30</sub> | [plan](argmapping-binds-encoded-node-id.md) |
 | `R748` | Decouple the roadmap tool from the generator reactor | Spec | 2026-08-20 | [plan](roadmap-tool-reactor-decoupling.md) |
+| `R555` | Deprecate @externalField: fold the computed-field shape into @service | Spec | 2026-12-31 <sub>created 2026-07-28</sub> | [plan](deprecate-externalfield-fold-into-service.md) |
 | `R381` | LSP-guided @reference path authoring | Spec | 2026-08-06 <sub>created 2026-06-25</sub> | [plan](lsp-reference-path-authoring.md) |
 | `R797` | Pull diagnostics, so a client can ask, cancel, and be told to ask again | Spec | 2026-08-21 | [plan](pull-diagnostics-so-a-client-can-ask-and-cancel.md) |
 | `R1096` | Select a translated text column by the request language (Accept-Language) <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Spec | 2026-10-23 | [plan](request-language-column-selection.md) |
 | `R810` | Transitional surfaces say so where a reader arrives, and say why | Spec | 2026-08-22 | [plan](transitional-surfaces-say-so.md) |
-| `R1251` | A facet value can carry the row its key references <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | Ready | 2026-12-10 | [plan](facet-value-carries-referenced-row.md) |
-| `R1137` | A rejected @error type cascades into misleading diagnostics on the types around it | Ready | 2026-10-31 <sub>created 2026-10-30</sub> | [plan](rejected-type-cascades-into-secondary-diagnostics.md) |
-| `R1217` | An argMapping binds a node id as sent with encoded(...) | Ready | 2026-11-30 | [plan](argmapping-binds-encoded-node-id.md) |
-| `R555` | Deprecate @externalField: fold the computed-field shape into @service | Ready | 2026-08-06 <sub>created 2026-07-28</sub> | [plan](deprecate-externalfield-fold-into-service.md) |
 | `R1303` | Whether a capture finished is stated, not worked out from two timestamps | Ready | 2026-12-31 <sub>created 2026-12-26</sub> | [plan](unfinished-capture-is-stated-not-inferred.md) |
 | `R1131` | A clean build runs in under five minutes <sub>blocked by: [tests-read-shared-fact-stores](tests-read-shared-fact-stores.md)</sub> | In Progress | 2026-12-31 <sub>created 2026-10-30</sub> | [plan](clean-build-under-five-minutes.md) |
 | `R1160` | Every schema a test captures is a fact document, and the test strategy is rebuilt on them | In Progress | 2026-12-02 <sub>created 2026-11-06</sub> | [plan](tests-read-shared-fact-stores.md) |
@@ -62,15 +62,15 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1113` | @outbox: emit a transactional outbox message in the mutation field transaction | In Review | 2026-11-19 <sub>created 2026-10-27</sub> | [plan](transactional-outbox-directive.md) |
 | `R534` | An explicit null for a NOT NULL column survives a later plain value in a service's jOOQ record | In Review | 2026-11-23 <sub>created 2026-07-25</sub> | [plan](record-key-decode-null-write-erasure.md) |
 | `R1308` | A session asks who writes and reads a relation or a column of the fact store, instead of grepping for its name | Spec | 2026-12-31 <sub>created 2026-12-29</sub> | [plan](relation-lookup-for-agents.md) |
-| `R730` | The javadoc reference gate reaches test sources, and the capture-API residue it missed | Ready | 2026-08-19 | [plan](capture-api-residue-after-nodehood-move.md) |
+| `R730` | The javadoc reference gate reaches test sources, and the capture-API residue it missed | Spec | 2026-12-31 <sub>created 2026-08-19</sub> | [plan](capture-api-residue-after-nodehood-move.md) |
 | `R92` | Surface database CHECK constraints as Jakarta validation rules | Spec | 2026-08-06 | [plan](catalog-check-constraint-validation.md) |
-| `R427` | Type-ahead search backed by native database indexes | Ready | 2026-08-06 <sub>created 2026-07-02</sub> | [plan](relevance-ranked-search.md) |
+| `R427` | Type-ahead search backed by native database indexes | Spec | 2026-12-31 <sub>created 2026-07-02</sub> | [plan](relevance-ranked-search.md) |
 | `R242` | DML payload positional input/output alignment | Spec | 2026-07-15 <sub>created 2026-05-26</sub> | [plan](dml-payload-positional-alignment.md) |
 | `R109` | How-to recipe and Sakila fixture for grouped collections via Field<Result<R>> @externalField + multiset | Spec | 2026-07-14 | [plan](list-valued-external-field-multiset.md) |
 | `R212` | IntelliJ plugin wrapping graphitron:dev LSP | Spec | 2026-07-14 <sub>created 2026-05-21</sub> | [plan](intellij-lsp-plugin.md) |
 | `R697` | Name matching is a stratum: side relations, match views, and folds nowhere else <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Spec | 2026-09-17 <sub>created 2026-08-17</sub> | [plan](name-matching-stratum.md) |
 | `R180` | Resolved accessors for record-parent column reads (recordColumnReadArgs) | Spec | 2026-07-15 <sub>created 2026-05-19</sub> | [plan](record-parent-column-read-helper.md) |
-| `R684` | fact-model doctrine: consumers share relations, not queries | Ready | 2026-08-17 <sub>created 2026-08-16</sub> | [plan](consumers-share-relations-not-queries.md) |
+| `R684` | fact-model doctrine: consumers share relations, not queries | Spec | 2026-12-31 <sub>created 2026-08-16</sub> | [plan](consumers-share-relations-not-queries.md) |
 
 ---
 
@@ -465,7 +465,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R697` [**Name matching is a stratum: side relations, match views, and folds nowhere else**](name-matching-stratum.md) — Spec, architecture, blocked by [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)
 - `R180` [**Resolved accessors for record-parent column reads (recordColumnReadArgs)**](record-parent-column-read-helper.md) — Spec
 - `R698` [**fact-model doctrine: a view carries keys and its own products, and prose only where it was captured**](views-carry-keys-not-payloads.md) — Backlog, architecture
-- `R684` [**fact-model doctrine: consumers share relations, not queries**](consumers-share-relations-not-queries.md) — Ready, architecture
+- `R684` [**fact-model doctrine: consumers share relations, not queries**](consumers-share-relations-not-queries.md) — Spec, architecture
 
 ### diagnostics
 
@@ -477,11 +477,11 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R891` [**The projection address collision splices a folded name that exists nowhere**](projection-collision-typed-arm.md) — Backlog, bug
 - `R654` [**Coordinate-level verdicts masked by reflection and binding rejections outside the @service seat**](resolver-coordinate-verdict-precedence-sweep.md) — Backlog, bug
 - `R602` [**Decide the INPUT_OBJECT locations of @record and @table: narrow or retired-location convention**](input-object-directive-locations.md) — Backlog, cleanup
-- `R1184` [**Graphitron reads the database over a live connection: row-level security as facts, definitions on request**](database-policy-gatherer.md) — Ready, architecture
+- `R1184` [**Graphitron reads the database over a live connection: row-level security as facts, definitions on request**](database-policy-gatherer.md) — Spec, architecture
 - `R931` [**Reject a synthesised Connection or Edge name that exactly collides with another registered type**](synthesised-type-exact-name-collision.md) — Backlog, bug
 - `R1172` [**A @field beside a @nodeId names a target compatible with the node**](node-id-field-target-compatible.md) — Backlog, feature
 - `R1175` [**A file rewritten back to an earlier shape stores each directive application once**](rewritten-file-duplicates-directive-application.md) — Backlog, bug
-- `R1137` [**A rejected @error type cascades into misleading diagnostics on the types around it**](rejected-type-cascades-into-secondary-diagnostics.md) — Ready, bug
+- `R1137` [**A rejected @error type cascades into misleading diagnostics on the types around it**](rejected-type-cascades-into-secondary-diagnostics.md) — Spec, bug
 - `R1176` [**An edge whose item type is declared later in the folder stores a defect or its rows, never a foreign-key failure**](edge-item-type-forward-reference.md) — Backlog, bug
 - `R236` [**BuildContext nested-input candidate-hint draws from path-origin table instead of @reference terminal table**](validator-reference-candidate-hint-terminal-table.md) — Backlog, bug
 - `R557` [**Completeness sweep for @splitQuery applications: every marker consumed, inert-by-construction, or rejected**](split-query-marker-sweep.md) — Backlog, validation
@@ -545,8 +545,8 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R1119` [**Signed voucher handover: one subgraph vouches, another grants through RLS**](signed-reference-entities-across-subgraphs.md) — In Progress, feature
 - `R1004` [**Read consumer method signatures from classfiles so an unrelated sibling method cannot fail reflection**](reflect-consumer-signatures-from-classfiles.md) — Backlog, architecture
 - `R837` [**A jOOQ record with no table cannot be a @service input parameter**](table-less-jooq-record-input.md) — Spec, feature
-- `R1217` [**An argMapping binds a node id as sent with encoded(...)**](argmapping-binds-encoded-node-id.md) — Ready, feature
-- `R555` [**Deprecate @externalField: fold the computed-field shape into @service**](deprecate-externalfield-fold-into-service.md) — Ready, cleanup
+- `R1217` [**An argMapping binds a node id as sent with encoded(...)**](argmapping-binds-encoded-node-id.md) — Spec, feature
+- `R555` [**Deprecate @externalField: fold the computed-field shape into @service**](deprecate-externalfield-fold-into-service.md) — Spec, cleanup
 - `R657` [**List-cardinality accessor keys on the @service path**](list-cardinality-service-batch-key.md) — Backlog, feature
 - `R54` [**Rename @externalField (parallel-support, deprecation, migration)**](rename-externalfield-directive.md) — Backlog, cleanup
 - `R72` [**Slim ServiceCatalog down to a lookup primitive**](slim-servicecatalog-to-lookup.md) — Backlog, architecture
@@ -585,7 +585,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 ### error-channel
 
 - `R1171` [**A default @error member receives the throws Graphitron 9 handed to consumer code**](error-channel-default-member.md) — Backlog, dx, blocked by [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)
-- `R1168` [**An error handler that an earlier handler shadows is reported, as a warning or an error**](shadowed-error-handler-is-reported.md) — Ready, dx, blocked by [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)
+- `R1168` [**An error handler that an earlier handler shadows is reported, as a warning or an error**](shadowed-error-handler-is-reported.md) — Spec, dx, blocked by [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)
 - `R1167` [**Error-channel dispatch routes every throw where Graphitron 9 routed it**](error-dispatch-matches-graphitron-9.md) — In Review, dx
 - `R423` [**redaction reference id derives from OTel trace_id (via MDC) when present**](redaction-reference-id-from-otel-traceid.md) — Backlog, enhancement
 - `R397` [**Let bare-entity query fields host @error so decode and other client errors route through handlers**](error-directive-on-query-fields.md) — Backlog, architecture
@@ -598,7 +598,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 
 ### pagination
 
-- `R1251` [**A facet value can carry the row its key references**](facet-value-carries-referenced-row.md) — Ready, feature, blocked by [emitters-read-the-store](emitters-read-the-store.md)
+- `R1251` [**A facet value can carry the row its key references**](facet-value-carries-referenced-row.md) — Spec, feature, blocked by [emitters-read-the-store](emitters-read-the-store.md)
 - `R297` [**Collapse the shareable boolean on ConnectionType/EdgeType/PageInfoType; read federation flags off schemaType()**](collapse-connection-shareable-boolean.md) — Backlog, tech-debt
 - `R208` [**Retire the @asConnection(connectionName:) deprecated argument**](retire-connection-name-override.md) — Backlog, cleanup
 
@@ -630,7 +630,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 
 ### search
 
-- `R427` [**Type-ahead search backed by native database indexes**](relevance-ranked-search.md) — Ready, architecture
+- `R427` [**Type-ahead search backed by native database indexes**](relevance-ranked-search.md) — Spec, architecture
 
 ### lsp
 
@@ -819,7 +819,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R1308` [**A session asks who writes and reads a relation or a column of the fact store, instead of grepping for its name**](relation-lookup-for-agents.md) — Spec, dx
 - `R1001` [**Capture the argMapping carrier payload at the element grain**](capture-carrier-payload-at-element-grain.md) — Backlog, architecture
 - `R506` [**Roadmap tool as statechart driver, items as machine instances**](roadmap-tool-statechart-driver.md) — Backlog, architecture
-- `R730` [**The javadoc reference gate reaches test sources, and the capture-API residue it missed**](capture-api-residue-after-nodehood-move.md) — Ready, cleanup
+- `R730` [**The javadoc reference gate reaches test sources, and the capture-API residue it missed**](capture-api-residue-after-nodehood-move.md) — Spec, cleanup
 - `R806` [**Derive the docs staging css/docinfo fan-out from the staged tree**](derive-docs-staging-asset-fanout.md) — Backlog, dx
 - `R168` [**Sub-agent classifier for blast-radius effort (Low/Medium/High) at Spec stage**](effort-blast-radius-classification.md) — Backlog, cleanup
 - `R1269` [**graphitron:dev reports a regeneration that fails with a runtime exception**](dev-logs-failed-regeneration.md) — Backlog, bug
