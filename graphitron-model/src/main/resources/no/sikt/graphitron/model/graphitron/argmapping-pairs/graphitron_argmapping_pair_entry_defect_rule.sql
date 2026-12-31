@@ -13,6 +13,14 @@ SELECT DISTINCT p.graph_name, p.source_name, p.source_line, p.source_column, 'TE
    -- With no tenant column nothing routes by it anywhere, which TENANT_ROUTES_NOTHING says.
    AND EXISTS (SELECT 1 FROM store_graph_tenant_column t WHERE t.graph_name = p.graph_name))
 UNION ALL
+-- A mapping written on a directive that binds no parameter by it, at the string: an @externalField's
+-- method takes the table alone and an @enum names a class it calls nothing on, so the entries would
+-- bind nothing. The detail is the directive.
+SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'ARGMAPPING_NOT_TAKEN' AS code,
+       s.directive_name AS detail, 'argmapping-pairs' AS stage
+  FROM graphitron_argmapping_site s
+ WHERE s.graph_name = ?1 AND (s.directive_name IN ('externalField', 'enum') AND s.kind = 'ROOT')
+UNION ALL
 -- A mapping that does not parse, at the string: it writes no entries, so every parameter would be
 -- bound by name as though nothing were written. The detail is what the parse said.
 SELECT u.graph_name, u.source_name, u.source_line, u.source_column, 'ARGMAPPING_UNPARSEABLE' AS code,

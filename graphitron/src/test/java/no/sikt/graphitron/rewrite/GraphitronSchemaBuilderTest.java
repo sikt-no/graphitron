@@ -1932,37 +1932,6 @@ class GraphitronSchemaBuilderTest {
                 assertThat(cf.method().methodName()).isEqualTo("isEnglish");
             }),
 
-        EMPTY_REFERENCE(
-            "@externalField with an empty reference {} → UnclassifiedField (AUTHOR_ERROR, missing className)",
-            """
-            type Film @table(name: "film") {
-                isEnglish: Boolean @externalField(reference: {})
-            }
-            type Query { film: Film }
-            """,
-            schema -> {
-                var field = schema.field("Film", "isEnglish");
-                assertThat(field).isInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField.class);
-                var unc = (no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField) field;
-                assertThat(unc.kind()).isEqualTo(no.sikt.graphitron.model.diagnostics.RejectionKind.AUTHOR_ERROR);
-                assertThat(unc.reason()).contains("missing className");
-            }),
-
-        ARGMAPPING_INERT_ON_EXTERNAL_FIELD(
-            "R53: argMapping on @externalField → UnclassifiedField (structural-inertness rejection)",
-            """
-            type Film @table(name: "film") {
-                computedRating: String @externalField(reference: {className: "no.sikt.graphitron.rewrite.TestExternalFieldStub", method: "rating", argMapping: "x: y"})
-            }
-            type Query { film: Film }
-            """,
-            schema -> {
-                var field = schema.field("Film", "computedRating");
-                assertThat(field).isInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField.class);
-                assertThat(((no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField) field).reason())
-                    .contains("argMapping is not supported on @externalField");
-            }),
-
         PARENT_TABLE_WIDENED(
             "@externalField helper widened to Table<?> → ComputedField (table-identity layer admits)",
             """
@@ -4334,19 +4303,7 @@ class GraphitronSchemaBuilderTest {
         // The bare `Query / Mutation root -> RootType` verdict lives in the spec-by-example
         // corpus (the `catalog` corpus document's Query). This enum keeps the
         // typeClassificationProjectionsCarryTableNodeAndRootShapes projection test below.
-
-        ARGMAPPING_INERT_ON_ENUM(
-            "R53: argMapping on @enum → UnclassifiedType (structural-inertness rejection)",
-            """
-            enum Mood @enum(enumReference: {className: "no.sikt.graphitron.codereferences.dummyreferences.MoodEnum", argMapping: "x: y"}) { HAPPY SAD }
-            type Query { foo(mood: Mood): String }
-            """,
-            schema -> {
-                var t = (UnclassifiedType) schema.type("Mood");
-                assertThat(t.reason()).contains("argMapping is not supported on @enum");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(); }
-        };
+        ;
 
         final String sdl;
         final Consumer<GraphitronSchema> assertions;

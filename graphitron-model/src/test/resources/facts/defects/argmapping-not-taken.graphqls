@@ -1,0 +1,42 @@
+# An argMapping written on a directive that binds no parameter by it is ARGMAPPING_NOT_TAKEN at the
+# string, the detail the directive: an @externalField's method takes the table alone, and an @enum
+# calls nothing on its class. Whether an entry names a parameter the method has or not, the mapping
+# binds nothing. One that does not parse is ARGMAPPING_UNPARSEABLE alone, as anywhere. The near
+# misses, the same references with no argMapping, draw nothing.
+
+enum Mood @enum(enumReference: {className: "no.sikt.graphitron.rewrite.test.services.FilmMood", argMapping: "x: y"}) { HAPPY SAD }
+enum BrokenMood @enum(enumReference: {className: "no.sikt.graphitron.rewrite.test.services.FilmMood", argMapping: "x"}) { HAPPY SAD }
+enum PlainMood @enum(enumReference: {className: "no.sikt.graphitron.rewrite.test.services.FilmMood"}) { HAPPY SAD }
+
+type Film @table(name: "film") {
+  title: String
+  "film names typedTitle's table parameter."
+  mappedToTable: String
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.RawLifters", method: "typedTitle", argMapping: "film: title"})
+  broken: String
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.RawLifters", method: "typedTitle", argMapping: "film"})
+  plain: String
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.RawLifters", method: "typedTitle"})
+}
+
+type Query {
+  films(mood: Mood, brokenMood: BrokenMood, plainMood: PlainMood): [Film!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'ARGMAPPING_NOT_TAKEN'", rows: """
+  code,                 coordinate
+  ARGMAPPING_NOT_TAKEN, Film.mappedToTable
+  ARGMAPPING_NOT_TAKEN, Mood
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'ARGMAPPING_NOT_TAKEN'", rows: """
+  code,                 detail
+  ARGMAPPING_NOT_TAKEN, externalField
+  ARGMAPPING_NOT_TAKEN, enum
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'ARGMAPPING_UNPARSEABLE'", rows: """
+  code,                   coordinate
+  ARGMAPPING_UNPARSEABLE, Film.broken
+  ARGMAPPING_UNPARSEABLE, BrokenMood
+  """)

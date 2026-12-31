@@ -1010,9 +1010,10 @@ class TypeBuilder {
             return internalReferenceRejection;
         }
         if (namedType instanceof graphql.schema.GraphQLEnumType enumType) {
-            String inertness = checkEnumArgMappingInert(enumType);
-            if (inertness != null) {
-                return new UnclassifiedType(enumType.getName(), locationOf(enumType), Rejection.structural(inertness));
+            if (checkEnumArgMappingInert(enumType) != null) {
+                throw new IllegalStateException("@enum on '" + enumType.getName() + "' writes an argMapping,"
+                    + " which the store refuses as ARGMAPPING_NOT_TAKEN (ARGMAPPING_UNPARSEABLE where it does"
+                    + " not parse) before the walk reads it");
             }
             var specs = new ArrayList<no.sikt.graphitron.rewrite.model.EnumValueSpec>();
             for (var value : enumType.getValues()) {

@@ -6491,7 +6491,7 @@ CREATE TABLE code_external_field_method (
   FOREIGN KEY (source_name, class_name, method_name, descriptor)
     REFERENCES code_method (source_name, class_name, method_name, descriptor) ON DELETE CASCADE
 );
-COMMENT ON TABLE code_external_field_method IS 'One method an author may name in @externalField(reference:). For example a public static titleUpper(Film) returning an org.jooq.Field.';
+COMMENT ON TABLE code_external_field_method IS 'One method an author may name in @externalField(reference:). For example a public static titleUpper(Film) returning an org.jooq.Field<String>; one returning a raw Field states no value class and is none.';
 COMMENT ON COLUMN code_external_field_method.source_name IS 'the entry the declaring class was read from, as on code_method; the key''s leading dimension';
 COMMENT ON COLUMN code_external_field_method.class_name IS 'the declaring class, as on code_method';
 COMMENT ON COLUMN code_external_field_method.method_name IS 'the method, as on code_method';
@@ -18930,6 +18930,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'An instance @service method''s class has no public constructor the generated code can call, one taking nothing or only a DSLContext: add one, or make the method static.'),
   ('ARGMAPPING_PATH_UNRESOLVED', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGMAPPING_PATH_UNRESOLVED',
    'An argMapping right-hand side names a path that does not exist: through the call''s arguments and input fields, on a field beginning with one of the field''s arguments, on an argument or an input field with a field of what that opens into, and each further name a field of the input type before it; after $result, through the fields of what the field returns; or, at a @construct, a column of the parent''s row, by one name, or under an object a service hands back a chain of its accessors, each name a member of the class the one before delivers.'),
+  ('ARGMAPPING_NOT_TAKEN', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGMAPPING_NOT_TAKEN',
+   'An argMapping is written on a directive that binds no parameter by it: an @externalField''s method takes the table alone, and an @enum calls nothing on its class. Remove the argMapping.'),
   ('ARGMAPPING_UNPARSEABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGMAPPING_UNPARSEABLE',
    'An argMapping does not parse, so none of its entries binds anything and each parameter would be bound by name as though nothing were written: write each entry as parameter: path, separated by commas.'),
   ('ARGMAPPING_PARAMETER_UNKNOWN', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGMAPPING_PARAMETER_UNKNOWN',
@@ -18963,7 +18965,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('CODE_REFERENCE_METHOD_AMBIGUOUS', 'error', 'GRAPHITRON', 'GRAPHITRON_CODE_REFERENCE_METHOD_AMBIGUOUS',
    'A code reference where the generator calls exactly one method, a @service or an @externalField, names a method the classpath declares as several overloads, and nothing says which of them is meant.'),
   ('CODE_REFERENCE_METHOD_UNFIT', 'error', 'GRAPHITRON', 'GRAPHITRON_CODE_REFERENCE_METHOD_UNFIT',
-   'A code reference names a method the directive cannot call: an @externalField''s method must be static, take exactly one jOOQ table and return an org.jooq.Field.'),
+   'A code reference names a method the directive cannot call: an @externalField''s method must be static, take exactly one jOOQ table and return an org.jooq.Field with its type argument, and a @condition''s must be static and take a jOOQ table.'),
   ('EXTERNAL_FIELD_PATH_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_EXTERNAL_FIELD_PATH_UNSUPPORTED',
    'An @externalField on a field that also writes a @reference path is not supported yet: the method takes the table the field''s values are rows of, and an expression at the path''s end is not bound. Remove the @reference and reach the joined table inside the method.'),
   ('FILTER_CONDITION_PATHS_DIVERGE', 'error', 'GRAPHITRON', 'GRAPHITRON_FILTER_CONDITION_PATHS_DIVERGE',
@@ -19276,6 +19278,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A filter argument or input field of one value is bound to an array column, and one value is no value of an array, so the filter has nothing to compare: declare the argument a list, which is compared with the array whole, or filter the array with a @condition.'),
   ('INPUT_AS_MAP', 'error', 'GRAPHITRON', 'GRAPHITRON_INPUT_AS_MAP',
    'A @service or @condition parameter, or a member of a class one builds, takes an input object as a Map or an Object, or a list or set of them, which has no members graphitron can check the input object against: declare a Java record, or a class with a public no-argument constructor and setters, mirroring the input object, a list of it for a list; at a @service a jOOQ record of the table the input object writes also serves, and for open-ended JSON a custom scalar declared with @scalarType.'),
+  ('EXTERNAL_FIELD_WITHOUT_CLASS', 'error', 'GRAPHITRON', 'GRAPHITRON_EXTERNAL_FIELD_WITHOUT_CLASS',
+   '@externalField reads the field from the static method its reference: names, defaulting the method to the field''s name and the class to nothing, so without a className there is no method to call.'),
   ('SERVICE_WITHOUT_METHOD', 'error', 'GRAPHITRON', 'GRAPHITRON_SERVICE_WITHOUT_METHOD',
    '@service answers the field with the method its service: names by className and method, and defaults neither, so without both there is no method to call.'),
   ('POLYMORPHIC_RETURN_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_POLYMORPHIC_RETURN_UNSUPPORTED',
@@ -21440,8 +21444,8 @@ INSERT INTO meta_relation VALUES
    'Admission is the return type read off the classfile and nothing else: org.jooq.Condition, matched un-erased so a consumer''s own Condition type cannot pass, or org.jooq.Field with java.lang.Boolean as its type argument, read off the signature so a raw or non-boolean Field stays out. The second is not what the manual documents; it is what the generator accepts, checking no return type at all, and a consumer schema names it, so leaving it out reported coordinates that generate as unresolved. What the generator does with a named method beyond that, how many parameters it wants and which of them carries the table, is a judgement about one directive application rather than about candidacy, so none of it narrows this population. Reactor-scoped because a condition is consumer code by construction, and the entry origin already says which entries the reactor built, so the scope is a predicate rather than a second classpath.'),
   ('code_external_field_method', 'class-method', 'code',
    'One method an author may name in @externalField(reference:).',
-   'For example a public static titleUpper(Film) returning an org.jooq.Field.',
-   'The whole of this directive''s contract is a fact about the method, which is what lets the relation be the candidate set rather than an approximation of it: the generator admits a lifter that is public and static, takes exactly one parameter typed as a jOOQ table, and returns org.jooq.Field. Every clause is readable before any schema is consulted, so every clause is an admission rule here and none of them is a column. The one clause left out is the only one that is not about the method, whether the table it lifts from is the table the field was written on, and a reader answers that from the position''s own role.'),
+   'For example a public static titleUpper(Film) returning an org.jooq.Field<String>; one returning a raw Field states no value class and is none.',
+   'The whole of this directive''s contract is a fact about the method, which is what lets the relation be the candidate set rather than an approximation of it: the generator admits a lifter that is public and static, takes exactly one parameter typed as a jOOQ table, and returns org.jooq.Field with its type argument. Every clause is readable before any schema is consulted, so every clause is an admission rule here and none of them is a column. The one clause left out is the only one that is not about the method, whether the table it lifts from is the table the field was written on, and a reader answers that from the position''s own role.'),
   ('code_throwable', 'classpath-class', 'code',
    'One throwable on the classpath, which is what an author may name as an @error handler''s exception.',
    'For example org.jooq.exception.IntegrityConstraintViolationException, read from the jOOQ jar.',

@@ -62,13 +62,14 @@ final class ExternalFieldDirectiveResolver {
 
         FieldBuilder.ExternalRef extRef = fb.parseExternalRef(fieldDef, DIR_EXTERNAL_FIELD, ARG_EXTERNAL_FIELD_REF);
         if (extRef != null && extRef.argMappingError() != null) {
-            return new Resolved.Rejected(Rejection.structural(extRef.argMappingError()));
+            throw new IllegalStateException("@externalField on '" + name + "' writes an argMapping, which"
+                + " the store refuses as ARGMAPPING_NOT_TAKEN (ARGMAPPING_UNPARSEABLE where it does not"
+                + " parse) before the walk reads it");
         }
-        // `className` is the only required schema-level input; surface a targeted error here
-        // so reflectExternalField below can require non-null className/methodName.
         String extClassName = extRef != null ? extRef.className() : null;
         if (extClassName == null) {
-            return new Resolved.Rejected(Rejection.structural("external field reference could not be resolved — missing className"));
+            throw new IllegalStateException("@externalField on '" + name + "' names no className, which"
+                + " the store refuses as EXTERNAL_FIELD_WITHOUT_CLASS before the walk reads it");
         }
         // When `method` is omitted from the @externalField reference, default to the GraphQL
         // field name. The static-method-name-equals-field-name convention is the common case;

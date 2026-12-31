@@ -1,0 +1,59 @@
+# A code reference naming a method the directive cannot call is CODE_REFERENCE_METHOD_UNFIT at the
+# reference, the detail the first requirement the method fails. A @condition is called as
+# ClassName.method(table, ...): instanceTitled is an instance method, at a field, an argument and an
+# input field alike, and untabled takes no table. An @externalField lifter returning a raw Field states
+# no value class, so rawTitle is no lifter. The near misses draw nothing: titled, static and taking
+# film, and typedTitle, returning Field<String>.
+
+type Film @table(name: "film") {
+  title: String
+  rawTitle: String
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.RawLifters"})
+  typedTitle: String
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.RawLifters"})
+}
+
+input TitleFilter {
+  title: String @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.UnfitConditions", method: "instanceTitled"})
+}
+
+type Query {
+  films: [Film!]!
+  byInstance(title: String): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.UnfitConditions", method: "instanceTitled"}, override: true)
+  byUntabled(title: String): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.UnfitConditions", method: "untabled"}, override: true)
+  byTitled(title: String): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.UnfitConditions", method: "titled"}, override: true)
+  byArgument(title: String @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.UnfitConditions", method: "instanceTitled"})): [Film!]!
+  byFilter(filter: TitleFilter): [Film!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'CODE_REFERENCE_METHOD_UNFIT'", rows: """
+  code,                        coordinate
+  CODE_REFERENCE_METHOD_UNFIT, Film.rawTitle
+  CODE_REFERENCE_METHOD_UNFIT, Query.byInstance
+  CODE_REFERENCE_METHOD_UNFIT, Query.byUntabled
+  CODE_REFERENCE_METHOD_UNFIT, Query.byArgument(title:)
+  CODE_REFERENCE_METHOD_UNFIT, TitleFilter.title
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'CODE_REFERENCE_METHOD_UNFIT'", rows: """
+  code,                        detail
+  CODE_REFERENCE_METHOD_UNFIT, returns a raw Field
+  CODE_REFERENCE_METHOD_UNFIT, not static
+  CODE_REFERENCE_METHOD_UNFIT, takes no table
+  """)
+
+# The raw Field is no lifter; Field<String> is.
+extend schema @assertContains(relation: "code_external_field_method", rows: """
+  class_name,                                              method_name
+  no.sikt.graphitron.rewrite.test.extensions.RawLifters, typedTitle
+  """)
+
+extend schema @assertAbsent(relation: "code_external_field_method", rows: """
+  class_name,                                              method_name
+  no.sikt.graphitron.rewrite.test.extensions.RawLifters, rawTitle
+  """)

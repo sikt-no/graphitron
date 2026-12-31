@@ -1,0 +1,5 @@
+Reported at the `argMapping` string, the detail naming the directive.
+
+An `argMapping` binds the parameters of a method graphitron calls with the field's arguments. An `@externalField` method takes the parent's table and nothing else, and an `@enum` names a Java enum graphitron calls no method on, so a mapping written on either binds nothing.
+
+*Next step.* Remove the `argMapping`. See xref:directives/externalField.adoc[`@externalField`] and xref:directives/enum.adoc[`@enum`].

@@ -1,0 +1,5 @@
+Reported at the `@externalField`.
+
+The field's value is what the named static method returns. `@externalField` defaults the method to the field's name, but nothing defaults the class, so a `reference:` naming no `className` names nothing to call.
+
+*Next step.* Write the method's class as `className` in `reference:`. See xref:directives/externalField.adoc[`@externalField`].

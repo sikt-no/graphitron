@@ -526,10 +526,9 @@ class ServiceCatalog {
         var declarations = reachable.isEmpty() ? named : reachable;
         var shape = admitConditionShape(declarations, pathStep, className, methodName);
         if (!shape.allStatic()) {
-            return new ServiceReflectionResult(null,
-                Rejection.structural("method '" + methodName + "' in class '" + className
-                + "' must be declared 'static' — instance condition methods are not supported;"
-                + " the call site emits 'ClassName.method(...)' which requires a static method"));
+            throw new IllegalStateException("method '" + methodName + "' in class '" + className
+                + "' is not static, which the store refuses as CODE_REFERENCE_METHOD_UNFIT (at a path"
+                + " step, CONDITION_NO_OVERLOAD_FOR_PAIR) before the walk reads it");
         }
         if (!shape.allParameterNamesPresent()) {
             emitParametersWarning();
@@ -628,9 +627,9 @@ class ServiceCatalog {
             }
         }
         if (!shape.hasTableSlot()) {
-            return new ServiceReflectionResult(null,
-                Rejection.structural("method '" + methodName + "' in class '" + className
-                + "' has no Table<?> parameter — the directive requires exactly one Table<?> parameter"));
+            throw new IllegalStateException("method '" + methodName + "' in class '" + className
+                + "' takes no table, which the store refuses as CODE_REFERENCE_METHOD_UNFIT (at a path"
+                + " step, CONDITION_NO_OVERLOAD_FOR_PAIR) before the walk reads it");
         }
         return new ServiceReflectionResult(
             new MethodRef.StaticOnly(className, methodName,
@@ -674,10 +673,10 @@ class ServiceCatalog {
      * variables (including a concretely-bounded one, which javac rejects and this admits).
      * Neither can produce a false rejection.
      *
-     * <p>Both {@code className} and {@code methodName} are required: the {@code @externalField}
-     * arm in {@link FieldBuilder} surfaces a targeted "missing className" error before this call
-     * and defaults {@code methodName} to the GraphQL field name when the directive omits
-     * {@code method:}.
+     * <p>Both {@code className} and {@code methodName} are required: a reference naming no class the
+     * store refuses as {@code EXTERNAL_FIELD_WITHOUT_CLASS} before the walk reads it, and the
+     * {@code @externalField} caller defaults {@code methodName} to the GraphQL field name when the
+     * directive omits {@code method:}.
      */
     ServiceReflectionResult reflectExternalField(String className, String methodName,
             TableRef parentTable) {
@@ -706,9 +705,9 @@ class ServiceCatalog {
         checkExternalFieldParentTable(p, parentTable, className, methodName);
         var genericReturn = javaMethod.getGenericReturnType();
         if (!(genericReturn instanceof java.lang.reflect.ParameterizedType)) {
-            return new ServiceReflectionResult(null,
-                Rejection.structural("method '" + methodName + "' in class '" + className
-                + "' must return parameterized Field<X>, not raw Field"));
+            throw new IllegalStateException("method '" + methodName + "' in class '" + className
+                + "' returns a raw Field, which the store refuses as CODE_REFERENCE_METHOD_UNFIT (under"
+                + " @order, SORT_KEY_METHOD) before the walk reads it");
         }
         if (!p.isNamePresent()) {
             emitParametersWarning();

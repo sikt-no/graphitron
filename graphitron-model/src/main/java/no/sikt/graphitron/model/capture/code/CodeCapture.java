@@ -1260,9 +1260,13 @@ public final class CodeCapture {
         return "NONE";
     }
 
-    /** Whether the lifter arm admits this method, which is every clause of its contract. */
+    /**
+     * Whether the lifter arm admits this method, which is every clause of its contract. A raw
+     * {@code Field} states no value class, so it is no lifter.
+     */
     private static boolean isLifterMethod(ClassfileCensus.MethodAt method, ClassAncestry ancestry) {
         return method.isStatic() && JOOQ_FIELD.equals(method.returnType())
+            && !JOOQ_FIELD.equals(method.qualifiedReturnType())
             && method.parameters().size() == 1
             && ancestry.isA(method.parameters().getFirst().type(), JOOQ_TABLE);
     }

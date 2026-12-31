@@ -1,0 +1,27 @@
+# An @externalField whose reference names no className is EXTERNAL_FIELD_WITHOUT_CLASS at the
+# @externalField: the method defaults to the field's name, the class to nothing. Both a reference
+# naming only a method and an empty one draw it. The near miss names its class and no method, which
+# the field's name fills, and draws nothing.
+
+type Film @table(name: "film") {
+  title: String
+  noClass: String @externalField(reference: {method: "typedTitle"})
+  emptyReference: String @externalField(reference: {})
+  typedTitle: String
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.RawLifters"})
+}
+
+type Query {
+  films: [Film!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'EXTERNAL_FIELD_WITHOUT_CLASS'", rows: """
+  code,                         coordinate
+  EXTERNAL_FIELD_WITHOUT_CLASS, Film.noClass
+  EXTERNAL_FIELD_WITHOUT_CLASS, Film.emptyReference
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
+  code,                         coordinate
+  EXTERNAL_FIELD_WITHOUT_CLASS, Film.typedTitle
+  """)

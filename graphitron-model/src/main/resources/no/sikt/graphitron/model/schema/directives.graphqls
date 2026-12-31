@@ -506,8 +506,8 @@ input ExternalCodeReference {
     Use on `@service` and every `@condition` site (field-level,
     argument-level, input-field-level, path-step). On `@condition` filter sites
     the same argument's `@field(name:)` continues to drive column binding for
-    auto-equality; the two axes coexist on the same slot. Structurally inert
-    on `@externalField` and `@enum` (rejected at parse time).
+    auto-equality; the two axes coexist on the same slot. On `@externalField`
+    and `@enum` it binds nothing and is refused as ARGMAPPING_NOT_TAKEN.
 
     Whitespace around `:` and `,` is permitted; multi-line text-block input is
     accepted. Empty string is identity for every parameter.

@@ -5,6 +5,7 @@ SELECT r.graph_name, r.source_name, r.source_line, r.source_column, 'CODE_REFERE
        CASE WHEN NOT m.is_static THEN 'not static'
             WHEN m.result_erased_class IS NULL OR m.result_erased_class <> 'org.jooq.Field'
               THEN 'returns ' || COALESCE(m.result_erased_class, m.result_type)
+            WHEN m.result_type = 'org.jooq.Field' THEN 'returns a raw Field'
             WHEN (SELECT COUNT(*) FROM code_method_parameter p
                    WHERE p.source_name = m.source_name AND p.class_name = m.class_name
                      AND p.method_name = m.method_name AND p.descriptor = m.descriptor) <> 1
@@ -25,6 +26,43 @@ SELECT r.graph_name, r.source_name, r.source_line, r.source_column, 'CODE_REFERE
    AND NOT EXISTS (SELECT 1 FROM code_external_field_method x
                     WHERE x.source_name = m.source_name AND x.class_name = m.class_name
                       AND x.method_name = m.method_name AND x.descriptor = m.descriptor))
+UNION ALL
+-- A @condition naming methods the generated condition cannot call, at the reference: the call is
+-- ClassName.method(table, ...), so the method must be static and take a jOOQ table. Judged over the
+-- reference's overloads, the public methods of the name: a set none of which is static, or none of
+-- which takes a table, where a table is a parameter of either table role. A set disagreeing on either
+-- is CONDITION_OVERLOAD_SHAPE_DISAGREES. A condition a path element names is judged per step, by
+-- CONDITION_NO_OVERLOAD_FOR_PAIR.
+SELECT r.graph_name, r.source_name, r.source_line, r.source_column, 'CODE_REFERENCE_METHOD_UNFIT' AS code,
+       CASE WHEN NOT EXISTS (SELECT 1 FROM graphitron_code_reference_overload o
+                               JOIN code_method m
+                                 ON m.source_name = o.source_name AND m.class_name = o.class_name
+                                AND m.method_name = o.method_name AND m.descriptor = o.descriptor
+                              WHERE o.graph_name = r.graph_name AND o.coordinate = r.coordinate
+                                AND o.directive_name = r.directive_name AND o.ordinal = r.ordinal
+                                AND o.owner = r.owner AND m.is_static)
+            THEN 'not static' ELSE 'takes no table' END AS detail,
+       'code-references' AS stage
+  FROM graphitron_code_reference r
+ WHERE r.graph_name = ?1 AND (r.directive_name = 'condition' AND r.kind = 'ROOT'
+   AND EXISTS (SELECT 1 FROM graphitron_code_reference_overload o
+                WHERE o.graph_name = r.graph_name AND o.coordinate = r.coordinate
+                  AND o.directive_name = r.directive_name AND o.ordinal = r.ordinal
+                  AND o.owner = r.owner)
+   AND (NOT EXISTS (SELECT 1 FROM graphitron_code_reference_overload o
+                      JOIN code_method m
+                        ON m.source_name = o.source_name AND m.class_name = o.class_name
+                       AND m.method_name = o.method_name AND m.descriptor = o.descriptor
+                     WHERE o.graph_name = r.graph_name AND o.coordinate = r.coordinate
+                       AND o.directive_name = r.directive_name AND o.ordinal = r.ordinal
+                       AND o.owner = r.owner AND m.is_static)
+     OR NOT EXISTS (SELECT 1 FROM graphitron_code_reference_overload o
+                      JOIN code_method_parameter p
+                        ON p.source_name = o.source_name AND p.class_name = o.class_name
+                       AND p.method_name = o.method_name AND p.descriptor = o.descriptor
+                     WHERE o.graph_name = r.graph_name AND o.coordinate = r.coordinate
+                       AND o.directive_name = r.directive_name AND o.ordinal = r.ordinal
+                       AND o.owner = r.owner AND p.role IN ('TABLE_CONCRETE', 'TABLE_ANY'))))
 UNION ALL
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column, 'ORDER_SURFACES' AS code,
        CAST(NULL AS VARCHAR) AS detail, 'code-references' AS stage

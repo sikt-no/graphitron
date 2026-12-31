@@ -60,6 +60,17 @@ SELECT v.graph_name, v.source_name, v.source_line, v.source_column, 'CONDITION_W
                       AND c.source_line = v.source_line AND c.source_column = v.source_column
                       AND c.method IS NOT NULL))
 UNION ALL
+-- An @externalField naming no class, at the @externalField as written: its method defaults to the
+-- field's name, but nothing defaults the class, so there is no method to call. A reference naming no
+-- class writes no code reference, as for @condition.
+SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
+       'EXTERNAL_FIELD_WITHOUT_CLASS' AS code, CAST(NULL AS VARCHAR) AS detail, 'directive-applications' AS stage
+  FROM graphitron_directive_application_authored da
+ WHERE da.graph_name = ?1 AND (da.directive_name = 'externalField'
+   AND NOT EXISTS (SELECT 1 FROM graphitron_code_reference cr
+                    WHERE cr.graph_name = da.graph_name AND cr.coordinate = da.coordinate
+                      AND cr.directive_name = da.directive_name AND cr.ordinal = da.ordinal))
+UNION ALL
 -- A @service with no method to call, at the @service as written: a service: naming no className or
 -- no method. The field's value is the method's, and @service defaults neither name, so there is none;
 -- a service: left out altogether is the schema's to refuse, the argument being required. Read off
