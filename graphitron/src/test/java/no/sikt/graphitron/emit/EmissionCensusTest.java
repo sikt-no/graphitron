@@ -468,15 +468,16 @@ class EmissionCensusTest {
                 "Film.enumLiteralNestFirst", "Film.enumLiteralNestSecond", "Film.info.meta",
                 "Film.original", "Film.sameRowNested",
                 "Film.spoken", "Film.summary", "PivotNestingHost.labels",
-                "PivotNestingHost.labelsRequired", "PivotNestingHost.origin", "PivotNestingHost.texts",
+                "PivotNestingHost.origin", "PivotNestingHost.texts",
                 "PresenceHost.detailRefs"))
             // No provable member, @service fields, a reference joined by a condition alone and
             // @externalField fields only; or only nullable members, one of them unprovable: an
             // @externalField beside columns, as in HostLabelsMixed and the locations' occupant
-            // address, or Film.projected's inner nesting field, never absent itself.
+            // address, or Film.projected's inner nesting field, never absent itself; or a nesting field
+            // that is itself non-null off its row, PivotNestingHost.labelsRequired, an object of nulls rather than null.
             .containsEntry("NEVER", List.of("Actor.categoryCounts", "Customer.location", "Film.projected",
                 "Film.projected.inner", "NamedCity.names", "PivotNestingHost.labelsComputed",
-                "PivotNestingHost.labelsMixed", "Store.location"))
+                "PivotNestingHost.labelsMixed", "PivotNestingHost.labelsRequired", "Store.location"))
             .containsOnlyKeys("ANY", "ALL", "NEVER");
     }
 

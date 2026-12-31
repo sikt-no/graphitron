@@ -18,8 +18,8 @@ import static org.assertj.core.api.Assertions.tuple;
  * {@link ReadAdmission}'s answer: which reads over participants a discriminator tells apart
  * the store loads, at a root and under an object, read off {@code scenarios/discriminated-child-connection},
  * {@code scenarios/discriminated-child-connection-routed},
- * {@code scenarios/discriminated-child-connection-tenant-routed}, {@code defects/voucher-guard-refusals}
- * and {@code scenarios/discriminated-root-lookups}.
+ * {@code scenarios/discriminated-child-connection-tenant-routed}, {@code defects/voucher-guard-refusals},
+ * {@code scenarios/discriminated-root-lookups} and {@code scenarios/tenant-row-routes}.
  */
 @PipelineTier
 class ReadAdmissionTest {
@@ -64,11 +64,14 @@ class ReadAdmissionTest {
     }
 
     @Test
-    void aConnectionRoutedByAParentColumnItsKeyDoesNotReadStaysOnTheWalk() {
-        var verdict = FACTS.read("scenarios/tenant-row-routes",
-            graph -> ReadAdmission.read(graph.handle()).get("FilmEndorsement.inventoriesConnection"));
-        assertThat(verdict.admitted()).isFalse();
-        assertThat(verdict.exclusions()).containsExactly(ReadAdmission.Exclusion.TENANT_SLOT);
+    void aChildRoutedByTheParentColumnItsFirstHopLandsOnIsLoaded() {
+        var verdicts = FACTS.read("scenarios/tenant-row-routes", graph -> ReadAdmission.read(graph.handle()));
+        assertThat(verdicts.get("FilmEndorsement.inventoriesConnection").admitted())
+            .as("a connection down two hops, keyed on the film its first hop lands on").isTrue();
+        assertThat(verdicts.get("FilmEndorsement.inventories").admitted())
+            .as("a list down the same two hops").isTrue();
+        assertThat(verdicts.get("FilmBookmark.film").admitted())
+            .as("a single row down one hop, off a foreign key that may be null").isTrue();
     }
 
     @Test

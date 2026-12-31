@@ -5,6 +5,9 @@
 # so its child answers empty without a connection; an endorsement always names one. A written path
 # whose first key lands there routes the same way, as a list or a connection. A film's language, a
 # global table's row, is read on the key with an empty tenant part even below the tenant's film.
+# Every one of these children is keyed on film's primary key, the key its first hop lands on, read off
+# the parent's foreign key, however many hops follow: the tenant is in the key the parent is batched
+# by, a PARENT_ROW slot at its one position, so the store loads each of them.
 
 extend schema @withConfiguration(tenantColumn: "film_id")
 
@@ -34,6 +37,11 @@ type Inventory @table(name: "inventory") {
 type FilmBookmark @table(name: "film_bookmark") {
   note: String
   film: Film @splitQuery
+  inventories: [Inventory!]! @splitQuery @reference(path: [
+    {key: "film_bookmark_bookmarked_film_fkey"}, {key: "inventory_film_id_fkey"}])
+  inventoriesConnection: [Inventory!]! @asConnection @reference(path: [
+    {key: "film_bookmark_bookmarked_film_fkey"}, {key: "inventory_film_id_fkey"}])
+    @defaultOrder(primaryKey: true)
 }
 
 type Query {
@@ -44,6 +52,8 @@ type Query {
 extend schema @expectEquals(relation: "graphitron_field_tenant_fan_out", rows: """
   element_coordinate,                    target_type, constraint_name,                     parent_column
   FilmBookmark.film,                     Film,        film_bookmark_bookmarked_film_fkey,  bookmarked_film
+  FilmBookmark.inventories,              Inventory,   film_bookmark_bookmarked_film_fkey,  bookmarked_film
+  FilmBookmark.inventoriesConnection,    Inventory,   film_bookmark_bookmarked_film_fkey,  bookmarked_film
   FilmEndorsement.film,                  Film,        film_endorsement_endorsed_film_fkey, endorsed_film
   FilmEndorsement.inventories,           Inventory,   film_endorsement_endorsed_film_fkey, endorsed_film
   FilmEndorsement.inventoriesConnection, Inventory,   film_endorsement_endorsed_film_fkey, endorsed_film
@@ -53,6 +63,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_connection", where:
   coordinate,                            outcome
   Film.language,                         UNSCOPED
   FilmBookmark.film,                     ROUTED
+  FilmBookmark.inventories,              ROUTED
+  FilmBookmark.inventoriesConnection,    ROUTED
   FilmEndorsement.film,                  ROUTED
   FilmEndorsement.inventories,           ROUTED
   FilmEndorsement.inventoriesConnection, ROUTED
@@ -61,7 +73,43 @@ extend schema @expectEquals(relation: "graphitron_occurrence_connection", where:
 extend schema @expectEquals(relation: "graphitron_occurrence_connection_part", where: "coordinate LIKE 'Film%'", rows: """
   coordinate,                            part,   when_empty
   FilmBookmark.film,                     TENANT, EMPTY
+  FilmBookmark.inventories,              TENANT, EMPTY
+  FilmBookmark.inventoriesConnection,    TENANT, EMPTY
   FilmEndorsement.film,                  TENANT, UNREACHABLE
   FilmEndorsement.inventories,           TENANT, UNREACHABLE
   FilmEndorsement.inventoriesConnection, TENANT, UNREACHABLE
   """)
+
+# Each child is keyed on film_pkey, the key its first hop lands on, a path of two hops as one of one.
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key", where: "coordinate LIKE 'Film%'", rows: """
+  coordinate,                            read,    key_table, key_constraint, key_of
+  Film.language,                         COLUMNS, language,  language_pkey,  TARGET
+  FilmBookmark.film,                     COLUMNS, film,      film_pkey,      TARGET
+  FilmBookmark.inventories,              COLUMNS, film,      film_pkey,      TARGET
+  FilmBookmark.inventoriesConnection,    COLUMNS, film,      film_pkey,      TARGET
+  FilmEndorsement.film,                  COLUMNS, film,      film_pkey,      TARGET
+  FilmEndorsement.inventories,           COLUMNS, film,      film_pkey,      TARGET
+  FilmEndorsement.inventoriesConnection, COLUMNS, film,      film_pkey,      TARGET
+  """)
+
+# Its one position read off the foreign key on the parent's row, the hop's departure.
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key_column", where: "coordinate LIKE 'FilmBookmark.%'", rows: """
+  coordinate,                         key_position, read_table,    read_column
+  FilmBookmark.film,                  0,            film_bookmark, bookmarked_film
+  FilmBookmark.inventories,           0,            film_bookmark, bookmarked_film
+  FilmBookmark.inventoriesConnection, 0,            film_bookmark, bookmarked_film
+  """)
+
+# The parent row's tenant is that position of the key: a bookmark's may be null, an endorsement's not.
+extend schema @expectEquals(relation: "graphitron_occurrence_tenant_slot", where: "parent_row IS NOT NULL", rows: """
+  producer_coordinate,                   kind,       key_position, guaranteed
+  FilmBookmark.film,                     PARENT_ROW, 0,            FALSE
+  FilmBookmark.inventories,              PARENT_ROW, 0,            FALSE
+  FilmBookmark.inventoriesConnection,    PARENT_ROW, 0,            FALSE
+  FilmEndorsement.film,                  PARENT_ROW, 0,            TRUE
+  FilmEndorsement.inventories,           PARENT_ROW, 0,            TRUE
+  FilmEndorsement.inventoriesConnection, PARENT_ROW, 0,            TRUE
+  """)
+
+# So the store loads every one of them.
+extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion")

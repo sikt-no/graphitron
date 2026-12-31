@@ -1,4 +1,4 @@
-"When the query can prove a nesting field absent, stated per occurrence from its members, its fields. A member is provable where the parent's row decides it: a column field is absent where its column is null, a keyed reference where a column of its first step's key on the parent's side is, and an inner nesting field where it is provably absent itself. Every other member is unprovable, and the query runs none to decide. Film.facts has non-null provable members, so it is absent where any of those is (ANY); Film.extras has only nullable ones, a reference and an inner nesting field among them, all provable, so it is absent where all are (ALL). ProjectNote.about's reference steps on a two-column key, each column its own row. FilmFacts's @externalField is unprovable and nullable, so beside its non-null provable members it does not decide. Customer.contact's condition-only reference and City.place's @service are unprovable beside a nullable column, and Language.names has no provable member at all, so none of these is ever absent. Language.labels holds an @externalField beside a nullable column, so it is never absent; Language.tagged holds one beside a non-null column, which decides alone (ANY). Language.outer holds the never-absent names beside a nullable column, so it is never absent; Language.mixed holds it beside a non-null column (ANY); and Film.wrapper holds the provable, non-null facts (ANY)."
+"When the query can prove a nesting field absent, stated per occurrence from its members, its fields. A member is provable where the parent's row decides it: a column field is absent where its column is null, a keyed reference where a column of its first step's key on the parent's side is, and an inner nesting field where it is provably absent itself. Every other member is unprovable, and the query runs none to decide. Film.facts has non-null provable members, so it is absent where any of those is (ANY); Film.extras has only nullable ones, a reference and an inner nesting field among them, all provable, so it is absent where all are (ALL). ProjectNote.about's reference steps on a two-column key, each column its own row. FilmFacts's @externalField is unprovable and nullable, so beside its non-null provable members it does not decide. Customer.contact's condition-only reference and City.place's @service are unprovable beside a nullable column, and Language.names has no provable member at all, so none of these is ever absent. Language.labels holds an @externalField beside a nullable column, so it is never absent; Language.tagged holds one beside a non-null column, which decides alone (ANY). Language.outer holds the never-absent names beside a nullable column, so it is never absent; Language.mixed holds it beside a non-null column (ANY). A nesting field that is itself non-null and hangs off the film's row is never absent, whatever its members: it resolves to an object of nulls. So Film.ratedRequired has no row where Film.rated, over the same nullable provable member, is ALL. One under a nesting field keeps its row: Film.wrapper.facts is absent where its non-null columns are, a non-null provable member of Film.wrapper, which is absent where it is (ANY) and so answers null itself."
 
 type Film @table(name: "film") {
   title: String!
@@ -6,8 +6,12 @@ type Film @table(name: "film") {
   facts: FilmFacts
   "Only nullable fields: absent where all of them are."
   extras: FilmExtras
-  "A non-null nesting field that is provably absent: absent where it is."
+  "Holds a provable non-null nesting field: absent where it is."
   wrapper: FilmWrapper
+  "Only a nullable provable member: absent where it is."
+  rated: FilmRated
+  "The same member under a non-null nesting field: never absent, an object of nulls where the member is null."
+  ratedRequired: FilmRated!
 }
 
 type FilmWrapper {
@@ -147,6 +151,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_provable_member", r
   Language.tagged.name,           Language.tagged,     COLUMNS
   Language.outer.name,            Language.outer,      COLUMNS
   Language.mixed.name,            Language.mixed,      COLUMNS
+  Film.rated.textRating,          Film.rated,          COLUMNS
+  Film.ratedRequired.textRating,  Film.ratedRequired,  COLUMNS
   """)
 
 # Each column-mapped field's parent-row columns, a key's columns each their own row.
@@ -171,15 +177,20 @@ extend schema @expectEquals(relation: "graphitron_occurrence_absence_column", ro
   Language.tagged.name,            language,      name
   Language.outer.name,             language,      name
   Language.mixed.name,             language,      name
+  Film.rated.textRating,           film,          text_rating
+  Film.ratedRequired.textRating,   film,          text_rating
   """)
 
 # Each nesting occurrence the query can prove absent; Customer.contact, City.place, Language.names,
-# Language.labels and Language.outer it cannot.
+# Language.labels and Language.outer it cannot, and Film.ratedRequired is non-null off the film's
+# row, so never absent. Film.wrapper.facts is non-null too, but under the wrapper, which it makes
+# absent.
 extend schema @expectEquals(relation: "graphitron_occurrence_nesting_absence", rows: """
   coordinate,          mode
   Film.facts,          ANY
   Film.extras,         ALL
   Film.extras.rated,   ALL
+  Film.rated,          ALL
   Film.wrapper,        ANY
   Film.wrapper.facts,  ANY
   ProjectNote.about,   ANY

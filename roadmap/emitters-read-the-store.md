@@ -183,6 +183,7 @@ The walk's read path is gone
     ├── A node id down a path is projected from the store (done)
     ├── A node id carried back past a condition on its step answers as if the condition held
     ├── An inner nesting field's fetcher reads the store's row (done)
+    ├── A path whose first hop lands on a key is loaded by the store, and a non-null nesting field off the row is never absent (done)
     ├── Every projection unit is the store's, and `ProjectionFlip` is gone
     ├── A pivot is stated at its occurrence and projected inline
     ├── An order is one emitted method, called by the root's helper and by a child's query
@@ -1049,6 +1050,44 @@ consider an sql query a private thing and each emitter should have its own").
     the store's, by the unit, the reader reading the launcher's; one of the two goes. The node and
     `_entities` path (`SelectMethodBody`) hands no unit `dsl`, so a session-reading entity or node type
     would not compile there, as before; the switch fixes it or files it.
+    The switch itself was tried on 2026-12-30 (branch `wip/projection-switch`, not for trunk): every
+    unit the store's, `ProjectionFlip`, the walk's units and its presence probes gone, +403/-3535, and
+    nine execution tests answered differently. Two causes, each a node below, before the switch lands:
+    the nesting null contract and a batched child's key. On the null contract Alf asked (2026-12-30):
+    "Store skal vel allerede ha vesentlig mer gjennomtenkte regler for nullhåndtering av nesting i
+    form av absence-modellen?", and ruled "Ja, følg fraværsmodellen og rett punkt 1 i store.": the
+    switch follows the absence model where it differs from the walk's `NullContract` on purpose (a
+    nesting holding only `@externalField`s, a reference whose target row is missing, null columns
+    beside an empty list: each an object, not null), seven expectations changing as a `feat` with a
+    changelog entry; and a non-null nesting field is never absent, fixed in the store.
+  * **A path whose first hop lands on a key is loaded by the store, and a non-null nesting field off
+    the row is never absent** `done` (R1228 session, 2026-12-30). The switch's batched-child
+    mismatch: `FilmBookmark.inventories` (two hops off the global `film_bookmark`, the first landing on
+    the tenant's `film`) was keyed by the store on `film_bookmark`'s own key, which carries no tenant,
+    so the store refused the load (`TENANT_SLOT`) and the walk's fetcher, keyed on `bookmarked_film`,
+    read a column the store's unit no longer projected. Ruled (Alf, 2026-12-30, "Enig med 2."): the
+    store loads it itself. A path whose first hop lands on a key is keyed on that key, read off the
+    departure column on the parent's row; the parent-row tenant slot reads the key the store states,
+    so `TENANT_SLOT`, its rule, enum value and CHECK value are gone, and `FilmBookmark.inventories`,
+    `inventoriesConnection` and `film` and `FilmEndorsement.film` are the store's child loads. Two
+    loads with no tenant (`Customer.storeAddressSplit`, `RapportLinje.sameReport*`) lose a join. A
+    non-null nesting field hanging off a unit's row (`PivotNestingHost.labelsRequired`) gets no absence
+    row: never absent, an object of nulls; under another nesting it keeps its row, its absence making
+    the parent absent, which answers a clean null. Answers unchanged. Filed below, unverified by
+    fixture: three shapes the new key can reach.
+  * **A `$parentKeys` condition on a path whose first hop lands on a key is refused** `open` (R1228
+    session's, filed 2026-12-30). Several hops, the first leaving the parent by its foreign key: the
+    batch is now keyed on the target's key, and `condition_parent_keys` needs the parent's own, so the
+    condition is refused, as on a single hop. No fixture shows it; one decides whether it should be
+    supported.
+  * **A child connection down such a path under a routine's rows is refused** `open` (R1228 session's,
+    filed 2026-12-30). Its source key is now the target's, which `CONNECTION_UNDER_HANDED_RESULT`
+    refuses. No fixture shows it.
+  * **A tenant-routed child whose key names no parent tenant throws instead of refusing** `open` (R1228
+    session's, filed 2026-12-30). With `TENANT_SLOT` gone such a child (a first hop reversed off a
+    global parent's unique key, not its primary key) reaches the store's load and
+    `FrameConnections.childRouted` throws a generator bug. It should be a stated refusal, or routed; a
+    fixture first.
   * **A pivot is stated at its occurrence and projected inline** `open`. A `@pivot` is the census's
     `PIVOT` line, held back because the only pivot fact is the field-grain `graphitron_result_pivot`,
     which L12 marks deprecated with nothing at the occurrence to replace it; `Film` and `FilmActor`

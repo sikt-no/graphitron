@@ -52,9 +52,9 @@ type Customer @table(name: "customer") {
       method: "customerToAddress"}}])
 }
 # A self-referencing key, category to category: one hop forward to the parent is the target's key,
-# one hop back to the children the source's, and two hops forward to the grandparent walk from the
-# source's table, though the first hop's key is category's primary key on its arrival: its columns on
-# the source's side are the foreign key, not the key.
+# one hop back to the children the source's, and two hops forward to the grandparent the target's key
+# too, the first hop's key on its arrival, category's primary key, read off the foreign key on the
+# source's side whatever hop follows.
 type Category @table(name: "category") {
   name: String
   parent: Category @splitQuery @reference(path: [{key: "category_parent_category_id_fkey"}])
@@ -213,16 +213,18 @@ type Mutation {
 # of a routine's result, and a service keyed on the table of the row or record its parent holds,
 # whether a record handed over or a row graphitron selected, whatever its own result is of
 # (Film.titleUppercase, Film.languageByService, Film.castMembers). A selection under a row graphitron
-# selected, under a table-bound type or a plain one nesting on its row, is keyed on its one hop's key
-# where that hop has no condition, and on the source's primary key otherwise.
+# selected, under a table-bound type or a plain one nesting on its row, is keyed on its first hop's
+# key on its arrival however many hops follow (Category.grandparent), else on its one hop's key where
+# that hop has no condition, and on the source's primary key otherwise.
 # Whose key the batch holds is the source key's key_of: the target's where the records handed over
-# are the target's own (a member's, a re-fetch's, a routine's re-read) or the one hop's key is on its
+# are the target's own (a member's, a re-fetch's, a routine's re-read) or the first hop's key is on its
 # arrival, else the source's, a service's call included. A service hands its source key to its call
 # and starts no query from it; its lift is the re-read of what the call returns. A lift's query from
 # its source key starts at its one need's first hop where
 # that hop carries no condition and its columns on the key's side are exactly the key (Film.actors,
-# Language.films, Category.children), not where it carries one (Film.conditionedActors) or its columns
-# there are the foreign key (Category.grandparent, Query.filmDetailsBatch.language); else at the key's
+# Language.films, Category.children, Category.grandparent), not where it carries one
+# (Film.conditionedActors) or its columns there are the foreign key (Query.filmDetailsBatch.language,
+# keyed on the handed record); else at the key's
 # own table. A producer with several needs, a union over several tables, takes one source key and
 # starts a lift from it per need, landing as that need's member (Query.referredFilm.referrer, one
 # record, and Query.referredFilm.referrers, a list, each landing as Content and as Inventory). A selection
@@ -269,7 +271,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_source_key", rows: 
   Customer.address,                         COLUMNS,  ONE,   customer,  customer_pkey,  SOURCE
   Category.parent,                          COLUMNS,  ONE,   category,  category_pkey,  TARGET
   Category.children,                        COLUMNS,  ONE,   category,  category_pkey,  SOURCE
-  Category.grandparent,                     COLUMNS,  ONE,   category,  category_pkey,  SOURCE
+  Category.grandparent,                     COLUMNS,  ONE,   category,  category_pkey,  TARGET
   """)
 
 # A child service hands its source key to its call and re-reads what the call returns: its lift is of
@@ -312,7 +314,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_lift", where: "orig
   Customer.address,                         Address,          KEY_TABLE
   Category.parent,                          Category,         FIRST_HOP
   Category.children,                        Category,         FIRST_HOP
-  Category.grandparent,                     Category,         KEY_TABLE
+  Category.grandparent,                     Category,         FIRST_HOP
   """)
 
 # A lift read through a member states its columns as one read off columns does: the key's own columns

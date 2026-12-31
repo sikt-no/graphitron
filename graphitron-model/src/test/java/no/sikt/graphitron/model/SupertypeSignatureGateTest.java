@@ -370,10 +370,6 @@ class SupertypeSignatureGateTest {
         // by the surface written, stored as the key's column subtype so its readers stop
         // reconstructing it.
         "graphitron_occurrence_ordering_key_column_rule|sql_constraint_column,sql_index_column",
-        // Name match, not a reconstruction: the column arms read the tenant column to know which
-        // argument binds it, and the parent row arm reads the position of the parent's column in
-        // the key its lift batches parents by. No arm projects a column as the set's shared fact.
-        "graphitron_occurrence_tenant_slot_rule|graphitron_tenant_column,sql_constraint_column",
         // Name match. A result step reads the last depth's rows with what each hands on: a table's row its table, a
         // pivot's row its field, columns the supertype graphitron_result does not hold.
         "graphitron_result_step_rule|graphitron_result_pivot,graphitron_result_table",

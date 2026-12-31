@@ -145,13 +145,14 @@ SELECT s.graph_name,
                                   AND ic.role IN ('KEY', 'FILTER')))
         UNION ALL
         -- A child routed by its parent row's tenant, where its field's first key fans out by tenant: the
-        -- column of the parent's row naming the tenant, at its place in the key the parent is batched by,
-        -- the key constraint its lift reads the parent's columns by off the parent's table, the declaring
-        -- type's. Stated per occurrence, so what routes a child is read as a root's slots are. A child
-        -- with no such lift, one the schema walk reads by keys of its own, or whose lift's key does not
-        -- hold the column, states no slot.
+        -- column of the parent's row naming the tenant, at the place in the key the parent is batched by
+        -- that its value is read off that column of the parent's table, the declaring type's; a key of
+        -- the source holding the column, or a key of the target its first hop lands on, read off the
+        -- foreign key. Stated per occurrence, so what routes a child is read as a root's slots are. A
+        -- child with no such key, one the schema walk reads by keys of its own, or whose key is read off
+        -- no such column, states no slot.
         SELECT p.graph_name, p.coordinate, p.coordinate || ' parent ' || tf.parent_column, 'PARENT_ROW',
-               p.coordinate, kc.position, pc.nullable
+               p.coordinate, kc.key_position, pc.nullable
           FROM graphitron_occurrence_producer p
           JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
           JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -164,14 +165,10 @@ SELECT s.graph_name,
           JOIN sql_column pc
             ON pc.source_name = dt.table_source_name AND pc.table_schema = dt.table_schema
            AND pc.table_name = dt.table_name AND pc.column_name = tf.parent_column
-          JOIN graphitron_occurrence_source_key kr
-            ON kr.graph_name = p.graph_name AND kr.coordinate = p.coordinate AND kr.read = 'COLUMNS'
-           AND kr.key_source_name = dt.table_source_name AND kr.key_schema = dt.table_schema
-           AND kr.key_table = dt.table_name
-          JOIN sql_constraint_column kc
-            ON kc.source_name = kr.key_source_name AND kc.table_schema = kr.key_schema
-           AND kc.table_name = kr.key_table AND kc.constraint_name = kr.key_constraint
-           AND kc.column_name = tf.parent_column
+          JOIN graphitron_occurrence_source_key_column kc
+            ON kc.graph_name = p.graph_name AND kc.coordinate = p.coordinate AND kc.read = 'COLUMNS'
+           AND kc.read_source_name = dt.table_source_name AND kc.read_schema = dt.table_schema
+           AND kc.read_table = dt.table_name AND kc.read_column = tf.parent_column
          WHERE p.graph_name = ?1 AND p.start = 'CHILD'
        ) s (graph_name, producer_coordinate, slot, kind, coordinate, key_position, parent_nullable)
  WHERE s.graph_name = ?1

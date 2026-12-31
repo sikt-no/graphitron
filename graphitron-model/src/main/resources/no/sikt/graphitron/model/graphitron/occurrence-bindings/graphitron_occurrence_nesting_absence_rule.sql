@@ -3,7 +3,10 @@
 -- graphitron_occurrence_provable_member holds it, a NESTING member's own row here decided a depth
 -- below. Every other member is unprovable: the query runs none to decide. ANY where a provable
 -- member is non-null; else ALL where some member is provable and none is unprovable; else no row,
--- never absent. The stage applies it a depth at a time from the deepest, each depth's members
+-- never absent. A nesting field that is itself non-null and hangs off a row, its parent no nesting
+-- occurrence, has no row either: it is never absent, and resolves to an object of nulls where its
+-- members are. One under a nesting occurrence keeps its row, a non-null provable member of that
+-- parent, so its absence makes the parent absent (ANY) and the parent answers null instead. The stage applies it a depth at a time from the deepest, each depth's members
 -- written just before it.
 SELECT n.graph_name,
        n.coordinate,
@@ -17,7 +20,12 @@ SELECT n.graph_name,
             THEN 'ANY' ELSE 'ALL' END AS mode
   FROM graphitron_occurrence_nesting n
   JOIN graphitron_occurrence o ON o.graph_name = n.graph_name AND o.coordinate = n.coordinate
+  JOIN graphitron_field nf ON nf.graph_name = o.graph_name AND nf.coordinate = o.element_coordinate
  WHERE n.graph_name = ?1 AND o.depth = ?2
+   -- The nesting field itself takes a null, or a nesting occurrence above it answers null for it.
+   AND (NOT nf.non_null
+        OR EXISTS (SELECT 1 FROM graphitron_occurrence_nesting pn
+                    WHERE pn.graph_name = o.graph_name AND pn.coordinate = o.parent_coordinate))
    -- Some member is provable.
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_provable_member p
                 WHERE p.graph_name = n.graph_name AND p.nesting_coordinate = n.coordinate)

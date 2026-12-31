@@ -517,12 +517,14 @@ was handed over, on `graphitron_occurrence_source_key`; neither is a kind or a r
 own.
 
 A lift's _origin_ in this section is whose key its batch holds, the target's or the source's, which the source key states as `key_of`; the lift's own `origin` column says where its derived table comes from, the source key or the records the occurrence returned. Where its query starts is a separate fact, stated on the lift. A restart has _target origin_ in one of two cases. The source hands over the
-target's own records, directly or through a member of its class matching the producer field. Or its path is one hop with no condition on it and the source is a row graphitron
-selected that holds the hop's foreign key to the target, so the batch holds the key that foreign key
-references. A single hop skips no table, so a dangling or null key finds nothing exactly as the join
-would, whether the key is enforced or not. A `@condition` on the field reads only the target and
+target's own records, directly or through a member of its class matching the producer field. Or its path's first hop has no condition on it and the source is a row graphitron
+selected that holds the hop's foreign key, so the batch holds the key that foreign key
+references, however many hops follow. The query finds the first hop's rows by that
+key and walks the rest of the path from them, so a dangling or null key finds nothing exactly as the
+join would, whether the key is enforced or not. Where that hop lands on a tenant column, the tenant
+is in the key, read off the parent's foreign key, so the batch is routed by it. A `@condition` on the field reads only the target and
 does not prevent target origin. Every other restart has _source origin_: the batch is keyed on the
-source's primary key. That covers a path of several hops, a hop carrying a condition, and a foreign
+source's primary key. That covers a path of several hops whose first hop holds no foreign key on the source, a hop carrying a condition, and a foreign
 key read off a record a `@service` or a write handed over, which guarantees only its primary key, a
 lift with source origin (Alf, 2026-11-10). A list whose path is one hop with no condition on it,
 where the target's foreign key references the source's key, has source origin too: the batch is

@@ -1,17 +1,19 @@
 -- Source key selected rule: the rows the occurrence-bindings stage writes into
 -- graphitron_occurrence_source_key
 -- for a child producer under a row graphitron selected, its declaring type's own or the one a
--- nesting field above it reads off. Where its one need's first hop is the whole path, keyed on the
--- key the hop's columns are exactly on its arrival, the target's, else on its departure, the
--- source's, a list's rows each its own key's; the step states either, by the columns, so a hop from a
--- table to itself is read the right way round. A load states a primary or unique key, never the
--- foreign key. Every other is keyed on the source's primary key; under a source with none, a path of
--- several hops is keyed on its first hop as a single hop is, and one whose first hop rides no key is
--- stated with no key constraint, which KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field: nothing
--- tells its parents apart. A path stepping through a routine is the exception, keyed by the routine's
--- arguments. A producer with several needs, a union or an interface over several tables, has no one
--- need to read a key off and is keyed on the source's primary key, the one key every need's path
--- leaves from. One row per producer: the lifts its query starts from the key, one per need, are
+-- nesting field above it reads off. Where its one need's first hop's columns are exactly a key on its
+-- arrival, keyed on that key, the target's, however many hops follow: the parent holds the foreign
+-- key, so the key is read off it, and a tenant the hop lands on is in the key. Else, where that hop is
+-- the whole path, keyed on the key its columns are exactly on its departure, the source's, a list's
+-- rows each its own key's; the step states either, by the columns, so a hop from a table to itself is
+-- read the right way round. A load states a primary or unique key, never the foreign key. Every other
+-- is keyed on the source's primary key; under a source with none, a path of several hops is keyed on
+-- its first hop as a single hop is, and one whose first hop rides no key is stated with no key
+-- constraint, which KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field: nothing tells its parents
+-- apart. A path stepping through a routine is the exception, keyed by the routine's arguments. A
+-- producer with several needs, a union or an interface over several tables, has no one need to read a
+-- key off and is keyed on the source's primary key, the one key every need's path leaves from. One
+-- row per producer: the lifts its query starts from the key, one per need, are
 -- graphitron_occurrence_lift_source_rule's.
 SELECT p.graph_name,
        p.coordinate,
@@ -36,22 +38,21 @@ SELECT p.graph_name,
    AND NOT EXISTS (SELECT 1 FROM graphitron_path_need n2
                     WHERE n2.graph_name = n.graph_name AND n2.coordinate = n.coordinate
                       AND n2.target_type <> n.target_type)
-  -- The need's first hop's key: on its arrival where it is the whole path, or the source has no
-  -- primary key; else on its departure, where it is the whole path with no key on its arrival, where
-  -- that key is the source's primary key, or where the source has none and no key is on its arrival.
+  -- The need's first hop's key: on its arrival where the hop's columns there are a key; else on its
+  -- departure, where the hop is the whole path, the source has no primary key, or that key is the
+  -- source's primary key.
   LEFT JOIN graphitron_join_path_step_column_key ck
     ON ck.graph_name = n.graph_name AND ck.coordinate = n.coordinate AND ck.target_type = n.target_type
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_first_hop fh
                 WHERE fh.graph_name = ck.graph_name AND fh.coordinate = ck.coordinate
                   AND fh.target_type = ck.target_type AND fh.position = ck.position
-                  AND (((fh.hops = 1 OR pk.constraint_name IS NULL) AND ck.side = 'TO')
+                  AND (ck.side = 'TO'
                        OR (ck.side = 'FROM'
-                           AND NOT ((fh.hops = 1 OR pk.constraint_name IS NULL)
-                                    AND EXISTS (SELECT 1 FROM graphitron_join_path_step_column_key ct
-                                                 WHERE ct.graph_name = ck.graph_name
-                                                   AND ct.coordinate = ck.coordinate
-                                                   AND ct.target_type = ck.target_type
-                                                   AND ct.position = ck.position AND ct.side = 'TO'))
+                           AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step_column_key ct
+                                            WHERE ct.graph_name = ck.graph_name
+                                              AND ct.coordinate = ck.coordinate
+                                              AND ct.target_type = ck.target_type
+                                              AND ct.position = ck.position AND ct.side = 'TO')
                            AND (fh.hops = 1 OR pk.constraint_name IS NULL
                                 OR (ck.key_source_name = pk.source_name AND ck.key_schema = pk.table_schema
                                     AND ck.key_table = pk.table_name

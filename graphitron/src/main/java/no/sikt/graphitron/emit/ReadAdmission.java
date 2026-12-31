@@ -67,13 +67,7 @@ public final class ReadAdmission {
          * projection the keyed page does not select. A path stepping on from the routine to a table is
          * loaded, the routine called per row it departs.
          */
-        ROUTINE_STEP,
-        /**
-         * A connection routed by the tenant its parent's row names, where that column is not among the
-         * columns the parent is batched by, so no key the page is handed names the tenant: a path of
-         * several hops off a global table whose first hop carries the tenant.
-         */
-        TENANT_SLOT
+        ROUTINE_STEP
     }
 
     /**

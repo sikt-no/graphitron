@@ -26,7 +26,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The nesting fetchers {@link NestingFetchers} renders, compiled beside the unit whose
  * absence flags they read and called on a row: Film.facts, whose absence the unit projects, answers
  * null where the row states it absent and the row where it does not; a nesting field the store states
- * no absence for answers the row whatever it holds. The unit is read from the
+ * no absence for answers the row whatever it holds, as Film.ratedRequired, a non-null nesting field the
+ * store states never absent, does: an object of nulls rather than null. The unit is read from the
  * {@code scenarios/nesting-absence} fact document.
  */
 @UnitTier
@@ -40,6 +41,7 @@ class ProjectionNestingFetcherTest {
     private static EmittedCodeHarness harness;
     private static Method facts;
     private static Method never;
+    private static Method ratedRequired;
     private static String factsAlias;
 
     @BeforeAll
@@ -53,9 +55,12 @@ class ProjectionNestingFetcherTest {
         // Film.facts as its unit projects it, and the same field as one the store states no absence for.
         var neverField = new NestingFetchers.Field("Film", "never", java.util.List.of(new NestingFetchers.Occurrence(
             "Film.never", "Film", java.util.List.of("never"), false, java.util.Optional.empty(), java.util.List.of())));
+        var ratedRequiredField = NestingFetchers.of(units, type -> true, ConstructEmission.none())
+            .field("Film.ratedRequired").orElseThrow();
         var host = TypeSpec.classBuilder("FilmFetchers").addModifiers(Modifier.PUBLIC)
             .addMethods(NestingFetchers.render(PACKAGE, factsField))
             .addMethods(NestingFetchers.render(PACKAGE, neverField))
+            .addMethods(NestingFetchers.render(PACKAGE, ratedRequiredField))
             .build();
         var compiled = new HashMap<String, TypeSpec>();
         compiled.put(PACKAGE + ".types.Film", film.unit());
@@ -73,6 +78,7 @@ class ProjectionNestingFetcherTest {
         var fetchers = harness.load(PACKAGE + ".fetchers.FilmFetchers");
         facts = fetchers.getMethod("facts", Object.class);
         never = fetchers.getMethod("never", Object.class);
+        ratedRequired = fetchers.getMethod("ratedRequired", Object.class);
         factsAlias = (String) harness.load(PACKAGE + ".types.Film").getField("ABSENT$facts").get(null);
     }
 
@@ -99,6 +105,13 @@ class ProjectionNestingFetcherTest {
     void neverAbsent() throws Exception {
         var row = row(true);
         assertThat(never.invoke(null, row)).isSameAs(row);
+    }
+
+    @Test
+    @DisplayName("a non-null nesting field: answers the row, never null, reading no absence flag")
+    void nonNullNestingFieldAnswersTheRow() throws Exception {
+        var row = row(true);
+        assertThat(ratedRequired.invoke(null, row)).isSameAs(row);
     }
 
     /** A row stating Film.facts absent or not, under the name its unit projects the flag. */

@@ -18,7 +18,7 @@ import static org.jooq.impl.DSL.noCondition;
  * the generator and in the store, reads these rows.
  *
  * <p>Runs after {@link OccurrenceRoutes}, off the connections it states and their parts, the lifts and
- * their key columns, the orderings, the lookup keys and the tenant slots.
+ * their key columns, the orderings, the lookup keys and the reads run on every tenant.
  */
 public final class OccurrenceReadAdmissions {
 
@@ -39,7 +39,7 @@ public final class OccurrenceReadAdmissions {
             "graphitron", STAGE, "graphitron_occurrence_read_rule", graph);
         // One rule per family of exclusion, so no rule nests a union deeper than seven.
         var families = List.of("graphitron_occurrence_read_kind_exclusion_rule",
-            "graphitron_occurrence_read_shape_exclusion_rule", "graphitron_occurrence_read_placement_exclusion_rule");
+            "graphitron_occurrence_read_shape_exclusion_rule");
         RuleText.fill(dsl, e, exclusionKey, exclusionKey, "graphitron", STAGE, families,
             families.stream().map(rule -> new Object[] {graph}).toList());
         RuleText.prune(dsl, e, exclusionKey, noCondition(), graph);
