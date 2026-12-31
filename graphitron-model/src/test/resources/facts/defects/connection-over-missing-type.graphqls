@@ -1,0 +1,24 @@
+# An @asConnection over a type nothing declares is the assembly's refusal like any other field of
+# one, and the capture runs to its end: the connection and the edge are minted, and the edge, whose
+# node names no declared type, pages nothing. Near miss: actors, whose item is declared.
+
+type Actor @table(name: "actor") { actorId: Int @field(name: "actor_id") }
+type Query {
+  films: [Gone!]! @asConnection
+  actors: [Actor!]! @asConnection @defaultOrder(primaryKey: true)
+}
+
+extend schema @expectEquals(relation: "graphql_schema_problem", rows: """
+  stage,    error_class
+  ASSEMBLY, MissingTypeError
+  """)
+
+extend schema @expectEquals(relation: "graphitron_edge", rows: """
+  type_name,                  item_type_name
+  QueryActorsConnectionEdge, Actor
+  """)
+
+extend schema @expectEquals(relation: "graphitron_connection", rows: """
+  type_name,              edge_type_name
+  QueryActorsConnection, QueryActorsConnectionEdge
+  """)
