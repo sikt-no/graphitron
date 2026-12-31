@@ -1,0 +1,5 @@
+Reported at the field. Valid in a build with database-per-tenant routing (`<tenantColumn>`): the field's first foreign key lands on the tenant column, so each parent row names, at the column it pairs with, the tenant whose database holds the rows it reaches.
+
+Graphitron batches the parents of such a field by a key of the parent's table and reads each parent's tenant off that key. A path of several hops whose first hop leaves a unique key other than the table's primary key is batched by the primary key, which does not hold the column naming the tenant, so nothing says which tenant's database each parent's rows lie in.
+
+*Instead.* Write the first hop as a field of its own: a path of one hop is batched by the key it leaves, which holds the column, and the rest of the path is read from the type it returns. xref:../how-to/tenant-scoping.adoc[How-to: Tenant scoping] covers how a field is routed by its parent row.

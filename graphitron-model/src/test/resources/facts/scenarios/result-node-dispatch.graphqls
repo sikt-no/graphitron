@@ -1,0 +1,44 @@
+# A node the node fetcher serves holds its table's row, whether or not any field returns it. Language
+# is a resolvable node over language that no field returns: an id naming it is read by the node
+# fetcher, which projects its fields off language's row, so it holds a ROW of language as a seed and
+# each of its fields reads that row. Film is returned by Query.films, a producer's result, and holds the
+# same ROW either way. Customer is no node and no field returns it, so nothing hands it a row and its
+# fields read nothing.
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID!
+  title: String
+}
+
+type Language implements Node @table(name: "language") @node {
+  id: ID!
+  name: String
+}
+
+type Customer @table(name: "customer") {
+  firstName: String @field(name: "first_name")
+}
+
+type Query {
+  films: [Film!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_node_served_by_id", rows: """
+  type_name, table_name
+  Film,      film
+  Language,  language
+  """)
+
+extend schema @expectEquals(relation: "graphitron_result", where: "type_name IN ('Film', 'Language', 'Customer')", rows: """
+  type_name, shape, depth
+  Film,      ROW,   0
+  Language,  ROW,   0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_reader", where: "coordinate LIKE 'Language.%' OR coordinate LIKE 'Customer.%'", rows: """
+  coordinate,    reads
+  Language.id,   COLUMN
+  Language.name, COLUMN
+  """)

@@ -7,6 +7,11 @@
 # split-query-redundant states. FilmCast.castFilms steps through film_actor before the routine, and
 # Actor.recentFilms hops on from the routine to film; both page as Actor.films does.
 #
+# The fields of ActorFilm, a type no table binds, read the function's rows under each connection's node
+# level: the nodes field and an edge's node each read films_for_actor, the table the connection's path
+# reaches, and each field beneath binds its column there. Actor.recentFilms's nodes are Film, which
+# restarts at film, and its node level reads nothing of its own.
+#
 # A child @routine is a step of the path and never a producer, split or not (Alf, 2026-11-25), so a
 # field under its result reads the same in both spellings: ActorFilmCard.film, a table-bound field of
 # a type no table binds, takes its film off the function's rows by the path's name-matched step from
@@ -152,4 +157,24 @@ extend schema @expectEquals(relation: "graphitron_occurrence_condition",
     where: "coordinate LIKE 'Actor.%'", rows: """
   coordinate,                            bound,                  call,                               override_written
   Actor.films(filter.titleStartsWith:),  public.films_for_actor, condition:public.films_for_actor,   TRUE
+  """)
+
+# Each connection's node level over the function's rows reads films_for_actor; nothing else claims it.
+extend schema @expectEquals(relation: "graphitron_occurrence_source_claim_table", where: "rule = 'connectionNode'", rows: """
+  coordinate,                    table_name
+  Actor.films.edges.node,        films_for_actor
+  Actor.films.nodes,             films_for_actor
+  Actor.filmsSakila.edges.node,  films_for_actor
+  Actor.filmsSakila.nodes,       films_for_actor
+  FilmCast.castFilms.edges.node, films_for_actor
+  FilmCast.castFilms.nodes,      films_for_actor
+  """)
+
+# So the fields beneath bind their columns on it.
+extend schema @expectEquals(relation: "graphitron_occurrence_column", where: "coordinate LIKE 'Actor.films.%'", rows: """
+  coordinate,                    table_name,      column_name
+  Actor.films.edges.node.filmId, films_for_actor, film_id
+  Actor.films.edges.node.title,  films_for_actor, title
+  Actor.films.nodes.filmId,      films_for_actor, film_id
+  Actor.films.nodes.title,       films_for_actor, title
   """)

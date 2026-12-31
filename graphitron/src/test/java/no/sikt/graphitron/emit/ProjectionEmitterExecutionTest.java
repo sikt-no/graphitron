@@ -290,6 +290,15 @@ class ProjectionEmitterExecutionTest {
     }
 
     @Test
+    @DisplayName("a node id with no path written, its one foreign key inferred, is read off the row's own column too")
+    void anInferredNodeIdCarriedBackToTheRow() throws Exception {
+        @SuppressWarnings("unchecked")
+        var fields = (List<Field<?>>) projectCarriedCustomer.invoke(null, grouped(field("addressNodeIdInferred")),
+            Tables.CUSTOMER, null, org.jooq.impl.DSL.noCondition());
+        assertThat(fields).as("the projected fields").containsExactly(Tables.CUSTOMER.ADDRESS_ID);
+    }
+
+    @Test
     @DisplayName("a node id down a foreign key onto its node's key is read off the row's own column, as its reader reads it")
     void aNodeIdCarriedBackToTheRow() throws Exception {
         @SuppressWarnings("unchecked")

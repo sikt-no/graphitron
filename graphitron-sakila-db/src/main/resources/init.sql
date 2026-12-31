@@ -302,6 +302,29 @@ CREATE TABLE shelf_item (
 );
 
 -- -------------------------
+-- film_rack / rack_slot: a global parent whose tenant's rows are found by a unique key that is not its
+-- primary key. Under the multi-tenant fixture's film_id tenant column film_rack is global (no film_id
+-- column) and rack_slot is a tenant's table. rack_slot's key onto its rack lands its film_id, the
+-- tenant column, on the rack's rack_film, a unique key beside the primary key rack_id, so a rack's
+-- slots lie in the tenant its rack_film names; each slot names the film it holds by slot_film.
+-- -------------------------
+
+CREATE TABLE film_rack (
+    rack_id   int          PRIMARY KEY,
+    rack_film int          NOT NULL,
+    label     varchar(64)  NOT NULL,
+    CONSTRAINT film_rack_rack_film_key UNIQUE (rack_film)
+);
+
+CREATE TABLE rack_slot (
+    slot_id   int          PRIMARY KEY,
+    film_id   int          NOT NULL,
+    slot_film int          NOT NULL,
+    CONSTRAINT rack_slot_rack_fkey FOREIGN KEY (film_id) REFERENCES film_rack (rack_film),
+    CONSTRAINT rack_slot_slot_film_fkey FOREIGN KEY (slot_film) REFERENCES film (film_id)
+);
+
+-- -------------------------
 -- jti_subject (+ jti_app_account, jti_person): R389 COMPOSITE-shared-key discriminated joined-table
 -- (class-table) inheritance fixture (the composite counterpart of the single-column party fixture
 -- below). A discriminated base table (jti_subject, carrying the subject_kind discriminator) plus one

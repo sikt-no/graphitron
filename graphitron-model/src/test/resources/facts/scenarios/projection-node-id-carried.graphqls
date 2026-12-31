@@ -1,4 +1,4 @@
-"A node id read down one foreign key onto the node's own key: Customer.addressNodeId packs the address's key, which customer.address_id carries on the customer row, so Customer's projection reads it off that column without joining address."
+"A node id read down one foreign key onto the node's own key: Customer.addressNodeId packs the address's key, which customer.address_id carries on the customer row, so Customer's projection reads it off that column without joining address. Customer.addressNodeIdInferred writes no path: the one foreign key joining customer and address, the node's table, is inferred, and carries the key back the same way."
 
 interface Node { id: ID! }
 
@@ -7,6 +7,8 @@ type Customer implements Node @table(name: "customer") @node {
   firstName: String! @field(name: "first_name")
   "The address's id, its key carried back to customer.address_id by the one foreign key."
   addressNodeId: ID @nodeId(typeName: "Address") @reference(path: [{key: "customer_address_id_fkey"}])
+  "The same id with no path written, the one foreign key to address inferred."
+  addressNodeIdInferred: ID @nodeId(typeName: "Address")
 }
 
 type Address implements Node @table(name: "address") @node {
@@ -20,14 +22,29 @@ type Query {
 }
 
 # The id packs the address's key column, on the address table its path reaches.
-extend schema @expectEquals(relation: "graphitron_occurrence_node_id", where: "coordinate = 'Customer.addressNodeId'", rows: """
-  coordinate,             node_type_name, table_name, column_name, position
-  Customer.addressNodeId, Address,        address,    address_id,  0
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id", where: "coordinate LIKE 'Customer.addressNodeId%'", rows: """
+  coordinate,                     node_type_name, table_name, column_name, position
+  Customer.addressNodeId,         Address,        address,    address_id,  0
+  Customer.addressNodeIdInferred, Address,        address,    address_id,  0
+  """)
+
+# The written path and the inferred one each step customer to address, the inferred one by the one key.
+extend schema @expectEquals(relation: "graphitron_path", where: "coordinate LIKE 'Customer.addressNodeId%'", rows: """
+  coordinate,                     kind, origin
+  Customer.addressNodeId,         JOIN, WRITTEN
+  Customer.addressNodeIdInferred, JOIN, INFERRED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_join_path_step", where: "coordinate LIKE 'Customer.addressNodeId%'", rows: """
+  coordinate,                     position, from_table, to_table
+  Customer.addressNodeId,         0,        customer,   address
+  Customer.addressNodeIdInferred, 0,        customer,   address
   """)
 
 # The one foreign key carries that key position back to the customer row's own column, which the
 # projection reads; Customer's own id, read off its row with no path, carries nothing back.
 extend schema @expectEquals(relation: "graphitron_occurrence_node_id_carried", where: "coordinate LIKE 'Customer.%'", rows: """
-  coordinate,             node_type_name, bound,          position, table_name, column_name
-  Customer.addressNodeId, Address,        public.address, 0,        customer,   address_id
+  coordinate,                     node_type_name, bound,          position, table_name, column_name
+  Customer.addressNodeId,         Address,        public.address, 0,        customer,   address_id
+  Customer.addressNodeIdInferred, Address,        public.address, 0,        customer,   address_id
   """)

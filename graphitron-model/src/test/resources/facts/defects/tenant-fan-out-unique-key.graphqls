@@ -1,0 +1,59 @@
+# A child read from a global table whose first hop reaches a tenant's rows off a unique key that is not
+# the parent's primary key, with more hops after it. Under the tenant column film_id, film_rack is
+# global and rack_slot a tenant's table whose film_id references the rack's rack_film, a unique key
+# beside the primary key rack_id. FilmRack.films reads the slots' films through two hops, so it is
+# keyed on the rack's primary key, the key a path of several hops leaves from: rack_film, the column
+# naming the tenant, is not in the key the racks are batched by, so no parent-row slot reads the tenant
+# and nothing routes the read, which the store refuses at the field. FilmRack.slots, the same first hop
+# as the whole path, is keyed on rack_film's own key and routed by it, the contrast.
+
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+type Film @table(name: "film") {
+  title: String
+}
+
+type RackSlot @table(name: "rack_slot") {
+  slotId: Int @field(name: "slot_id")
+}
+
+type FilmRack @table(name: "film_rack") {
+  label: String
+  slots: [RackSlot!]! @splitQuery
+  films: [Film!]! @splitQuery @reference(path: [{key: "rack_slot_rack_fkey"}, {key: "rack_slot_slot_film_fkey"}])
+}
+
+type Query {
+  racks: [FilmRack!]!
+}
+
+# Both fan out by the rack's rack_film, the first key landing on rack_slot's tenant column.
+extend schema @expectEquals(relation: "graphitron_field_tenant_fan_out", rows: """
+  element_coordinate, target_type, constraint_name,     parent_column
+  FilmRack.films,     Film,        rack_slot_rack_fkey, rack_film
+  FilmRack.slots,     RackSlot,    rack_slot_rack_fkey, rack_film
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_connection", where: "coordinate LIKE 'FilmRack.%'", rows: """
+  coordinate,     outcome
+  FilmRack.films, ROUTED
+  FilmRack.slots, ROUTED
+  """)
+
+# The one hop is keyed on the unique key it leaves from; the two hops on the rack's primary key.
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key", where: "coordinate LIKE 'FilmRack.%'", rows: """
+  coordinate,     read,    key_table, key_constraint,          key_of
+  FilmRack.films, COLUMNS, film_rack, film_rack_pkey,          SOURCE
+  FilmRack.slots, COLUMNS, film_rack, film_rack_rack_film_key, SOURCE
+  """)
+
+# So only the one hop reads its tenant off the key its parent is batched by.
+extend schema @expectEquals(relation: "graphitron_occurrence_tenant_slot", where: "parent_row IS NOT NULL", rows: """
+  producer_coordinate, kind,       key_position, guaranteed
+  FilmRack.slots,      PARENT_ROW, 0,            TRUE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect", where: "code = 'TENANT_FAN_OUT_KEY_UNSUPPORTED'", rows: """
+  code,                           stage
+  TENANT_FAN_OUT_KEY_UNSUPPORTED, occurrence-routes
+  """)

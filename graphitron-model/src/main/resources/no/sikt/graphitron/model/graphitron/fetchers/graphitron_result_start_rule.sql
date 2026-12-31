@@ -1,5 +1,5 @@
--- The result rule's seeds, at depth 0: what each producer hands the type it returns, and the row a
--- federation entity holds. graphitron_result_step_rule steps from these a depth at a time, which a view
+-- The result rule's seeds, at depth 0: what each producer hands the type it returns, the row a
+-- federation entity holds, and the row the node fetcher reads for each node it serves. graphitron_result_step_rule steps from these a depth at a time, which a view
 -- cannot state and H2 evaluates badly as a recursive view, re-running it per joined row and never
 -- deduplicating. No CTE: each arm reads the producers' edges as a derived table of its own.
 --
@@ -183,3 +183,17 @@ SELECT da.graph_name, da.coordinate AS type_name, 'ROW' AS shape,
                       WHERE a.graph_name = da.graph_name AND a.coordinate = da.coordinate
                         AND a.directive_name = da.directive_name AND a.ordinal = da.ordinal
                         AND a.directive_argument_name = 'resolvable' AND a.value_sdl = 'false'))
+UNION
+-- A node the node fetcher serves holds its table's row, read by the id Query.node and Query.nodes
+-- decode, whether or not any field returns it: a resolvable node over a table, as the fetcher's own
+-- query says, every such node being served by its id.
+SELECT n.graph_name, n.type_name, 'ROW' AS shape,
+       b.table_source_name,
+       b.table_schema,
+       b.table_name,
+       CAST(NULL AS VARCHAR) AS pivot_type_name, CAST(NULL AS VARCHAR) AS pivot_field_name,
+       CAST(0 AS INT) AS depth
+  FROM graphitron_node n
+  JOIN graphitron_node_over_table ot ON ot.graph_name = n.graph_name AND ot.type_name = n.type_name
+  JOIN graphitron_tabletype b ON b.graph_name = ot.graph_name AND b.type_name = ot.type_name
+ WHERE n.graph_name = ?1 AND (n.resolvable)

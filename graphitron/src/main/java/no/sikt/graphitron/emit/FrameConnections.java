@@ -145,7 +145,8 @@ public final class FrameConnections {
     /**
      * A routed child's, by what the store states it is routed by: the voucher its parent entity was
      * handed, or its {@code PARENT_ROW} slot, the place in the key the parent is batched by of the
-     * column of its parent's row naming the tenant. A routed child stating neither is drift.
+     * column of its parent's row naming the tenant. A routed child stating neither is drift: the store
+     * refuses it ({@code TENANT_FAN_OUT_KEY_UNSUPPORTED}).
      */
     private static FrameEmitter.Connection childRouted(FrameQuery.Row frame, ConnectionQuery.Row row,
                                                        Optional<String> tenantType, Routing routing,
@@ -158,7 +159,7 @@ public final class FrameConnections {
         }
         int position = row.parentKeyPosition().orElseThrow(() -> new IllegalStateException("Graphitron generator"
             + " bug: the store routes the read " + fieldCoordinate + " under an object by neither a voucher nor a"
-            + " slot of its parent's row"));
+            + " slot of its parent's row, which it refuses as TENANT_FAN_OUT_KEY_UNSUPPORTED"));
         int keyWidth = frame.parent().orElseThrow().key().size();
         if (position >= keyWidth) {
             throw new IllegalStateException("Graphitron generator bug: the store reads the tenant of " + fieldCoordinate

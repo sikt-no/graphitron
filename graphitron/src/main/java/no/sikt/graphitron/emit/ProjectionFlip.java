@@ -289,7 +289,8 @@ public final class ProjectionFlip {
     /**
      * Every occurrence handing {@code type}'s rows to its {@code $project} is the store's: a root read it
      * renders or a child connection it loads whose selection projects {@code type}
-     * ({@link PageValues.Selection#projectedTypes}), or a child a flipped unit reads inline.
+     * ({@link PageValues.Selection#projectedTypes}), a child a flipped unit reads inline, or the node
+     * dispatch, which {@link QueryNodeEmitter} writes off the store alone.
      */
     private static boolean reachedByStore(String type, List<String> reaching, Map<String, RootQuery.Result> roots,
                                           Map<String, PageValues> loadedBy, Map<String, String> inlineReader,
@@ -300,7 +301,8 @@ public final class ProjectionFlip {
             boolean storeRoot = roots.get(coordinate) instanceof RootQuery.Emitted root
                 && RootReadEmitter.renders(root) && root.selection().projectedTypes().contains(type);
             boolean flippedReader = inlineReader.containsKey(coordinate) && flipped.contains(inlineReader.get(coordinate));
-            if (!storeRoot && !storeLoad && !flippedReader) return false;
+            boolean nodeDispatch = ProjectionQuery.NODE_DISPATCH.equals(coordinate);
+            if (!storeRoot && !storeLoad && !flippedReader && !nodeDispatch) return false;
         }
         return true;
     }

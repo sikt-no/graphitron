@@ -239,7 +239,7 @@ public final class Paths {
             .from(n)
             .join(o).on(o.GRAPH_NAME.eq(n.GRAPH_NAME), o.COORDINATE.eq(n.COORDINATE), o.DEPTH.eq(val(depth)))
             .leftJoin(cl).on(cl.GRAPH_NAME.eq(o.GRAPH_NAME), cl.COORDINATE.eq(o.ELEMENT_COORDINATE),
-                cl.KIND.eq("NODE_ID"), o.KIND.in("FIELD_ARGUMENT", "INPUT_FIELD"))
+                cl.KIND.eq("NODE_ID"), o.KIND.in("FIELD", "FIELD_ARGUMENT", "INPUT_FIELD"))
             .leftJoin(gn).on(gn.GRAPH_NAME.eq(cl.GRAPH_NAME),
                 gn.TYPE_NAME.eq(when(member, n.TARGET_TYPE).otherwise(coalesce(cl.NAMED, n.TARGET_TYPE))))
             .leftJoin(nt).on(nt.GRAPH_NAME.eq(gn.GRAPH_NAME), nt.TYPE_NAME.eq(gn.TYPE_NAME))

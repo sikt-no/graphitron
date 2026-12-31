@@ -19,6 +19,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENUM_VALUE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FETCHER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_SERVED_BY_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ABSENCE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_METHOD;
@@ -493,19 +494,21 @@ public final class ProjectionQuery {
             }
         }
         // The fields of a type bound to no table hang under each field calling the routine whose rows they
-        // read. Beneath a connection they hang under its node level, where the store states no columns for
-        // them, so a connection's stand for nothing. The rest are alike, their rows being one table's,
-        // unless a chain that entered a type before was cut there: such a type has no one list of fields
-        // and is given no unit.
+        // read, beneath a connection under its node level, the nodes field and an edge's node, which the
+        // connection's read hands the rows. They are alike, their rows being one table's, unless a chain
+        // that entered a type before was cut there: such a type has no one list of fields and is given no
+        // unit.
         var calling = Set.copyOf(store.dsl()
             .select(GRAPHITRON_ROUTINE_RESULT.TYPE_NAME.concat(".").concat(GRAPHITRON_ROUTINE_RESULT.FIELD_NAME))
             .from(GRAPHITRON_ROUTINE_RESULT)
             .where(GRAPHITRON_ROUTINE_RESULT.GRAPH_NAME.eq(store.graphName()))
             .fetch(0, String.class));
+        var nodeLevels = nodeLevels(store);
         for (var type : results.keySet()) {
             var readings = facts.values().stream()
                 .filter(fact -> calling.contains(fact.declaringType() + "." + fact.name()))
-                .map(fact -> children.getOrDefault(fact.coordinate(), List.of()))
+                .flatMap(fact -> nodeLevels.getOrDefault(fact.coordinate(), List.of(fact.coordinate())).stream())
+                .map(coordinate -> children.getOrDefault(coordinate, List.of()))
                 .filter(fields -> !fields.isEmpty() && type.equals(fields.getFirst().declaringType()))
                 .collect(java.util.stream.Collectors.groupingBy(fields -> shape(fields, children)));
             if (readings.size() == 1) {
@@ -526,6 +529,30 @@ public final class ProjectionQuery {
         return units;
     }
 
+    /**
+     * Each connection's node level, by the connection's occurrence: its nodes field and the node under
+     * its edges field ({@code graphitron_field_position}), each holding one of the rows the connection
+     * reads.
+     */
+    private static Map<String, List<String>> nodeLevels(StoreHandle store) {
+        var o = GRAPHITRON_OCCURRENCE;
+        var f = GRAPHITRON_FIELD;
+        var fp = GRAPHITRON_FIELD_POSITION;
+        var edges = GRAPHITRON_OCCURRENCE.as("edges");
+        var reader = when(fp.POSITION.eq("NODES"), o.PARENT_COORDINATE).otherwise(edges.PARENT_COORDINATE);
+        var levels = new LinkedHashMap<String, List<String>>();
+        store.dsl().select(reader, o.COORDINATE)
+            .from(o)
+            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
+            .join(fp).on(fp.GRAPH_NAME.eq(f.GRAPH_NAME), fp.TYPE_NAME.eq(f.TYPE_NAME), fp.FIELD_NAME.eq(f.FIELD_NAME),
+                fp.POSITION.in("NODE", "NODES"))
+            .join(edges).on(edges.GRAPH_NAME.eq(o.GRAPH_NAME), edges.COORDINATE.eq(o.PARENT_COORDINATE))
+            .where(o.GRAPH_NAME.eq(store.graphName()), o.KIND.eq("FIELD"))
+            .orderBy(o.COORDINATE)
+            .forEach(r -> levels.computeIfAbsent(r.value1(), k -> new ArrayList<>()).add(r.value2()));
+        return levels;
+    }
+
     /** The field names of {@code fields} and of everything beneath them, each by its path from here. */
     private static Set<String> shape(List<Fact> fields, Map<String, List<Fact>> children) {
         var paths = new java.util.TreeSet<String>();
@@ -541,10 +568,17 @@ public final class ProjectionQuery {
     public static final String ENTITY_DISPATCH = "_entities";
 
     /**
+     * What {@link #reaches} names the node dispatch by, which selects a node's rows by the id
+     * {@code Query.node} and {@code Query.nodes} decode ({@link QueryNodeEmitter}).
+     */
+    public static final String NODE_DISPATCH = "_node";
+
+    /**
      * What hands each unit's type's rows to its {@code $project}, by the type: every occurrence
      * of a field returning the type, itself or as a member of a union or interface the field returns,
      * by its coordinate, a connection's node level by the connection's, whose read hands it its rows
-     * ({@code graphitron_field_position}), and, for a type federation resolves by a key, {@link #ENTITY_DISPATCH}. A type
+     * ({@code graphitron_field_position}), for a type federation resolves by a key, {@link #ENTITY_DISPATCH}, and
+     * for a node served by its id ({@code graphitron_node_served_by_id}), {@link #NODE_DISPATCH}. A type
      * nothing reaches has no entry.
      */
     public static Map<String, List<String>> reaches(StoreHandle store) {
@@ -593,6 +627,10 @@ public final class ProjectionQuery {
         store.dsl().selectDistinct(ek.TYPE_NAME).from(ek)
             .where(ek.GRAPH_NAME.eq(store.graphName()), ek.RESOLVABLE.isTrue())
             .forEach(r -> reaches.computeIfAbsent(r.value1(), k -> new ArrayList<>()).add(ENTITY_DISPATCH));
+        var sn = GRAPHITRON_NODE_SERVED_BY_ID;
+        store.dsl().select(sn.TYPE_NAME).from(sn)
+            .where(sn.GRAPH_NAME.eq(store.graphName()))
+            .forEach(r -> reaches.computeIfAbsent(r.value1(), k -> new ArrayList<>()).add(NODE_DISPATCH));
         return reaches;
     }
 

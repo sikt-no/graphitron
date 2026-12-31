@@ -95,6 +95,27 @@ SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
     ON d.graph_name = f.graph_name AND d.type_name = f.type_name AND d.name = f.field_name
  WHERE p.graph_name = ?1 AND p.kind = 'SERVICE' AND p.start = 'CHILD'
 UNION ALL
+-- A child routed by its parent row's tenant whose tenant is in no key its parents are batched by, at
+-- the field: its first key fans out by a column of the parent's row, but the key the parent is batched
+-- by holds no such column, as where a path of several hops leaves a unique key that is not the parent
+-- table's primary key and is keyed on that primary key, so no parent-row slot reads the tenant and
+-- nothing says which tenant's database each parent's rows lie in. A child @service so routed is
+-- SERVICE_TENANT_FAN_OUT_UNSUPPORTED's.
+SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
+       'TENANT_FAN_OUT_KEY_UNSUPPORTED', CAST(NULL AS VARCHAR), 'occurrence-routes'
+  FROM graphitron_occurrence_producer p
+  JOIN graphitron_occurrence_connection c
+    ON c.graph_name = p.graph_name AND c.coordinate = p.coordinate AND c.outcome = 'ROUTED'
+  JOIN store_graph_tenant_column t ON t.graph_name = p.graph_name
+  JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
+  JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+  JOIN graphql_ast_field_definition_entry d
+    ON d.graph_name = f.graph_name AND d.type_name = f.type_name AND d.name = f.field_name
+ WHERE p.graph_name = ?1 AND p.start = 'CHILD' AND p.kind <> 'SERVICE'
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_tenant_slot ts
+                    WHERE ts.graph_name = p.graph_name AND ts.producer_coordinate = p.coordinate
+                      AND ts.kind = 'PARENT_ROW')
+UNION ALL
 -- A child producer of a graph with a tenant column that no connection is stated for, at the field: it
 -- answers a tenant's rows under a table no tenant column scopes, by a key naming no tenant, so nothing
 -- says which tenant's database to read. A field graphitron reads with a statement of its own and

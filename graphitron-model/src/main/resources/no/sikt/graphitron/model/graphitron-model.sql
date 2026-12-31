@@ -15224,6 +15224,7 @@ INSERT INTO graphitron_occurrence_source_precedence VALUES
   ('objectMemberRecord', 'TABLE', 'occurrence-depths', 110),
   ('nestedCopy', 'TABLE', 'occurrence-depths', 130),
   ('nestedPath', 'TABLE', 'occurrence-depths', 140),
+  ('connectionNode', 'TABLE', 'occurrence-depths', 145),
   ('argumentCopy', 'TABLE', 'occurrence-depths', 150),
   ('argumentPath', 'TABLE', 'occurrence-depths', 160),
   ('inputFieldCopy', 'TABLE', 'occurrence-depths', 170);
@@ -18705,6 +18706,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'An argument or input field is written both @tenant and @nodeId, and the node id''s decoded key already names its tenant, so the marker says nothing: remove @tenant.'),
   ('TENANT_FAN_OUT_NESTED_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_NESTED_UNSUPPORTED',
    'A field of a type nested under a global table reaches a tenant''s rows by a key landing on the tenant column, which is not routed by the parent row''s tenant yet: declare the field on a type with its own @table, or read the rows through an argument naming the tenant.'),
+  ('TENANT_FAN_OUT_KEY_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_KEY_UNSUPPORTED',
+   'A field reaches a tenant''s rows from a global table by a key landing on the tenant column, but the column of the parent''s row naming the tenant is in no key its parents are batched by, as where a path of several hops leaves a unique key that is not the parent table''s primary key: write the first hop as a field of its own, which is batched by the key it leaves, and read the rest of the path from the type it returns.'),
   ('TENANT_ROW_TO_GLOBAL_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_ROW_TO_GLOBAL_UNSUPPORTED',
    'A field reads a global table from a tenant''s records a write, a @service or an @externalField handed it, and would look those records up without the tenant, in the wrong database: read it through a field returning the records'' own @table type instead.'),
   ('TENANT_FAN_OUT_INLINE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_INLINE_UNSUPPORTED',
