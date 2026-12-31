@@ -15,6 +15,7 @@ import no.sikt.graphitron.model.schema.input.SchemaSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Isolated;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -32,6 +33,7 @@ import java.util.OptionalInt;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** What a generating run reads is stamped whole: anything that moves is named, and nothing else is. */
+@Isolated("sets the JVM's default locale, which every other class reads")
 class RunInputsTest {
 
     @TempDir
