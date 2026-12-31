@@ -1,7 +1,7 @@
 ---
 id: R1303
 title: "Whether a capture finished is stated, not worked out from two timestamps"
-status: In Progress
+status: In Review
 bucket: bug
 priority: 5
 theme: model-cleanup
@@ -17,6 +17,18 @@ last-updated: 2026-12-31
 A reader of the fact store (the generator, the language server, the MCP server) can always tell a finished capture from one that stopped partway, and where that one stopped, whatever the clock did meanwhile. A *capture* is one reading of a schema and its classpath into the store. Today a capture that never finished can be read as finished, and its half-written facts answered as if they were whole.
 
 What a developer sees after the change is what they see today when the clock behaves: the same answers, the same `status` fields, the same times. The one visible difference is in the `graphitron:dev` log, where the line naming the slowest statements comes right after the capture rather than after the whole round.
+
+## Shipped
+
+Shipped at `b9acba105`, as planned. What the plan left to the implementer:
+
+- **The clock cases fail on the old code.** `StoreReaderTest`, `InterruptedCaptureTest` and `CaptureCommitsAsItGoesTest` were run before the change: both instants failed in the first two, and so did the failure recorded with the completions in its future, and the withheld report.
+- **The report's own start** is `Progress.startedOutsideCapture`.
+- **`WriteTimes` leaves the position out**, as the round 1 note asked, and `WriteTimesTest` holds it to that.
+- **A capture's time.** All the progress writes of one capture together take 0.7 to 0.8 ms once warm. `FactExpectationTest` took 490 s inside the parallel full build, where earlier builds of this machine range from 330 to 530 s, so it says nothing either way.
+- **Verification.** The full build was green on the tree before a last rebase; the incoming R876 change touches other rules of graphitron-model, and that module's capture, gate and guard tests were run again on the rebased tree.
+
+The architecture consultation before review found prose that still told the old story, in `StoreReader`, `WriteTimes`, the failure relation's comments and `fact-model.adoc`: all corrected.
 
 ## What is wrong today
 
