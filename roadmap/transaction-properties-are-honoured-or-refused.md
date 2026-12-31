@@ -1,13 +1,13 @@
 ---
 id: R1302
 title: "A transaction's read-only and isolation properties are honoured or refused, never ignored"
-status: In Progress
+status: In Review
 bucket: bug
 priority: 4
 theme: runtime-connection
 depends-on: []
 created: 2026-12-26
-last-updated: 2026-12-30
+last-updated: 2026-12-31
 ---
 
 # A transaction's read-only and isolation properties are honoured or refused, never ignored
@@ -23,6 +23,14 @@ var report = ctx.transactionResult(tx -> balances(tx.dsl()), Readonly.READONLY, 
 On PostgreSQL that call runs as asked in a service that opens the outermost transaction. A service already inside a transaction gets `READONLY`, and an isolation level only where the open transaction has it. Where the request cannot be met, the call throws before the service's code runs, and says why.
 
 jOOQ 3.21 added the properties. jOOQ leaves carrying them out to the *transaction provider*, the object that begins and ends a transaction for a `DSLContext`. Graphitron generates its own, `GraphitronTransactionProvider`, and its `begin` never reads `TransactionContext.properties()`.
+
+## Delivered, 2026-12-30
+
+`ea7b50954a`, as planned below. The verification build passed on jOOQ 3.21.10. On 3.20.11 every module built and passed from clean, with what names a 3.21 type set aside: the new cases of the three test classes, their fixture field and service method, and the paragraph in `runtime-extension-points.adoc`, whose type names `ArchitectureDocSymbolGuardTest` looks up on the classpath.
+
+One limit is jOOQ's: of several isolation levels in one call it hands the provider the first alone, so the provider cannot refuse the rest. `runtime-api.adoc` says so.
+
+`principles-architect` read the result. It asked about that limit, that the manual say the rules hold on the owned-connection path and not on the escape hatch, and that the generator's javadoc stop saying only mutation transactions reach the provider; all three are in.
 
 ## What was measured
 
