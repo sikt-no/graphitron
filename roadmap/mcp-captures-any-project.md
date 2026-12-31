@@ -1,7 +1,7 @@
 ---
 id: R1310
 title: "An agent can capture any Maven project's graph and ask about it, from any directory"
-status: Ready
+status: In Progress
 bucket: architecture
 priority: 2
 theme: tooling
@@ -89,6 +89,14 @@ A new `graphs` tool lists each graph with its supergraph, directory, when it was
 
 **Questions across graphs are SQL.** R776's `store.query` answers them, and names any graph whose capture is unfinished or failed beside its rows.
 
+**Where this departs from the plan as approved, and what it left open.**
+
+- *A capture writes a copy of the store.* It was to write the server's store itself. Killing the Maven process while it wrote left a file H2 never opens again (`Unable to read the page at position ...`), and with it every graph captured before. The server now lends a copy and takes it up when the process ends by itself, failed or not; after a stopped capture, or one whose store will not open, the store from before is kept. This also answers the open question about `mvnd`, whose daemon goes on writing after its client is killed: it writes to the discarded copy.
+- *A relative path in `graphitron.capture.store`* is resolved against the module. The server passes an absolute one.
+- *An execution id the pom does not have* is treated as no id, so it is refused exactly where an execution would be missed. Maven itself says nothing about an unknown id.
+- *Maven runs on the Java the server runs on,* set as its `JAVA_HOME`, since the plugin needs that version and a shell's may be older.
+- *The stdio round trip* is `AgentServerIT` in `graphitron-maven-plugin`, run by failsafe after the invoker tests, whose projects and installed plugin it captures.
+
 ## Tests
 
 - `graphitron-model`: under the refusing policy, a graph name recorded against another directory is refused and the first graph's rows are untouched, and the same directory again is a recapture; under the default the name is taken over.
@@ -117,10 +125,9 @@ A new `graphs` tool lists each graph with its supergraph, directory, when it was
 
 ## Open questions
 
-To try before implementing:
+To try with the acceptance on fs-plattform:
 
 - The time to capture, and the store's size, open and close on both sides, with all ten fs-plattform subgraphs.
-- That a stopped capture releases the store's file. A `mvn` that is really `mvnd` keeps its JVM alive; if it holds the file, plain `mvn` is required and the manual says so.
 
 ## Architect consult
 
