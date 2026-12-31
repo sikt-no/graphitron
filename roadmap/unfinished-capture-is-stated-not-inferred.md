@@ -1,7 +1,7 @@
 ---
 id: R1303
 title: "Whether a capture finished is stated, not worked out from two timestamps"
-status: Ready
+status: In Progress
 bucket: bug
 priority: 5
 theme: model-cleanup
