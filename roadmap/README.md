@@ -44,7 +44,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Ready | 2026-11-17 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
 | `R1232` | @construct builds a type from the current context through argMapping <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | In Progress | 2026-12-26 <sub>created 2026-12-02</sub> | [plan](construct-builds-a-type-from-the-current-context.md) |
 | `R1235` | The fact-model page explains the store, and what is not explanation moves to the page that owns it | In Progress | 2026-12-04 <sub>created 2026-12-02</sub> | [plan](fact-model-page-explains-the-store.md) |
-| `R1302` | A transaction's read-only and isolation properties are honoured or refused, never ignored | In Review | 2026-12-31 <sub>created 2026-12-26</sub> | [plan](transaction-properties-are-honoured-or-refused.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
 | `R1296` | An @error handler can claim a message the outbox refuses <sub>blocked by: [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)</sub> | Spec | 2026-12-23 | [plan](outbox-refusal-claimed-by-error-handler.md) |
 | `R748` | Decouple the roadmap tool from the generator reactor | Spec | 2026-08-20 | [plan](roadmap-tool-reactor-decoupling.md) |
@@ -612,7 +611,6 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R468` [**Oracle/RAS execution-tier coverage for session identity hooks**](oracle-ras-session-hook-execution-coverage.md) — Backlog, architecture
 - `R1226` [**The emitted frame's routed connection arms run at the unit tier**](frame-emitter-routed-connection-unit-tier.md) — Backlog, testing
 - `R1223` [**A tenant slot past a node id names the node-id row it rests on, so the connection read stops re-deriving its node type**](tenant-slot-names-its-node-id-row.md) — Backlog, cleanup
-- `R1302` [**A transaction's read-only and isolation properties are honoured or refused, never ignored**](transaction-properties-are-honoured-or-refused.md) — In Review, bug
 - `R1201` [**@outbox events are types in the sending schema, built from the mutation input and result**](outbox-events-are-schema-types.md) — Backlog, feature, blocked by [transactional-outbox-directive](transactional-outbox-directive.md)
 - `R1113` [**@outbox: emit a transactional outbox message in the mutation field transaction**](transactional-outbox-directive.md) — In Review, feature
 - `R1262` [**@tenant names a call's tenant, and $tenant in an argMapping retires**](tenant-marker-names-a-calls-tenant.md) — Backlog, architecture
