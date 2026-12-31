@@ -31,9 +31,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LauncherMembershipTest {
 
     // Every launch family in one fixture: the two root catalog shapes (plain table, discriminated
-    // interface), the three batched child shapes (plain
-    // split, split pivot, discriminated interface at list cardinality). A split lookup is the
-    // store's to load and launches through no row, so it is no member. The Boolean DELETE and the UPDATEs are the deliberate non-member
+    // interface), the two batched child shapes (plain
+    // split, discriminated interface at list cardinality). A split lookup and a split pivot are
+    // the store's to load and launch through no row, so neither is a member. The Boolean DELETE and the UPDATEs are the deliberate non-member
     // witnesses: present in the model, no row, the UPDATEs because the store renders them.
     private static final String SDL = """
         interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
@@ -81,7 +81,7 @@ class LauncherMembershipTest {
      */
     private static final List<String> EXPECTED_COVERED = List.of(
         "Query.films", "Query.content",
-        "Film.titleTextsSplit", "Film.languages", "Film.contents");
+        "Film.languages", "Film.contents");
 
     /** The fixture, walked once for the class. */
     private static final GraphitronSchema schema = TestSchemaHelper.buildSchema(SDL);
@@ -184,7 +184,7 @@ class LauncherMembershipTest {
             .toList();
         assertThat(expected)
             .as("the fixture must exercise every launch family member")
-            .hasSize(5);
+            .hasSize(4);
         assertThat(relation.rows())
             .extracting(r -> r.coordinate().getTypeName() + "." + r.coordinate().getFieldName())
             .containsExactlyInAnyOrderElementsOf(expected);

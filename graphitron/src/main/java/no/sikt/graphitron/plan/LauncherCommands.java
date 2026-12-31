@@ -108,9 +108,10 @@ public final class LauncherCommands {
      * schema-free walk read one predicate over two fact sources (the members and delivery
      * views on a walk-built schema; the leaf projection and crosswalk on a walk-less one).
      *
-     * <p>The rule: a select member on a single-table-anchored target, or a pivot
-     * member, launches a catalog unit when the coordinate is a root (roots always run their
-     * own unit) or its delivery is batched. Single-table anchoring is the target-axis fact
+     * <p>The rule: a select member on a single-table-anchored target launches a catalog unit
+     * when the coordinate is a root (roots always run their own unit) or its delivery is batched.
+     * A pivot member launches none: inline it is its parent's, and under {@code @splitQuery} the
+     * store loads it. Single-table anchoring is the target-axis fact
      * {@link TargetShape.Table}: the multi-table polymorphic family carries
      * {@code Interface} / {@code Union} shapes and its UNION-ALL stage belongs to the
      * polymorphic-emit family, roots and batched children alike.
@@ -120,10 +121,8 @@ public final class LauncherCommands {
         boolean root = out instanceof RootField;
         TargetShape shape = out.target().shape();
         TargetShape unwrapped = shape instanceof TargetShape.Connection c ? c.inner() : shape;
-        boolean anchored =
-            hasKind(members, OperationMember.Kind.SELECT)
-                && unwrapped instanceof TargetShape.Table
-            || hasKind(members, OperationMember.Kind.PIVOT);
+        boolean anchored = hasKind(members, OperationMember.Kind.SELECT)
+            && unwrapped instanceof TargetShape.Table;
         if (anchored && root) {
             return Launch.ROOT_CATALOG;
         }
@@ -150,8 +149,7 @@ public final class LauncherCommands {
             Map.entry(LaunchSource.AnchorTable.class, Invocation.Direct.class),
             Map.entry(LaunchSource.DiscriminatedTable.class, Invocation.Direct.class),
             Map.entry(LaunchSource.CorrelatedChain.class, Invocation.Batched.class),
-            Map.entry(LaunchSource.DiscriminatedCorrelatedChain.class, Invocation.Batched.class),
-            Map.entry(LaunchSource.PivotAggregate.class, Invocation.Batched.class));
+            Map.entry(LaunchSource.DiscriminatedCorrelatedChain.class, Invocation.Batched.class));
 
     /**
      * The launcher relation of a run whose graph {@code store} captured. The rows decide nothing
@@ -374,7 +372,6 @@ public final class LauncherCommands {
                 yield batchedRow(btf, batchedWhereOf(btf.parentTypeName(), btf.name(), batchedGlue, units), units,
                     facets);
             }
-            case ChildField.BatchedPivotField bpf -> batchedPivotRow(bpf, units);
             case ChildField.BatchedTableInterfaceField btif -> batchedInterfaceChildRow(btif,
                 schema.joinedTableReprojectionOf(btif.returnType().returnTypeName()),
                 schema::fieldsOf,
@@ -474,7 +471,6 @@ public final class LauncherCommands {
                     yield batchedRow(btf, batchedWhereOf(btf.parentTypeName(), btf.name(), batchedGlue, units), units,
                         facets);
                 }
-                case ChildField.BatchedPivotField bpf -> batchedPivotRow(bpf, units);
                 // The residence split is a classified-schema fact, the root interface arm's
                 // fallback: no base slice, no detail fields.
                 case ChildField.BatchedTableInterfaceField btif -> batchedInterfaceChildRow(btif,
@@ -735,39 +731,6 @@ public final class LauncherCommands {
             return connectionShape(conn, ordering, btif.qualifiedName(), facets, units);
         }
         return new ResultShape.RecordList(ordering);
-    }
-
-    /**
-     * The {@code @pivot} batched child's row: the source arm carries the attribute table, the
-     * coordinate-grain pivot projection unit (minted through the same scheme the emission
-     * reads) and the narrowed FK correlation whose slots the renderer's LEFT JOIN reads. No
-     * WHERE slot: the leaf carries no filter surface (no condition row exists for the
-     * coordinate), and the arm's key-preserving topology admits no per-row filtering anyway.
-     * One record per key is the pivot invariant, so the result is the single shape. The correlation narrowing is a
-     * checked pattern rather than a cast: the pivot spec pins the path to one unfiltered FK
-     * hop, which the classifier always lands on {@code OnFkSlots}, so anything else is a
-     * generator bug surfaced here at production.
-     */
-    private static LauncherCommand batchedPivotRow(
-            no.sikt.graphitron.rewrite.model.ChildField.BatchedPivotField bpf, GeneratedUnits units) {
-        if (!(bpf.parentCorrelation()
-                instanceof no.sikt.graphitron.rewrite.model.ParentCorrelation.OnFkSlots fkSlots)) {
-            throw new IllegalStateException(
-                "Graphitron generator bug (batched pivot child): coordinate '"
-                + bpf.qualifiedName() + "' carries a "
-                + bpf.parentCorrelation().getClass().getSimpleName()
-                + " correlation; a @pivot path is a single unfiltered FK hop, which the"
-                + " classifier always lands on ParentCorrelation.OnFkSlots");
-        }
-        return new LauncherCommand(
-            units.rowsMethod(bpf.parentTypeName(), bpf.name()),
-            FieldCoordinates.coordinates(bpf.parentTypeName(), bpf.name()),
-            new LaunchSource.PivotAggregate(bpf.pivot().table(),
-                units.pivotUnit(bpf.parentTypeName(), bpf.name()), fkSlots),
-            null,
-            new Invocation.Batched(bpf.sourceKey(), bpf.loaderRegistration()),
-            new ResultShape.SingleRecord(),
-            units.selectionOccurrences());
     }
 
     /**

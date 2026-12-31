@@ -132,8 +132,6 @@ public final class RootLauncherRenderer {
             case LaunchSource.Correlated.Projected chain ->
                 builder.addCode(BatchedRowsFragments.body(row, chain, batchedDslDeclaration,
                     carrierDsl, connections, sessionUnits, argHelpers));
-            case LaunchSource.PivotAggregate pivot ->
-                builder.addCode(BatchedRowsFragments.pivotBody(row, pivot, batchedDslDeclaration, argHelpers));
             case LaunchSource.DiscriminatedTable disc -> {
                 String tableLocal = TableLocal.name(disc.table());
                 builder.addCode(TableLocal.declare(disc.table()));

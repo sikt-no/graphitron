@@ -23,8 +23,7 @@ import java.util.List;
  * The batched child launcher's composition fragments: the parent-input VALUES derived table
  * built from the delivery arm's key facts, the correlation's step-0 attach, the forward hop
  * chain to the terminal, the WHERE fold (per-hop filters plus the coordinate's condition glue),
- * and the per-cardinality scatter tails; the {@code @pivot} arm's aggregate body
- * ({@link #pivotBody}) shares the parent-input anchor and forks on topology. Twin of the
+ * and the per-cardinality scatter tails. Twin of the
  * retired split rows-method emission, in
  * the {@code DiscriminatedTableFragments} shape: command arms in, javapoet fragments out,
  * preconditions as named in-scope locals ({@code keys}, {@code env}, and for the single-tenant
@@ -120,82 +119,6 @@ public final class BatchedRowsFragments {
         body.addStatement(single
             ? "return scatterSingleByIdx(flat, keys.size())"
             : "return scatterByIdx(flat, keys.size())");
-        return body.build();
-    }
-
-    /**
-     * The whole rows-method body for a batched {@code @pivot} row: skeleton framing, the shared
-     * parent-input VALUES table, the attribute-table alias, and the aggregate topology the arm
-     * entails: the parent-input LEFT JOINs the attribute table over the correlation's FK slots
-     * (key-preserving, so a row-less parent keeps its group and scatters to one record of null
-     * slots, the one-record-per-parent invariant inline delivery satisfies for free) and
-     * {@code GROUP BY} on the idx column collapses the batch to one aggregate row per key. The
-     * select list is the coordinate's pivot projection unit, the same {@code $project} the
-     * inline delivery's multiset arm selects, so the projected aliases cannot drift between
-     * the two hosts. No WHERE fold: the leaf carries no filter surface, and a filter would
-     * re-drop the null-extended row. The caller-supplied {@code dsl} declaration is added
-     * unconditionally.
-     */
-    static CodeBlock pivotBody(LauncherCommand row, LaunchSource.PivotAggregate pivot,
-            CodeBlock dslDeclaration, ArgPathHelperRegistry argHelpers) {
-        var batched = (no.sikt.graphitron.command.Invocation.Batched) row.invocation();
-        String fieldName = row.coordinate().getFieldName();
-        var body = CodeBlock.builder();
-
-        body.beginControlFlow("if (keys.isEmpty())");
-        body.addStatement("return $T.of()", LIST_CN);
-        body.endControlFlow();
-        body.add(dslDeclaration);
-
-        TableRef ownerTable = pivot.correlation().parentKeyOwnerTable();
-        var restriction = pivot.keyRestriction();
-        declareParentInput(body, batched.sourceKey(), ownerTable, java.util.Optional.of(restriction));
-
-        // The single FK hop's target alias: the one-element chain's alias formula collapses to
-        // the lifted form, and the hop's target is always a catalog table (the pivot spec's
-        // own pin), so the declaration wraps the bare Tables singleton.
-        TableRef pivotTable = pivot.pivotTable();
-        String pivotAlias = PathFragments.liftedAlias(pivotTable);
-        body.addStatement("$T $L = $T.$L.as($S)",
-            CatalogRefs.tableClass(pivotTable), pivotAlias,
-            CatalogRefs.constantsClass(pivotTable), pivotTable.javaFieldName(),
-            fieldName + "_" + pivotAlias);
-
-        TypeName wildField = ParameterizedTypeName.get(FIELD, WildcardTypeName.subtypeOf(Object.class));
-        TypeName listOfField = ParameterizedTypeName.get(LIST_CN, wildField);
-        body.addStatement("$T selectFields = new $T<>($L)",
-            listOfField, ARRAY_LIST,
-            ProjectionCall.pivotFromLauncher(className(pivot.projection()), pivotAlias, row));
-        body.addStatement("selectFields.add($L.as($S))", parentIndex(), IDX_COLUMN);
-
-        // The key-preserving LEFT JOIN's ON, over the correlation's slot pairs (arity-generic):
-        // attribute side by column reference, parent-input side by sqlName plus the owner
-        // column's DataType, the same division the correlated topology keeps.
-        var slots = pivot.correlation().slots();
-        List<ColumnRef> targetCols = slots.targetSideColumns();
-        List<ColumnRef> sourceCols = slots.sourceSideColumns();
-        var onCond = CodeBlock.builder();
-        for (int i = 0; i < targetCols.size(); i++) {
-            if (i > 0) onCond.add(".and(");
-            onCond.add("$L", ColumnComparison.equalityAgainstField(
-                pivotAlias, targetCols.get(i), sourceCols.get(i),
-                parentInputFieldLookup(sourceCols.get(i), ownerTable)));
-            if (i > 0) onCond.add(")");
-        }
-        onCond.add(".and($L)", keyRestrictionCondition(pivotAlias, restriction, batched.sourceKey()));
-
-        var sel = CodeBlock.builder();
-        sel.add("$T<$T> flat = dsl\n", RESULT, RECORD);
-        sel.indent();
-        sel.add(".select(selectFields)\n");
-        sel.add(".from(parentInput)\n");
-        sel.add(".leftJoin($L).on($L)\n", pivotAlias, onCond.build());
-        sel.add(".groupBy($L)\n", parentIndex());
-        sel.add(".fetch();\n");
-        sel.unindent();
-        body.add(sel.build());
-
-        body.addStatement("return scatterSingleByIdx(flat, keys.size())");
         return body.build();
     }
 
@@ -622,8 +545,7 @@ public final class BatchedRowsFragments {
      * The parent input, the batch's keys as the {@link KeyedValues} table {@code parentInput}:
      * one typed key row per batch key through {@link #parentKeyValue}, collected in
      * {@code parentKeys}, and the {@link KeyRestriction}'s per-column arrays of the same values
-     * when there is one, filled in the same loop. Shared by the correlated prelude and the pivot
-     * arm, which anchor the same batch shape before diverging on topology.
+     * when there is one, filled in the same loop. Used by the correlated prelude.
      */
     private static void declareParentInput(CodeBlock.Builder body, SourceKey sourceKey,
             TableRef ownerTable, java.util.Optional<KeyRestriction> restriction) {

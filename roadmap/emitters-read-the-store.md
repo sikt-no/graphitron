@@ -2983,10 +2983,13 @@ the store is not, each emitter's query being its own.
     `PIVOT` exclusion is gone, its arm, its CHECK value and `ReadAdmission.Exclusion.PIVOT`, and
     `EmissionCensusTest` states no child read held back. `TENANT_FAN_OUT_NOT_LOADED`'s document moved
     to a `KEY` read. `PivotExecutionTest` (inline against split, the row-less parent, a selection of no
-    slot) runs on the store's load. Left: deleting the walk's split pivot (`ChildField.BatchedPivotField`,
-    `LauncherCommands.batchedPivotRow`, `BatchedRowsFragments.pivotBody`,
-    `TypeFetcherGenerator.buildPivotBatchedDataFetcher`) as its own commit. The inline `PivotField`
-    stays on the walk until the projection units flip. A slot over a database enum column read as
+    slot) runs on the store's load. The walk's split pivot is deleted: `LauncherCommands.batchedPivotRow`,
+    `LaunchSource.PivotAggregate`, `BatchedRowsFragments.pivotBody` and
+    `TypeFetcherGenerator.buildPivotBatchedDataFetcher` are gone, and a pivot member no longer counts
+    toward the launch verdict. The classifier's `ChildField.BatchedPivotField` stays, held by the
+    walk's leaf census and its parent-key and delivery facts, and goes with the walk's classifier; its
+    fetcher arm is a safety net, since the store loads every `@splitQuery @pivot`, whose path is one
+    foreign-key hop the store refuses any other shape of. A slot over a database enum column read as
     `String` or `ID` answers the value the database stores; the emitted fetcher takes
     `ColumnValues.literal` by the slot's value column class, as P2 notes.
     The architect advised a new `Shape` with `Projected` instead of a selection variant; the selection

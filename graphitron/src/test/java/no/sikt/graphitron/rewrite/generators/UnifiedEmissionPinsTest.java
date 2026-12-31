@@ -37,23 +37,22 @@ class UnifiedEmissionPinsTest {
     @Test
     void fetcherEmitter_unifiedDispatch() throws IOException {
         // Every DataFetcher MethodSpec emit site in the generators package routes through
-        // DataLoaderFetcherEmitter.build. Current sites (2): TypeFetcherGenerator's
+        // DataLoaderFetcherEmitter.build. Current site (1): TypeFetcherGenerator's
         // buildBatchedDataFetcher (the former buildSplitQueryDataFetcher /
         // buildRecordBasedDataFetcher pair was merged onto the one source-shape-gated builder;
-        // generated output stayed byte-identical), plus buildPivotBatchedDataFetcher (the @pivot
-        // specialisation: empty prelude, Record value, no NULL-key short-circuit). The child
-        // service builder left with the walk's service leaves.
+        // generated output stayed byte-identical). The child service builder left with the walk's
+        // service leaves, and the @pivot specialisation with the split pivot the store loads.
         long unifiedCalls = countAcrossGenerators(
             Pattern.compile("\\bDataLoaderFetcherEmitter\\.build\\b"),
             "DataLoaderFetcherEmitter.java");
         assertThat(unifiedCalls)
             .as("Every R38 DataFetcher emit site outside DataLoaderFetcherEmitter itself routes "
-                + "through DataLoaderFetcherEmitter.build. The two sites, "
-                + "buildBatchedDataFetcher and buildPivotBatchedDataFetcher, "
-                + "are the current enumeration. A handcrafted "
+                + "through DataLoaderFetcherEmitter.build. The one site, "
+                + "buildBatchedDataFetcher, "
+                + "is the current enumeration. A handcrafted "
                 + "bypass replaces one call here with inline "
                 + "DataFetcher MethodSpec construction; the count drop trips this pin.")
-            .isEqualTo(2);
+            .isEqualTo(1);
     }
 
     @Test
@@ -62,13 +61,13 @@ class UnifiedEmissionPinsTest {
         // launcher) body now renders through RootLauncherRenderer.render over a launcher
         // command row. This pin is the skeleton pin's successor with a live failure mode
         // (asserting zero RowsMethodSkeleton calls after its deletion could never fail again):
-        // it counts the render call sites in the generators package. Current sites (5), all in
+        // it counts the render call sites in the generators package. Current sites (4), all in
         // TypeFetcherGenerator: the two root arms (table and interface; the routine fold merged
         // the routine-sourced root onto the table arm, the fork living in the launcher row's
         // source arm),
-        // the three child arms (batched table with the keyed-lookup fork inside, batched pivot,
-        // batched discriminated interface). The service arms left with the walk's service
-        // leaves, and the DML reentry companion's call with the walk's DML path. A handcrafted bypass replaces one call
+        // the two child arms (batched table with the keyed-lookup fork inside, batched
+        // discriminated interface). The service arms left with the walk's service leaves, the
+        // batched pivot's with the split pivot the store loads, and the DML reentry companion's call with the walk's DML path. A handcrafted bypass replaces one call
         // with inline MethodSpec construction and drops the count; a legitimately new launcher
         // family raises it, and touching this number is the review point.
         long renderSites = countAcrossGenerators(
@@ -78,7 +77,7 @@ class UnifiedEmissionPinsTest {
             .as("Every launcher emit site in generators/ routes through "
                 + "RootLauncherRenderer.render; a count move in either direction is a "
                 + "deliberate edit here")
-            .isEqualTo(5);
+            .isEqualTo(4);
     }
 
     @Test

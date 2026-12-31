@@ -193,8 +193,10 @@ class CommandSeamRatchetTest {
      * the root interface and union leaves' render arms went.
      * Lowered 38 to 34 (2026-12-30) when the store took the children over participants on tables of
      * their own whole: the four child interface and union leaves' fetcher dispatch arms went.
+     * Lowered 34 to 33 (2026-12-31) when the store took the @splitQuery @pivot: the batched pivot
+     * leaf's row-keyed parent-input arm went.
      */
-    private static final int GENERATOR_LEAF_CASE_PATTERNS = 34;
+    private static final int GENERATOR_LEAF_CASE_PATTERNS = 33;
 
     /**
      * Leaf references ({@code instanceof} plus {@code case}) inside {@code plan/}: the relocation
@@ -366,8 +368,10 @@ class CommandSeamRatchetTest {
      * and union leaves went.
      * Lowered 78 to 59 when the store came to render every projection unit: the projection
      * producer's per-leaf arms went, and the launcher's cross-table terms with them.
+     * Lowered 59 to 57 (2026-12-31) when the store took the @splitQuery @pivot: the launcher's two
+     * batched pivot arms went.
      */
-    private static final int PLAN_LEAF_REFERENCES = 59;
+    private static final int PLAN_LEAF_REFERENCES = 57;
 
     /**
      * The seven sealed hierarchies whose leaf names count as emit dispatch. This is the wide

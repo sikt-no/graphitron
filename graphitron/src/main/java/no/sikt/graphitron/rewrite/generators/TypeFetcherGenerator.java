@@ -796,18 +796,10 @@ public class TypeFetcherGenerator {
                 // A projection slot's by-name read is reified by FetcherEmitter.bind on the
                 // projection type's own Fetchers class (collectNestedFetcherClasses); no-op here.
                 case ChildField.PivotSlotField ignored          -> { }
-                case ChildField.BatchedPivotField f -> {
-                    var pivotRow = launchers.rowFor(f.parentTypeName(), f.name())
-                        .orElseThrow(() -> new IllegalStateException(
-                            "Graphitron generator bug (batched pivot child dispatch): coordinate '"
-                            + f.qualifiedName() + "' has no launcher row;"
-                            + " the producer's membership and this dispatch have drifted"));
-                    builder.addMethod(buildPivotBatchedDataFetcher(ctx, f, parentTable, outputPackage, pivotRow.unit().methodName()));
-                    builder.addMethod(no.sikt.graphitron.render.RootLauncherRenderer
-                        .render(pivotRow, launchers.carrierDsl(), ctx.connections(), ctx.sessionUnits(),
-                            TenantDslEmitter.resolve(ctx, f, outputPackage).declaration(),
-                            ctx.argPathHelpers()));
-                }
+                case ChildField.BatchedPivotField f -> throw new IllegalStateException(
+                    "Graphitron generator bug (batched pivot child dispatch): " + f.qualifiedName()
+                    + " reaches the schema walk; the store loads every @splitQuery @pivot, whose path is one"
+                    + " foreign key hop the store refuses any other shape of");
                 case ChildField.RecordReadField ignored         -> { /* locator read reified by FetcherEmitter.bind, collected below */ }
                 // The @service record-composite carrier's data field: the Outcome/source
                 // narrowing + verbatim projection of the producer's composite record(s) is reified by
@@ -1026,7 +1018,6 @@ public class TypeFetcherGenerator {
     private static boolean emitsRowKeyedParentInputRowsMethod(GraphitronField field) {
         return switch (field) {
             case ChildField.BatchedTableField f -> f.sourceKey().wrap() instanceof SourceKey.Wrap.Row;
-            case ChildField.BatchedPivotField f -> f.sourceKey().wrap() instanceof SourceKey.Wrap.Row;
             case ChildField.BatchedTableInterfaceField f -> f.sourceKey().wrap() instanceof SourceKey.Wrap.Row;
             default -> false;
         };
@@ -2374,33 +2365,6 @@ public class TypeFetcherGenerator {
         };
         var form = new ParentSourceBinding.EscapeForm.Async(resultValueType);
         return empty == null ? form.nullValue() : form.wrap(empty);
-    }
-
-    /**
-     * The {@code @pivot} sibling of {@link #buildBatchedDataFetcher}, specialised to the pivot's
-     * invariants: the parent is always table-backed (empty prelude), the loader value is always
-     * one {@code Record} per key, and — unlike the single-cardinality table arm — the key read
-     * deliberately skips the NULL-key short-circuit. One projection record exists per parent,
-     * always: a parent whose key column is NULL simply matches no attribute rows, and the rows
-     * method's key-preserving left join scatters it a record of null slots, matching inline
-     * delivery instead of resolving the field to null.
-     */
-    private static MethodSpec buildPivotBatchedDataFetcher(TypeFetcherEmissionContext ctx,
-            ChildField.BatchedPivotField field, TableRef parentTable, String outputPackage,
-            String rowsMethodName) {
-        TypeName keyType = field.sourceKey().keyElementType();
-        LoaderRegistration registration = field.loaderRegistration();
-        return DataLoaderFetcherEmitter.build(
-            field.name(),
-            keyType, RECORD, asyncResultType(RECORD),
-            registration,
-            RowsMethodCall.batchLoaderLambda(rowsMethodName, keyType, registration),
-            CodeBlock.of(""),
-            GeneratorUtils.buildKeyExtraction(field.sourceKey(), parentTable),
-            asyncWrapTail(RECORD, outputPackage),
-            dataLoaderSyncCatchBody(RECORD, outputPackage),
-            TenantDslEmitter.loaderNameDeclaration(ctx, field.name(), "name", outputPackage),
-            ErrorRouterClassGenerator.routerClass(outputPackage));
     }
 
     // -----------------------------------------------------------------------

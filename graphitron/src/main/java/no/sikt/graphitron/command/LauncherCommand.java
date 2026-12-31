@@ -53,17 +53,5 @@ public record LauncherCommand(
         Objects.requireNonNull(invocation, "invocation");
         Objects.requireNonNull(result, "result");
         Objects.requireNonNull(selectionOccurrences, "selectionOccurrences");
-        // Cross-axis backstops, not the enforcers; each mirrors a parse-boundary rejection and
-        // keeps the pair unrepresentable if that check is ever relaxed without an audit here.
-        // The batched pivot answers one record per key: a @pivot field is single by
-        // classification, and one projection record per parent is the pivot invariant itself (the
-        // key-preserving left join exists to guarantee it).
-        if (source instanceof LaunchSource.PivotAggregate) {
-            if (!(result instanceof ResultShape.SingleRecord)) {
-                throw new IllegalArgumentException(
-                    "a batched-pivot launcher answers one record per key (the pivot"
-                    + " invariant); got " + result.getClass().getSimpleName());
-            }
-        }
     }
 }
