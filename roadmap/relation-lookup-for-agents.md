@@ -20,6 +20,13 @@ Today the answer comes from searching for the name. The column `kind` of `graphi
 
 What is derived further on is found by asking again about the relation a reading rule writes. The command does not follow the chain itself; see "Other solutions we've considered".
 
+## Decided
+
+Alf, 2026-12-31, yes to both questions this plan put:
+
+- One step at a time is enough. If following the chain by hand turns out to be the slow part, a rule stating what it writes is an item of its own, and starts with the passage on private rules in `fact-model.adoc`.
+- The paragraph "A claim that nothing reads a relation" in `docs/architecture/explanation/fact-model.adoc` names the command. Its new last sentence: "`RelationLookup` answers for all of them at once, and says what it cannot see."
+
 ## User documentation (first-client check)
 
 The skill `.claude/skills/relation-lookup/SKILL.md`, in full apart from its front-matter:
@@ -67,6 +74,8 @@ A name the store does not hold is refused, with the relations or columns whose n
 
 **The command.** `graphitron-model/pom.xml` configures `exec-maven-plugin`'s `default-cli` as `roadmap-tool/pom.xml` does, with this class and the test classpath. `resources:resources` copies the DDL and the rule files as they stand, so a changed rule or relation needs no compile, and only the Java part of the answer is as old as the last one.
 
+**The page.** `fact-model.adoc` gains the sentence under Decided in the same change as the class it names.
+
 No production code, rule file or relation changes, and no dependency is added.
 
 ## Tests
@@ -92,11 +101,6 @@ The goal is shown by the command in the skill answering for `graphitron_occurren
 - **A tool on the MCP server.** Consumers would be shipped a tool for graphitron's own developers.
 - **An SQL parser.** jOOQ's refused a quarter of the rules when asked for columns, and any other is a new dependency. The database already knows.
 - **Leave the Java classes out,** since `javac` names them after the change. They cost 0.3 s and say so before it, which is when the size of a change is judged.
-
-## Questions for Alf and Filip
-
-1. Is one step at a time enough? Recommended: yes. If following the chain by hand turns out to be the slow part, a rule stating what it writes is an item of its own, and starts with the passage in `fact-model.adoc` named above.
-2. May the paragraph "A claim that nothing reads a relation" in `fact-model.adoc` name the command? It lists what such a claim has to check, which is what the command answers. Proposed as its last sentence: "`RelationLookup` answers for all of them at once, and says what it cannot see." Recommended: yes. The page stays as it is until one of you signs it off, and nothing else in the plan waits for it.
 
 ## Architect consult
 
