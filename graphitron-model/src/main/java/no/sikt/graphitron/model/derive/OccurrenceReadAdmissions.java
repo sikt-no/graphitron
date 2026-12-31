@@ -37,9 +37,7 @@ public final class OccurrenceReadAdmissions {
         // under its read, going by the cascade when the read does.
         RuleText.stage(dsl, r, readKey, readKey, noCondition(),
             "graphitron", STAGE, "graphitron_occurrence_read_rule", graph);
-        // One rule per family of exclusion, so no rule nests a union deeper than seven.
-        var families = List.of("graphitron_occurrence_read_kind_exclusion_rule",
-            "graphitron_occurrence_read_shape_exclusion_rule");
+        var families = List.of("graphitron_occurrence_read_shape_exclusion_rule");
         RuleText.fill(dsl, e, exclusionKey, exclusionKey, "graphitron", STAGE, families,
             families.stream().map(rule -> new Object[] {graph}).toList());
         RuleText.prune(dsl, e, exclusionKey, noCondition(), graph);

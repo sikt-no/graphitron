@@ -1557,11 +1557,9 @@ consider an sql query a private thing and each emitter should have its own").
     2026-12-28: "Absorber delene av R1274 som handler om å fase ut walken inn i R1228"), which keeps
     what its consumer needed and landed as its landings 1 to 7i; the session that drove those
     landings goes on with the nodes below until Alf says otherwise. The read admission is a stored
-    verdict, and `ReadAdmission.Exclusion` names what the walk still loads: `ROUTINE_STEP`,
-    `TABLE_PARTICIPANTS` and `PIVOT`, each with a node below or elsewhere in this graph (`SINGLE_RECORD`
-    deleted with the single-child flip, 2026-12-29), and
-    `LOOKUP`, `ROUTINE` and `KEY`. `TENANT_SLOT` is still a stored exclusion
-    (`graphitron_occurrence_read_placement_exclusion_rule.sql`), with a node below. Each landing deletes an exclusion and the walk pieces it was the
+    verdict, and `ReadAdmission.Exclusion` names what the walk still loads: only `KEY` is left
+    (2026-12-31). `SINGLE_RECORD`, `TABLE_PARTICIPANTS`, `TENANT_SLOT`, `ROUTINE_STEP`, `PIVOT`,
+    `LOOKUP` and `ROUTINE` are gone, each with its node. Each landing deleted an exclusion and the walk pieces it was the
     last reader of, and `EmissionCensusTest` counts the remainder by reason. The rulings that came
     with the work, all on R1274: no child shape is refused to empty the walk, the store takes every
     shape the walk still reads (S); the load is not discriminator-specific, a discriminated child
@@ -1898,12 +1896,23 @@ consider an sql query a private thing and each emitter should have its own").
       a table with no primary key, which today counts as a read only because the empty row exists,
       is refused there by the same code rather than falling out of the store's reads; and the other
       defects joining the relation stop firing beside the refusal for such a field.
-    * **The exclusions `LOOKUP`, `ROUTINE` and `KEY` hold nothing.** `open`. `LOOKUP` is a child
-      `@lookupKey`, whose nodes are this graph's; `ROUTINE` is rows a routine returns, deferred as a
-      polymorphic return; `KEY` is a producer no source-key rule states, such as a path stepping
+    * **The exclusions `LOOKUP`, `ROUTINE` and `KEY` hold nothing.** `in progress` (the R1274
+      session, 2026-12-31). `LOOKUP` is gone. `ROUTINE` is gone: it was mis-scoped, firing on any
+      write or call producer over participants a discriminator tells apart, which the read rule
+      admitted though their rows are their frame's and no reader acted on the row (a query-root
+      `@routine` over an interface is `POLYMORPHIC_RETURN_UNSUPPORTED`, a child `@service` with
+      participants `SERVICE_CHILD_POLYMORPHIC_UNSUPPORTED`). The read rule's discriminator arm now
+      admits only a select or a lookup, and `defects/polymorphic-routine-or-write-return` pins that
+      `Mutation.insertContent` is no read. `KEY` is a producer no source-key rule states, such as a path stepping
       through a routine under a parent with no primary key, a handed record whose path finds no
       start, or a source over several tables. Each is taken or refused by a stored defect, so none
-      is left to the walk.
+      is left to the walk. The architect's advice (2026-12-31): split `KEY` by cause rather than
+      answer it with one code. Its four documents (a condition-only first hop off `stint`, which has
+      no primary key) are already refused as `KEY_TABLE_WITHOUT_PRIMARY_KEY`, so "'No key' is no row"
+      goes first and empties them. A path stepping through a routine under a parent with no primary
+      key the walk loads today, keyed by the routine's column-bound arguments; whether the store takes
+      it (a key with no constraint, a subtype at the source-key grain) or refuses it is Alf's. A handed
+      record whose path finds no start and a source over several tables are censused first.
     * **The walk's joined-table route is deleted.** `open` (audit 2026-12-30: its blockers are done; still live are `JoinedTableReprojection`, `JoinedTableBound`, `resolveJoinedTableParticipant` and the joined branches of `DiscriminatedTableFragments`), on every node above and on "A child
       read inline is emitted from the store", which flips split and inline single children together
       (R1274's ruling AJ). R1274's landings 8 and 9. The re-read after a DML write is a child load

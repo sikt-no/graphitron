@@ -677,7 +677,8 @@ public final class RootQuery {
             var page = new PageValues(at.coordinate(), at.parentType(), at.fieldName(), at.returnType(), table,
                 // A lookup has no order of its own: its list follows its keys.
                 list && !lookup ? dispatches.get(at.coordinate()) : null,
-                pageSize, told == null || !admission.get(at.coordinate()).admitted()
+                pageSize, told == null || !admission.containsKey(at.coordinate())
+                    || !admission.get(at.coordinate()).admitted()
                     ? new PageValues.Projected(at.returnType(), sessionTypes.contains(at.returnType()))
                     : new PageValues.Participants(told),
                 row.value20() == null ? null : ConnectionQuery.Outcome.valueOf(row.value20()), signature, surfaced);

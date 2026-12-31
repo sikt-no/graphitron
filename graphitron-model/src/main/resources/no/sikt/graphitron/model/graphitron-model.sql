@@ -14120,7 +14120,7 @@ CREATE TABLE graphitron_occurrence_read (
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence_producer (graph_name, coordinate) ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_occurrence_read IS 'A producer reading rows that the store decides whether it loads: one row per producer over participants a discriminator tells apart, at a root or under an object, per other child select, and per child lookup taking keys off its parent''s value. For example Query.allContent, a page over a discriminated interface, Film.actorsConnection, a child connection over actors, and Mutation.serviceFilmsByIds.films, re-reading the film records a service handed over.';
+COMMENT ON TABLE graphitron_occurrence_read IS 'A producer reading rows that the store decides whether it loads: one row per select or lookup over participants a discriminator tells apart, at a root or under an object, per other child select, and per child lookup taking keys off its parent''s value. For example Query.allContent, a page over a discriminated interface, Film.actorsConnection, a child connection over actors, and Mutation.serviceFilmsByIds.films, re-reading the film records a service handed over.';
 COMMENT ON COLUMN graphitron_occurrence_read.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_read.coordinate IS 'the producer''s occurrence; with the graph, the key. The store loads it where no graphitron_occurrence_read_exclusion row names it';
 
@@ -14131,12 +14131,12 @@ CREATE TABLE graphitron_occurrence_read_exclusion (
   PRIMARY KEY (graph_name, coordinate, exclusion),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence_read (graph_name, coordinate) ON DELETE CASCADE,
-  CHECK (exclusion IN ('ROUTINE', 'KEY'))
+  CHECK (exclusion IN ('KEY'))
 );
 COMMENT ON TABLE graphitron_occurrence_read_exclusion IS 'Why the store does not load a read it decides on: one row per read and exclusion that holds. For example a child read with no key read off its parent''s value is KEY.';
 COMMENT ON COLUMN graphitron_occurrence_read_exclusion.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_read_exclusion.coordinate IS 'the read''s producer, a graphitron_occurrence_read key; with the exclusion, the key';
-COMMENT ON COLUMN graphitron_occurrence_read_exclusion.exclusion IS 'ROUTINE, a routine''s rows; KEY, no key read off the parent''s value';
+COMMENT ON COLUMN graphitron_occurrence_read_exclusion.exclusion IS 'KEY, no key read off the parent''s value';
 
 CREATE TABLE graphitron_occurrence_condition (
   graph_name       VARCHAR   NOT NULL,
@@ -19509,7 +19509,7 @@ INSERT INTO meta_relation VALUES
    'For example CreateFilmsPayload.films takes its film keys from the records CreateFilmsPayload.films() returns.',
    'A subtype of the source key, so only a source key read through a member names one, the member being its one candidate. Written with the source key.'),
   ('graphitron_occurrence_read', 'graph-occurrence', 'graphitron',
-   'A producer reading rows that the store decides whether it loads: one row per producer over participants a discriminator tells apart, at a root or under an object, per other child select, and per child lookup taking keys off its parent''s value.',
+   'A producer reading rows that the store decides whether it loads: one row per select or lookup over participants a discriminator tells apart, at a root or under an object, per other child select, and per child lookup taking keys off its parent''s value.',
    'For example Query.allContent, a page over a discriminated interface, Film.actorsConnection, a child connection over actors, and Mutation.serviceFilmsByIds.films, re-reading the film records a service handed over.',
    'The reads whose loading the store decides, stated once so every site deciding one reads the same rows: the root read, the keyed child page, the launchers stepping aside for both, the projection flip and the voucher refusal. A read is loaded where no exclusion names it. Written by occurrence-read-admissions.'),
   ('graphitron_occurrence_read_exclusion', 'graph-occurrence-read-exclusion', 'graphitron',

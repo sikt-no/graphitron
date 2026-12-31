@@ -23,7 +23,7 @@ import static org.jooq.impl.DSL.selectOne;
 /**
  * Which reads of rows the store loads, as the store states them: one verdict per producer whose loading
  * it decides ({@code graphitron_occurrence_read}), every producer over participants a discriminator
- * tells apart, at a root or under an object, and every other child {@code SELECT}, with each
+ * tells apart, a select or a lookup at a root or under an object, and every other child {@code SELECT}, with each
  * {@link Exclusion} that holds for it ({@code graphitron_occurrence_read_exclusion}). A read is loaded
  * where none holds. Which it selects, one type's projection or participants, is no part of the verdict
  * ({@link PageValues.Selection}). Every site deciding such a read asks this answer and nothing else:
@@ -46,8 +46,6 @@ public final class ReadAdmission {
 
     /** Why a read is not loaded by the store. */
     public enum Exclusion {
-        /** Its rows are a routine's, deferred as a polymorphic return. */
-        ROUTINE,
         /**
          * No key the parent's value is read by: no source key column is stated, off the parent's columns
          * or through a member. A parent with no primary key is keyed on its path's first key, and one

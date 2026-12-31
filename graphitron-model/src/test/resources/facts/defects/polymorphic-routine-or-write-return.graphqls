@@ -13,7 +13,8 @@
 # The near misses draw nothing: Cast.films, a child @routine whose path steps on to film and returns
 # Film; Mutation.insertFilm, an insert returning its table's own type; and Mutation.insertContent, an
 # insert returning Content, an interface a @table binds to the written table, its rows told apart by
-# a discriminator there, which the write re-reads as sakila's createContent does.
+# a discriminator there, which the write re-reads as sakila's createContent does. Its rows are the
+# write frame's, so it is no read the store's admission decides: no graphitron_occurrence_read row.
 
 type Film @table(name: "film") { title: String }
 type Actor @table(name: "actor") { lastName: String @field(name: "last_name") }
@@ -114,3 +115,5 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_routine", rows:
   coordinate, target_type, position
   Cast.films, Film,        0
   """)
+
+extend schema @assertEmpty(relation: "graphitron_occurrence_read", where: "coordinate = 'Mutation.insertContent'")
