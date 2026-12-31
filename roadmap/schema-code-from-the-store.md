@@ -33,10 +33,17 @@ Type resolvers, scalar resolution and fetcher registrations still read the walk.
 
 ## The printed `schema.graphqls`
 
-Written today by graphql-java's `SchemaPrinter` over the assembled schema, with federation-jvm adding `_Service`, `_Entity` and `_Any`, none of which is in the store. A printer of our own over the rows is not worth the effort (Alf, 2026-12-31). Two ways are open, and choosing is for Spec:
+Written today by graphql-java's `SchemaPrinter` over the assembled schema, at generation, with federation-jvm adding `_Service`, `_Entity` and `_Any`, none of which is in the store. A printer of our own over the rows is not worth the effort (Alf, 2026-12-31).
 
-* **A schema built from the rows, for printing only.** The generator keeps one graphql-java object, made from the same rows the emitters read, and prints it. Small, and the file is written where it is written today, at generation. The cost is a second reading of the rows beside the emitters', which an agreement test must hold to the first.
-* **The generated schema prints itself.** The emitted classes are compiled and run, and what they build is printed, so the file is by construction what is served. Generation runs before the consumer's compile, so this needs either a compile inside the generator against the consumer's classpath (the dev loop has such a compiler; the consumer's scalars and their coercings must be on it) or a goal of its own after `compile`, which moves the file later in the build and out of the generated resources. The planner's leaning is the first, unless a goal after `compile` is wanted for other reasons.
+**The generated schema prints itself, in a goal of its own (Alf, 2026-12-31: "Det her virker som et greit design").** Graphitron generates the code that builds the schema, and the generator knows nothing of printing. A consumer who also wants the file adds a second goal of `graphitron-maven-plugin`, beside `generate`, whose default phase is `process-classes`: it asks Maven for the compile classpath, loads the generated schema class from `target/classes`, builds the schema and prints it there, so the file is by construction what is served and is packaged in the jar. The consumer names the goal in an execution and need not name the phase; binding it with no execution at all would take a packaging or a lifecycle extension and is not wanted for an optional file.
+
+Nothing in a build reads the file before `compile`: it is there for a person to look at, and a later step that wants it is most likely in a later module, which gets it from the artefact. What follows from the choice:
+
+* The file is no longer a generated resource and is not written by `generate`. This is a change a consumer sees and is announced.
+* `mvn compile` stops before `process-classes`, so a reactor built only that far has no file for the next module. `package` and `install` do.
+* The goal runs the consumer's compiled code, so the consumer's scalars and their coercings are on the classpath it loads from.
+* The dev loop and the other entry points that write the file today either call the same printing or stop writing it; which, is for Spec.
+* No schema object is built from the rows for printing, so there is no second reading of the rows to hold to the emitters'.
 
 ## Roadmap entries
 
