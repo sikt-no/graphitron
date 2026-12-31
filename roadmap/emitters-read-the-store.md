@@ -1500,8 +1500,10 @@ consider an sql query a private thing and each emitter should have its own").
       the routine with the parent's values for the parameters its path binds, keyed per parent as
       7a's page is, and joins on from the routine's rows as the path states; the order, condition
       and facets of 7b to 7g read as they do over a table. `ROUTINE_STEP` goes, and with it the
-      walk's batched routine child reads. R1299 (a connection node over a routine's rows has no
-      `graphitron_occurrence_source`) may touch it.
+      walk's batched routine child reads. A connection's node level over a routine's rows has its
+      `graphitron_occurrence_source` (`connectionNode`, `afaaebec21`), which closed R1299; that item
+      was absorbed here (Alf, 2026-12-31: "Ja, absorber."), its pins on the kept source landing with
+      the switch.
     * **A child over participants on tables of their own is one narrow `UNION ALL` page per
       parent.** `open`. R1274's landing 7k, ruling Z; it is the slice of L5's page a keyed load
       needs. each parent's page a narrow `UNION ALL` keyed per parent, one branch per participant
