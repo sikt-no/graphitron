@@ -308,6 +308,8 @@ final class CodeQueries {
                     .and(result.TYPE_NAME.eq(CODE_METHOD.RESULT_TYPE)))
                 .where(CODE_METHOD.SOURCE_NAME.eq(source))
                 .and(CODE_METHOD.CLASS_NAME.eq(className))
+                // The methods the class declares, which a directive names it by; not the ones it inherits.
+                .and(CODE_METHOD.DECLARING_CLASS.eq(CODE_METHOD.CLASS_NAME))
                 .and(narrowing)
                 .orderBy(CODE_METHOD.METHOD_NAME.asc(), CODE_METHOD.DESCRIPTOR.asc()))
             .convertFrom(r -> r.map(Records.mapping(MethodEntry::new)));

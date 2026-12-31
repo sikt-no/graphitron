@@ -216,6 +216,14 @@ public final class EntryDefects {
     public static final Rule PIVOT_COLUMNS =
         Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_pivot_column_entry_defect_rule");
 
+    /** The getter a field with arguments is read by that takes what nothing fills, or fits it. */
+    public static final Rule GETTERS =
+        Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_getter_entry_defect_rule");
+
+    /** A field with arguments whose object's class offers no getter it could be read by, or several. */
+    public static final Rule GETTER_MEMBERS =
+        Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_getter_member_entry_defect_rule");
+
     /** What a field reads where it is bound that graphitron does not read yet. */
     public static final Rule FIELD_READS =
         Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_field_read_entry_defect_rule");

@@ -1,0 +1,53 @@
+# A field with arguments read off the object its parent holds is read by the getter of its name that
+# takes them, a call like a @service method's: each parameter takes the argument of its name, never
+# one paired by its type or its position. Greeting is a record, whose text component is overloaded by
+# text(String name), which Greeting.text(name:) is read by. GreetingBean is a bean: hello reads
+# getHello(String name); pair reads getPair(String second, String first), each parameter taking the
+# argument of its name though the field declares them the other way round; welcome reads the
+# getWelcome(String name) GreetingBean inherits from GreetingBase.
+
+type Greeting { text(name: String): String }
+
+type GreetingBean {
+  hello(name: String): String
+  pair(first: String, second: String): String
+  welcome(name: String): String
+}
+
+type Query {
+  greeting: Greeting
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.GetterArgumentsService", method: "greeting"})
+  greetingBean: GreetingBean
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.GetterArgumentsService", method: "greetingBean"})
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_call_method", where: "call_kind = 'GETTER'", rows: """
+  coordinate,                  call,   method_class_name,                                                              method_name, method_descriptor
+  Query.greeting.text,         getter, no.sikt.graphitron.rewrite.test.services.Greeting,      text,        (Ljava/lang/String;)Ljava/lang/String;
+  Query.greetingBean.hello,    getter, no.sikt.graphitron.rewrite.test.services.GreetingBean,  getHello,    (Ljava/lang/String;)Ljava/lang/String;
+  Query.greetingBean.pair,     getter, no.sikt.graphitron.rewrite.test.services.GreetingBean,  getPair,     (Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+  Query.greetingBean.welcome,  getter, no.sikt.graphitron.rewrite.test.services.GreetingBean,  getWelcome,  (Ljava/lang/String;)Ljava/lang/String;
+  """)
+
+# Each parameter is bound by the argument of its name: pair's position 0, second, by second.
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_parameter", where: "call_kind = 'GETTER'", rows: """
+  coordinate,                          call_coordinate,            call,   position
+  Query.greeting.text(name:),          Query.greeting.text,        getter, 0
+  Query.greetingBean.hello(name:),     Query.greetingBean.hello,   getter, 0
+  Query.greetingBean.pair(first:),     Query.greetingBean.pair,    getter, 1
+  Query.greetingBean.pair(second:),    Query.greetingBean.pair,    getter, 0
+  Query.greetingBean.welcome(name:),   Query.greetingBean.welcome, getter, 0
+  """)
+
+# The inherited getter is offered under the class reading it and declared by its base; a reference to
+# the class names only what it declares.
+extend schema @assertContains(relation: "code_method",
+    where: "class_name = 'no.sikt.graphitron.rewrite.test.services.GreetingBean'", rows: """
+  method_name, declaring_class,                                                                inherited
+  getWelcome,  no.sikt.graphitron.rewrite.test.services.GreetingBase,                                    TRUE
+  getHello,    no.sikt.graphitron.rewrite.test.services.GreetingBean,   FALSE
+  """)
+
+# The near miss: none of them draws a defect.
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site",
+    where: "coordinate LIKE 'Greeting%'")

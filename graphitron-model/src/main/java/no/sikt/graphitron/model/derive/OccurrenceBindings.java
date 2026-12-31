@@ -75,6 +75,8 @@ public final class OccurrenceBindings {
         OccurrenceSlotFills.write(dsl, graph);
         OccurrenceVouchers.write(dsl, graph);
         OccurrenceExpressions.write(dsl, graph);
+        // The getters the fields with arguments read off an object are read by, and what fills them.
+        OccurrenceGetters.write(dsl, graph);
         OccurrenceTables.write(dsl, graph);
         OccurrenceFilterTerms.write(dsl, graph);
         OccurrenceConditions.write(dsl, graph);
@@ -109,7 +111,7 @@ public final class OccurrenceBindings {
         ConstructComponents.writeComponents(dsl, graph);
         EntryDefectKeyColumns.derive(dsl, graph, EntryDefects.BINDINGS.stage());
         EntryDefects.derive(dsl, graph, EntryDefects.OCCURRENCE_BINDING_PARTS, EntryDefects.BINDINGS,
-            EntryDefects.METHOD_BINDINGS, EntryDefects.FIELD_READS, EntryDefects.FILTER_CONDITIONS,
+            EntryDefects.METHOD_BINDINGS, EntryDefects.GETTERS, EntryDefects.GETTER_MEMBERS, EntryDefects.FIELD_READS, EntryDefects.FILTER_CONDITIONS,
             EntryDefects.NESTINGS, EntryDefects.FOREIGN_NODE_IDS, EntryDefects.HANDED_IDS,
             EntryDefects.PIVOT_COLUMNS);
         EntryDefectTables.derivePivotColumns(dsl, graph, EntryDefects.PIVOT_COLUMNS.stage());

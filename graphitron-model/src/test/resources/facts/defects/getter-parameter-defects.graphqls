@@ -1,0 +1,75 @@
+# A field with arguments read off the object its parent holds is read by a getter taking them, and
+# its parameters are filled as a @service method's are, by the arguments of their names; what the
+# getter takes that nothing fills, or that its argument does not fit, is the getter's parameter's
+# defect, reported at the field. GreetingBean's getters:
+# - shout, with no arguments, has only getShout(DataFetchingEnvironment), and graphitron hands no
+#   GraphQL environment to code of yours: DATA_FETCHING_ENVIRONMENT_PARAMETER.
+# - plain(name:) has only getPlain(), which takes none of the field's arguments, and missing(name:)
+#   has no getter at all: MEMBER_UNRESOLVED.
+# - stray(name:) reads getStray(String other), whose other no argument names: PARAMETER_UNFILLED,
+#   and the argument name the getter does not take is ARGUMENT_UNBOUND.
+# - count(n: Int) reads getCount(String n), which an Int does not arrive as: PARAMETER_MISMATCH.
+# - part(first:, second:) reads getPart(String first), which takes first only: second is
+#   ARGUMENT_UNBOUND.
+# - twice(name:) has getTwice(String name) and getTwice(Integer name), both filled by name, and
+#   graphitron does not choose by the argument's type: GETTER_AMBIGUOUS.
+# NamelessGreeting's class was compiled without -parameters, so getHello's parameter has no name an
+# argument could fill: PARAMETER_NAMES_MISSING. A @service method taking the environment is refused
+# the same way, Query.shouted at its reference, and so is a @condition method, Query.shoutedFilms at
+# its reference. hello(name:) on GreetingBean is the near miss.
+
+type GreetingBean {
+  hello(name: String): String
+  shout: String
+  plain(name: String): String
+  missing(name: String): String
+  stray(name: String): String
+  count(n: Int): String
+  part(first: String, second: String): String
+  twice(name: String): String
+}
+
+type NamelessGreeting { hello(name: String): String }
+
+type Film @table(name: "film") { title: String }
+
+type Query {
+  greetingBean: GreetingBean
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.GetterArgumentsService", method: "greetingBean"})
+  nameless: NamelessGreeting
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.nameless.NamelessGreeting", method: "of"})
+  shouted(name: String): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.GetterArgumentsService", method: "shouted"})
+  shoutedFilms: [Film!]!
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.EnvironmentConditionFixtures", method: "shouted"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "coordinate LIKE 'GreetingBean.%' OR coordinate LIKE 'NamelessGreeting.%' OR coordinate LIKE 'Query.shouted%'", rows: """
+  code,                                coordinate
+  DATA_FETCHING_ENVIRONMENT_PARAMETER, GreetingBean.shout
+  MEMBER_UNRESOLVED,                   GreetingBean.plain
+  MEMBER_UNRESOLVED,                   GreetingBean.missing
+  PARAMETER_UNFILLED,                  GreetingBean.stray
+  ARGUMENT_UNBOUND,                    GreetingBean.stray(name:)
+  PARAMETER_MISMATCH,                  GreetingBean.count
+  ARGUMENT_UNBOUND,                    GreetingBean.part(second:)
+  GETTER_AMBIGUOUS,                    GreetingBean.twice
+  PARAMETER_NAMES_MISSING,             NamelessGreeting.hello
+  DATA_FETCHING_ENVIRONMENT_PARAMETER, Query.shouted
+  DATA_FETCHING_ENVIRONMENT_PARAMETER, Query.shoutedFilms
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code IN ('DATA_FETCHING_ENVIRONMENT_PARAMETER', 'PARAMETER_UNFILLED', 'PARAMETER_MISMATCH', 'GETTER_AMBIGUOUS', 'PARAMETER_NAMES_MISSING')", rows: """
+  code,                                detail
+  DATA_FETCHING_ENVIRONMENT_PARAMETER, env
+  GETTER_AMBIGUOUS,                    no.sikt.graphitron.rewrite.test.services.GreetingBean
+  PARAMETER_MISMATCH,                  n
+  PARAMETER_NAMES_MISSING,             no.sikt.graphitron.rewrite.test.nameless.NamelessGreeting
+  PARAMETER_UNFILLED,                  other
+  """)
+
+# A getter of several of which none fits is no call, and twice's overloads take no call between them.
+extend schema @assertEmpty(relation: "graphitron_occurrence_call",
+    where: "call_kind = 'GETTER' AND coordinate IN ('Query.greetingBean.twice', 'Query.greetingBean.plain', 'Query.greetingBean.missing')")

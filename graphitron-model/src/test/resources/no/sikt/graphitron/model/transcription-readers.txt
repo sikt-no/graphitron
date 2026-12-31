@@ -51,7 +51,11 @@ graphitron_connection_carrier_rule graphql_field
 # field against the table its read arrives at and report at the field's own line, or at its @field.
 # Both are the author's: a minted field has no line to report at, and none of the macro's minted
 # fields is a scalar read off a column, so the expanded population would add rows they can only skip.
+# The getter defect rules report a field with arguments read off an object at its own line, or its
+# @field, on the same terms: no minted field is read by a getter.
 graphitron_occurrence_column_entry_defect_rule graphql_field
+graphitron_occurrence_getter_entry_defect_rule graphql_field
+graphitron_occurrence_getter_member_entry_defect_rule graphql_field
 graphitron_occurrence_need_entry_defect_rule graphql_field
 
 # graphitron_binding_claim_entry_defect_rule's NODE_ID_SHADOWS_COLUMN, an id: ID written with

@@ -58,7 +58,9 @@ public final class ClasspathMethods {
         var result = CODE_TYPE.as("result_type");
         var bound = CODE_TYPE.as("parameter_type");
         var condition = store.resolves(CODE_METHOD.SOURCE_NAME, CODE_METHOD.CLASS_NAME)
-            .and(CODE_METHOD.CLASS_NAME.eq(classFqn));
+            .and(CODE_METHOD.CLASS_NAME.eq(classFqn))
+            // What a reference to the class names: the methods it declares, not the ones it inherits.
+            .and(CODE_METHOD.DECLARING_CLASS.eq(CODE_METHOD.CLASS_NAME));
         if (methodName != null) {
             condition = condition.and(CODE_METHOD.METHOD_NAME.eq(methodName));
         }

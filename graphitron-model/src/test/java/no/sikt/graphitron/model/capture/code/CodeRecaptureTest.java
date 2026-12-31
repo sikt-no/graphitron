@@ -127,7 +127,8 @@ class CodeRecaptureTest {
                     .where(CODE_METHOD.SOURCE_NAME.eq(films.toString()))
                     .and(CODE_METHOD.METHOD_NAME.startsWith("get"))
                     .fetch(CODE_METHOD.METHOD_NAME))
-                .as("the dropped member pruned").containsExactlyInAnyOrder("getTitle", "getRating", "getCredit");
+                .as("the dropped member pruned, the nested class's own getter beside them")
+                .containsExactlyInAnyOrder("getTitle", "getRating", "getCredit", "getRole");
             assertThat(slots(dsl, film)).containsExactly("credit", "rating", "title");
             assertThat(slots(dsl, credit)).containsExactly("role");
             assertThat(rowsOf(dsl, actors)).as("and again").isEqualTo(actorRows);

@@ -6192,6 +6192,8 @@ CREATE TABLE code_method (
   result_delivery      VARCHAR,
   result_first_argument_class VARCHAR,
   form        VARCHAR NOT NULL,
+  declaring_class VARCHAR NOT NULL,
+  inherited   BOOLEAN GENERATED ALWAYS AS (declaring_class <> class_name) NOT NULL,
   PRIMARY KEY (source_name, class_name, method_name, descriptor),
   FOREIGN KEY (source_name, class_name)
     REFERENCES code_class (source_name, class_name) ON DELETE CASCADE,
@@ -6202,7 +6204,9 @@ CREATE TABLE code_method (
   CHECK ((result_element_class IS NULL) = (result_delivery IS NULL)),
   CHECK (form IN ('EXECUTE', 'VALUE', 'TABLE', 'AGGREGATE', 'NONE'))
 );
-COMMENT ON TABLE code_method IS 'One public method of a class the reactor built, which is the population every directive naming Java draws its candidates from. For example filmsByRating(DSLContext, String) on a consumer''s FilmService.';
+COMMENT ON TABLE code_method IS 'One public method a class the reactor built offers, which is the population every directive naming Java draws its candidates from and the getters a field is read by. For example filmsByRating(DSLContext, String) on a consumer''s FilmService.';
+COMMENT ON COLUMN code_method.inherited IS 'whether the class offers the method by inheriting it rather than declaring it: declaring_class is another class. Generated, so a reader keeping what a directive may name by the class filters on a column rather than comparing two';
+COMMENT ON COLUMN code_method.declaring_class IS 'the class the method is written on: the offering class itself for what it declares, a nested class''s methods among them, and a base class for an instance method the class inherits from one the reading holds, as code_read_slot.declaring_class is for an accessor. A directive naming a method by its class names one the class declares, so a reader resolving such a name keeps the rows that are not inherited; a getter is called on the object whatever class declares it, so its reader keeps every row. No foreign key, for the reason code_read_slot.declaring_class gives';
 COMMENT ON COLUMN code_method.source_name IS 'the classpath entry the declaring class was read from; the key''s leading dimension. With the class beside it this row hangs on code_class, so a class a compile removed takes its methods with it rather than leaving them until the whole entry goes';
 COMMENT ON COLUMN code_method.class_name IS 'the declaring class''s binary name, the left part of what an author writes at a directive';
 COMMENT ON COLUMN code_method.method_name IS 'the method''s own name, the right part of it. Not a key on its own: a name an author writes may denote several declarations, and the count of rows sharing one is what says so';
@@ -6235,7 +6239,7 @@ CREATE TABLE code_method_parameter (
     REFERENCES code_method (source_name, class_name, method_name, descriptor) ON DELETE CASCADE,
   FOREIGN KEY (source_name, parameter_type) REFERENCES code_type (source_name, type_name)
     ON DELETE CASCADE,
-  CHECK (role IN ('DSL_CONTEXT', 'CONFIGURATION', 'TABLE_CONCRETE', 'TABLE_ANY', 'OTHER')),
+  CHECK (role IN ('DSL_CONTEXT', 'CONFIGURATION', 'TABLE_CONCRETE', 'TABLE_ANY', 'ENVIRONMENT', 'OTHER')),
   CHECK (extraction IN ('DIRECT', 'ENUM_VALUE_OF')),
   CHECK (delivery IS NULL OR delivery IN ('DIRECT', 'WRAPPED', 'MANY')),
   CHECK ((element_class IS NULL) = (delivery IS NULL))
@@ -6254,7 +6258,7 @@ COMMENT ON COLUMN code_method_parameter.parameter_name IS 'the parameter''s name
 COMMENT ON COLUMN code_type.root_class IS 'the fully-qualified class the type names at its root position, type arguments dropped: java.util.List for a List<Film>, and the class itself where the type is one. NULL where the root names no class, which a primitive, a void, an array and a type variable are alike in, so a reader asking what a value has to be to be assigned here reads the absence as "not a class" and does not have to tell those four apart; type_name does tell them apart, for the reader that has to. What a position accepts, and deliberately not how many it accepts: a List<Film> accepts a list, and that it delivers films is code_type_element.delivery''s answer to a different question. The two are stated separately because they diverge exactly where it matters, a reader comparing against a jOOQ record class wanting the list and a reader asking whether one value can be handed over wanting the films';
 COMMENT ON COLUMN code_method_parameter.parameter_type IS 'the type bound at this position, by reference. A parameter is a binding rather than a description: what the type is and what it resolves to are the type''s own facts and are stated once however many positions carry it, which over this module''s main sources is thirteen hundred positions over two hundred types';
 COMMENT ON COLUMN code_method_parameter.first_argument_class IS 'the class the declaration names as its first type argument, read off the census''s reference at that position, or NULL where it names none: a raw or non-generic type, a type variable or an unbounded wildcard there. Set<FilmRecord> says FilmRecord and Set<List<FilmRecord>> says java.util.List, which element_class and delivery do not tell apart';
-COMMENT ON COLUMN code_method_parameter.role IS 'what the position is for as far as its type alone decides, in a closed vocabulary of five, and the five are exclusive because no type satisfies two of them. DSL_CONTEXT: the run''s own jOOQ context is passed here, the position declared as org.jooq.DSLContext exactly. CONFIGURATION: the same context as an org.jooq.Configuration, declared exactly so; a class implementing either is OTHER, a value of that class. TABLE_CONCRETE: the declaration names one generated table, the sql_table whose class_fqn is the erased class. TABLE_ANY: the declaration is org.jooq.Table itself, raw or wildcarded, a type variable, or org.jooq.TableLike, which every table is, so the position takes whatever table the site supplies; java.lang.Object takes one too and is OTHER, naming no table type. OTHER: everything else, whose role is the application''s to decide from the arguments and context keys in scope at the site. Decided here rather than by a reader because deciding the table roles needs an assignability walk, which a reader either re-derives through a recursive closure or asks a loader for';
+COMMENT ON COLUMN code_method_parameter.role IS 'what the position is for as far as its type alone decides, in a closed vocabulary of six, and the six are exclusive because no type satisfies two of them. DSL_CONTEXT: the run''s own jOOQ context is passed here, the position declared as org.jooq.DSLContext exactly. CONFIGURATION: the same context as an org.jooq.Configuration, declared exactly so; a class implementing either is OTHER, a value of that class. TABLE_CONCRETE: the declaration names one generated table, the sql_table whose class_fqn is the erased class. TABLE_ANY: the declaration is org.jooq.Table itself, raw or wildcarded, a type variable, or org.jooq.TableLike, which every table is, so the position takes whatever table the site supplies; java.lang.Object takes one too and is OTHER, naming no table type. ENVIRONMENT: the position is declared as graphql.schema.DataFetchingEnvironment exactly, the request''s GraphQL environment, which graphitron hands to no method of an author''s, so a call taking one is refused whatever would fill it. OTHER: everything else, whose role is the application''s to decide from the arguments and context keys in scope at the site. Decided here rather than by a reader because deciding the table roles needs an assignability walk, which a reader either re-derives through a recursive closure or asks a loader for';
 COMMENT ON COLUMN code_method_parameter.extraction IS 'whether the position takes values of an enum, one or many, decided by the declared type alone: ENUM_VALUE_OF where the class its values land as is an enum, the type itself, the element its delivery containers carry or an array''s component, and DIRECT otherwise, a wrapper such as Optional around the enum among them. How many it takes is delivery''s to say, and how a bound value reaches it, one constant or each element''s, is graphitron_occurrence_binding_extraction''s, which reads the kind of the value''s type beside it. Decided by loading the class, which is what makes it answerable for both populations at once: an author''s own enum and a generated one a column binds to, the second living in the package this reading excludes and so reachable no other way';
 
 CREATE TABLE code_method_parameter_array (
@@ -11748,10 +11752,10 @@ CREATE TABLE graphitron_occurrence_call_candidate (
   method_class_name  VARCHAR   NOT NULL,
   method_name        VARCHAR   NOT NULL,
   method_descriptor  VARCHAR   NOT NULL,
-  application_coordinate VARCHAR NOT NULL,
-  application_directive  VARCHAR NOT NULL,
-  application_ordinal    INT     NOT NULL,
-  application_owner      VARCHAR NOT NULL,
+  application_coordinate VARCHAR,
+  application_directive  VARCHAR,
+  application_ordinal    INT,
+  application_owner      VARCHAR,
   PRIMARY KEY (graph_name, coordinate, call, method_source_name, method_class_name, method_name,
                method_descriptor),
   FOREIGN KEY (graph_name, coordinate)
@@ -11767,33 +11771,40 @@ CREATE TABLE graphitron_occurrence_call_candidate (
     ON DELETE CASCADE,
   FOREIGN KEY (method_source_name, method_class_name, method_name, method_descriptor)
     REFERENCES code_method (source_name, class_name, method_name, descriptor) ON DELETE CASCADE,
-  CHECK (call_kind IN ('SERVICE', 'CONDITION', 'EXPRESSION')),
+  CHECK (call_kind IN ('SERVICE', 'CONDITION', 'EXPRESSION', 'GETTER')),
   CHECK (call_kind <> 'SERVICE' OR call = 'producer'),
   CHECK (call_kind <> 'CONDITION' OR call LIKE 'condition:%'),
-  CHECK (call_kind <> 'EXPRESSION' OR call LIKE 'expression:%')
+  CHECK (call_kind <> 'EXPRESSION' OR call LIKE 'expression:%'),
+  CHECK (call_kind <> 'GETTER' OR call = 'getter'),
+  -- A getter is written by no directive: the field's name finds it. Every other call is written
+  -- once, at the application it came from.
+  CHECK ((application_coordinate IS NULL) = (call_kind = 'GETTER')
+         AND (application_directive IS NULL) = (call_kind = 'GETTER')
+         AND (application_ordinal IS NULL) = (call_kind = 'GETTER')
+         AND (application_owner IS NULL) = (call_kind = 'GETTER'))
 );
 COMMENT ON TABLE graphitron_occurrence_call_candidate IS 'One method one call of one occurrence could be: one row per call and candidate method. For example Query.filmsByPath''s producer call has one candidate, the FilmService#filmsByIds its @service reference names.';
 COMMENT ON COLUMN graphitron_occurrence_call_candidate.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_call_candidate.coordinate IS 'the occurrence making the call, at its nested coordinate';
 COMMENT ON COLUMN graphitron_occurrence_call_candidate.call IS 'which of the occurrence''s calls, spelled as graphitron_occurrence_call.call is; the call row exists only once a candidate is pinned';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate.call_kind IS 'SERVICE, a service producer''s call, CONDITION, a @condition''s on one table, or EXPRESSION, an @externalField''s on one table';
+COMMENT ON COLUMN graphitron_occurrence_call_candidate.call_kind IS 'SERVICE, a service producer''s call, CONDITION, a @condition''s on one table, EXPRESSION, an @externalField''s on one table, or GETTER, a field with arguments read off the object its parent holds by a getter taking parameters';
 COMMENT ON COLUMN graphitron_occurrence_call_candidate.method_source_name IS 'the classpath entry the method was read from; with the class, the name and the descriptor, a code_method key';
 COMMENT ON COLUMN graphitron_occurrence_call_candidate.method_class_name IS 'the class declaring the method';
 COMMENT ON COLUMN graphitron_occurrence_call_candidate.method_name IS 'the method';
 COMMENT ON COLUMN graphitron_occurrence_call_candidate.method_descriptor IS 'the method''s descriptor, which tells overloads apart';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_coordinate IS 'the element the directive the call came from is written on: the field for a producer''s call, the field, argument or input field for a @condition''s; with the directive and the ordinal, its graphitron_directive_application';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_directive IS 'the directive the call came from, without the at sign';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_ordinal IS 'which application of it, the repeat at that element numbered from zero';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_owner IS 'what the reference naming the method is written under in that application, completing its key in graphitron_code_reference: service for a @service, condition for a @condition, reference for an @externalField';
+COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_coordinate IS 'the element the directive the call came from is written on: the field for a producer''s call, the field, argument or input field for a @condition''s; with the directive and the ordinal, its graphitron_directive_application; NULL for a getter, which no directive writes';
+COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_directive IS 'the directive the call came from, without the at sign; NULL for a getter';
+COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_ordinal IS 'which application of it, the repeat at that element numbered from zero; NULL for a getter';
+COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_owner IS 'what the reference naming the method is written under in that application, completing its key in graphitron_code_reference: service for a @service, condition for a @condition, reference for an @externalField; NULL for a getter';
 
 CREATE TABLE graphitron_occurrence_call (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
   call       VARCHAR   NOT NULL,
   call_kind  VARCHAR   NOT NULL,
-  application_coordinate VARCHAR NOT NULL,
-  application_directive  VARCHAR NOT NULL,
-  application_ordinal    INT     NOT NULL,
+  application_coordinate VARCHAR,
+  application_directive  VARCHAR,
+  application_ordinal    INT,
   application_owner      VARCHAR,
   PRIMARY KEY (graph_name, coordinate, call),
   -- The directive application the call came from, its provenance, so a defect of the call is
@@ -11805,22 +11816,29 @@ CREATE TABLE graphitron_occurrence_call (
   UNIQUE (graph_name, coordinate, call, call_kind),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
-  CHECK (call_kind IN ('SERVICE', 'WRITE', 'ROUTINE', 'CONDITION', 'EXPRESSION')),
+  CHECK (call_kind IN ('SERVICE', 'WRITE', 'ROUTINE', 'CONDITION', 'EXPRESSION', 'GETTER')),
   -- The call spelled from its subtype's own key: a producer makes one call, a condition and an
-  -- expression one per table it is applied to.
+  -- expression one per table it is applied to, a field read by a getter one.
   CHECK (call_kind NOT IN ('SERVICE', 'WRITE', 'ROUTINE') OR call = 'producer'),
   CHECK (call_kind <> 'CONDITION' OR call LIKE 'condition:%'),
-  CHECK (call_kind <> 'EXPRESSION' OR call LIKE 'expression:%')
+  CHECK (call_kind <> 'EXPRESSION' OR call LIKE 'expression:%'),
+  CHECK (call_kind <> 'GETTER' OR call = 'getter'),
+  -- A getter is written by no directive, so it alone has no application: it is the field's own
+  -- read, on the object its parent holds. Interim: the application columns belong on a subtype of
+  -- the calls an author wrote, which the supertype would then not carry.
+  CHECK ((application_coordinate IS NULL) = (call_kind = 'GETTER')
+         AND (application_directive IS NULL) = (call_kind = 'GETTER')
+         AND (application_ordinal IS NULL) = (call_kind = 'GETTER'))
 );
 COMMENT ON TABLE graphitron_occurrence_call IS 'One call an occurrence makes: one row per occurrence and call, of whatever kind. For example Query.filmsByPath''s service call is its producer call, and each parameter of FilmService#filmsByIds is filled under it.';
 COMMENT ON COLUMN graphitron_occurrence_call.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_call.coordinate IS 'the occurrence making the call, at its nested coordinate';
-COMMENT ON COLUMN graphitron_occurrence_call.call IS 'which of the occurrence''s calls, spelled from its subtype''s own key as graphitron_occurrence_binding.bound is: producer for a producer''s call; completing the key';
-COMMENT ON COLUMN graphitron_occurrence_call.call_kind IS 'SERVICE, a service producer''s call, WRITE, a write producer''s, ROUTINE, a root routine producer''s, CONDITION, a @condition''s on one table, or EXPRESSION, an @externalField''s on the table its values are rows of; the kind a subtype pins so its foreign key holds it to a call of that kind, and a parameter fill carries so a fill only some calls take is a check';
-COMMENT ON COLUMN graphitron_occurrence_call.application_coordinate IS 'the element the directive the call came from is written on; with the directive and the ordinal, its graphitron_directive_application, where a defect of the call is reported';
-COMMENT ON COLUMN graphitron_occurrence_call.application_directive IS 'the directive the call came from: service, mutation, routine, condition or externalField';
-COMMENT ON COLUMN graphitron_occurrence_call.application_ordinal IS 'which application of it, a field''s first @routine for a root routine''s call';
-COMMENT ON COLUMN graphitron_occurrence_call.application_owner IS 'what the call''s code reference is written under in its application, spelled as graphitron_code_reference spells its owner: service for a @service, condition for a @condition, reference for an @externalField; argMapping for a root routine''s call, whose application takes its mapping as its own and names no reference; NULL for a write''s, whose application writes neither. With the three before it, the key a rule joins the call''s written pairs, their landings and its context keys by, and for a call that pinned a method, the key of its reference in graphitron_code_reference';
+COMMENT ON COLUMN graphitron_occurrence_call.call IS 'which of the occurrence''s calls, spelled from its subtype''s own key as graphitron_occurrence_binding.bound is: producer for a producer''s call, getter for a field read by a getter taking its arguments; completing the key';
+COMMENT ON COLUMN graphitron_occurrence_call.call_kind IS 'SERVICE, a service producer''s call, WRITE, a write producer''s, ROUTINE, a root routine producer''s, CONDITION, a @condition''s on one table, EXPRESSION, an @externalField''s on the table its values are rows of, or GETTER, a field with arguments read off the object its parent holds by a getter taking parameters; the kind a subtype pins so its foreign key holds it to a call of that kind, and a parameter fill carries so a fill only some calls take is a check';
+COMMENT ON COLUMN graphitron_occurrence_call.application_coordinate IS 'the element the directive the call came from is written on; with the directive and the ordinal, its graphitron_directive_application, where a defect of the call is reported; NULL for a getter, which no directive writes, whose defects are reported at the field';
+COMMENT ON COLUMN graphitron_occurrence_call.application_directive IS 'the directive the call came from: service, mutation, routine, condition or externalField; NULL for a getter';
+COMMENT ON COLUMN graphitron_occurrence_call.application_ordinal IS 'which application of it, a field''s first @routine for a root routine''s call; NULL for a getter';
+COMMENT ON COLUMN graphitron_occurrence_call.application_owner IS 'what the call''s code reference is written under in its application, spelled as graphitron_code_reference spells its owner: service for a @service, condition for a @condition, reference for an @externalField; argMapping for a root routine''s call, whose application takes its mapping as its own and names no reference; NULL for a write''s, whose application writes neither, and a getter''s, which has none. With the three before it, the key a rule joins the call''s written pairs, their landings and its context keys by, and for a call that pinned a method, the key of its reference in graphitron_code_reference';
 
 CREATE TABLE graphitron_occurrence_call_method (
   graph_name         VARCHAR   NOT NULL,
@@ -12214,7 +12232,7 @@ CREATE TABLE graphitron_occurrence_value_place (
   FOREIGN KEY (graph_name, coordinate, bound)
     REFERENCES graphitron_occurrence_binding_member (graph_name, coordinate, bound) ON DELETE CASCADE,
   CHECK (kind IN ('PARAMETER', 'MEMBER')),
-  CHECK (stated_by IN ('SERVICE', 'ROUTINE', 'CONDITION')),
+  CHECK (stated_by IN ('SERVICE', 'ROUTINE', 'CONDITION', 'GETTER')),
   CHECK ((call_coordinate IS NOT NULL) = (kind = 'PARAMETER')),
   CHECK ((call IS NOT NULL) = (kind = 'PARAMETER')),
   CHECK ((position IS NOT NULL) = (kind = 'PARAMETER')),
@@ -12248,7 +12266,7 @@ CREATE TABLE graphitron_occurrence_value_slot (
   fits          BOOLEAN GENERATED ALWAYS AS (
                   arrival_kind IS NOT NULL
                   AND (takes_many = arrives_many
-                       OR stated_by IN ('SERVICE', 'CONDITION') AND arrival_kind = 'UNTYPED'
+                       OR stated_by IN ('SERVICE', 'CONDITION', 'GETTER') AND arrival_kind = 'UNTYPED'
                           AND element_class = 'java.lang.Object' AND NOT takes_many)),
   PRIMARY KEY (graph_name, coordinate, slot),
   -- What each subtype references, so a subtype row can only hang under a slot of its own kind and
@@ -12260,7 +12278,7 @@ CREATE TABLE graphitron_occurrence_value_slot (
   FOREIGN KEY (graph_name, coordinate, slot)
     REFERENCES graphitron_occurrence_value_place (graph_name, coordinate, slot) ON DELETE CASCADE,
   CHECK (kind IN ('PARAMETER', 'MEMBER')),
-  CHECK (stated_by IN ('SERVICE', 'ROUTINE', 'CONDITION')),
+  CHECK (stated_by IN ('SERVICE', 'ROUTINE', 'CONDITION', 'GETTER')),
   CHECK (arrival_kind IS NULL OR arrival_kind IN ('EXACT', 'UNTYPED', 'ANY_NON_JDK', 'COMPONENT'))
 );
 COMMENT ON TABLE graphitron_occurrence_value_slot IS 'Where a value that is no node id lands in Java, and whether it fits there: one row per occurrence and place an argument or input field fills, a scalar, an enum, an input object or a generated scalar''s component. For example Query.filmsForActor(actorId:), an Int filling the routine parameter pActorId, which takes a java.lang.Integer, arrives EXACT and fits.';
@@ -12291,7 +12309,7 @@ CREATE TABLE graphitron_occurrence_value_slot_parameter (
     REFERENCES graphitron_occurrence_call_parameter (graph_name, coordinate, call, position)
     ON DELETE CASCADE,
   CHECK (kind = 'PARAMETER'),
-  CHECK (stated_by IN ('SERVICE', 'ROUTINE', 'CONDITION'))
+  CHECK (stated_by IN ('SERVICE', 'ROUTINE', 'CONDITION', 'GETTER'))
 );
 COMMENT ON TABLE graphitron_occurrence_value_slot_parameter IS 'The call parameter a value that is no node id lands on: one row per parameter an ARGUMENT fill hands a scalar, an enum, an input object or a generated scalar''s component. For example Query.filmsForActor(actorId:) lands on the routine parameter pActorId of public.films_for_actor.';
 COMMENT ON COLUMN graphitron_occurrence_value_slot_parameter.graph_name IS 'the owning graph''s partition';
@@ -12340,7 +12358,7 @@ CREATE TABLE graphitron_occurrence_call_parameter_defect (
   CHECK (code IN ('PARAMETER_UNFILLED', 'PARAMETER_FILLED_TWICE',
                   'PARAMETER_NAMES_MISSING', 'PARAMETER_MISMATCH', 'PARAMETER_TYPE_UNSPELLED',
                   'ROUTINE_SOURCE_AT_ROOT', 'ROUTINE_BOUND_INPUT_FILTERED',
-                  'ROUTINE_ARGUMENT_PATH_UNSUPPORTED'))
+                  'ROUTINE_ARGUMENT_PATH_UNSUPPORTED', 'DATA_FETCHING_ENVIRONMENT_PARAMETER'))
 );
 COMMENT ON TABLE graphitron_occurrence_call_parameter_defect IS 'A parameter of a call that nothing binds, that two fills bind, or that cannot take what fills it: one row per occurrence, call, parameter and code. For example a method taking String query on a field with no argument by that name and no pair naming it is PARAMETER_UNFILLED at that parameter, under each occurrence of the call.';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.graph_name IS 'the owning graph''s partition';
@@ -16600,6 +16618,9 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-builds', 'graphitron_occurrence_value_slot'),
   ('occurrence-builds', 'graphitron_occurrence_value_slot_member'),
   ('occurrence-builds', 'graphitron_occurrence_value_slot_parameter'),
+  ('occurrence-bindings', 'graphitron_occurrence_value_place'),
+  ('occurrence-bindings', 'graphitron_occurrence_value_slot'),
+  ('occurrence-bindings', 'graphitron_occurrence_value_slot_parameter'),
   ('occurrence-bindings', 'graphitron_occurrence_binding_parameter'),
   ('occurrence-bindings', 'graphitron_occurrence_call_parameter_defect'),
   ('occurrence-producers', 'graphitron_occurrence_producer'),
@@ -17130,27 +17151,36 @@ INSERT INTO meta_stage_write_kind VALUES
   ('occurrence-producers', 'graphitron_occurrence_value_slot_member', 'stated_by', 'ROUTINE'),
   ('occurrence-builds', 'graphitron_occurrence_value_slot_member', 'stated_by', 'CONDITION'),
   ('occurrence-builds', 'graphitron_occurrence_value_slot_parameter', 'stated_by', 'CONDITION'),
+  ('occurrence-bindings', 'graphitron_occurrence_value_place', 'stated_by', 'GETTER'),
+  ('occurrence-bindings', 'graphitron_occurrence_value_slot', 'stated_by', 'GETTER'),
+  ('occurrence-bindings', 'graphitron_occurrence_value_slot_parameter', 'stated_by', 'GETTER'),
   ('occurrence-bindings', 'graphitron_occurrence_call_parameter_defect', 'call_kind', 'CONDITION'),
+  ('occurrence-bindings', 'graphitron_occurrence_call_parameter_defect', 'call_kind', 'GETTER'),
   ('occurrence-producers', 'graphitron_occurrence_call', 'call_kind', 'SERVICE'),
   ('occurrence-producers', 'graphitron_occurrence_call', 'call_kind', 'WRITE'),
   ('occurrence-producers', 'graphitron_occurrence_call', 'call_kind', 'ROUTINE'),
   ('occurrence-bindings', 'graphitron_occurrence_call', 'call_kind', 'CONDITION'),
   ('occurrence-bindings', 'graphitron_occurrence_call', 'call_kind', 'EXPRESSION'),
+  ('occurrence-bindings', 'graphitron_occurrence_call', 'call_kind', 'GETTER'),
   ('occurrence-producers', 'graphitron_occurrence_call_candidate', 'call_kind', 'SERVICE'),
   ('occurrence-bindings', 'graphitron_occurrence_call_candidate', 'call_kind', 'CONDITION'),
   ('occurrence-bindings', 'graphitron_occurrence_call_candidate', 'call_kind', 'EXPRESSION'),
+  ('occurrence-bindings', 'graphitron_occurrence_call_candidate', 'call_kind', 'GETTER'),
   ('occurrence-producers', 'graphitron_occurrence_call_method', 'call_kind', 'SERVICE'),
   ('occurrence-bindings', 'graphitron_occurrence_call_method', 'call_kind', 'CONDITION'),
   ('occurrence-bindings', 'graphitron_occurrence_call_method', 'call_kind', 'EXPRESSION'),
+  ('occurrence-bindings', 'graphitron_occurrence_call_method', 'call_kind', 'GETTER'),
   ('occurrence-producers', 'graphitron_occurrence_call_declared_parameter', 'call_kind', 'SERVICE'),
   ('occurrence-producers', 'graphitron_occurrence_call_declared_parameter', 'call_kind', 'ROUTINE'),
   ('occurrence-producers', 'graphitron_occurrence_call_declared_parameter', 'call_kind', 'WRITE'),
   ('occurrence-bindings', 'graphitron_occurrence_call_declared_parameter', 'call_kind', 'CONDITION'),
   ('occurrence-bindings', 'graphitron_occurrence_call_declared_parameter', 'call_kind', 'EXPRESSION'),
+  ('occurrence-bindings', 'graphitron_occurrence_call_declared_parameter', 'call_kind', 'GETTER'),
   ('occurrence-producers', 'graphitron_occurrence_call_declared_parameter_class', 'call_kind', 'SERVICE'),
   ('occurrence-producers', 'graphitron_occurrence_call_declared_parameter_class', 'call_kind', 'ROUTINE'),
   ('occurrence-bindings', 'graphitron_occurrence_call_declared_parameter_class', 'call_kind', 'CONDITION'),
   ('occurrence-bindings', 'graphitron_occurrence_call_declared_parameter_class', 'call_kind', 'EXPRESSION'),
+  ('occurrence-bindings', 'graphitron_occurrence_call_declared_parameter_class', 'call_kind', 'GETTER'),
   ('occurrence-producers', 'graphitron_occurrence_call_argument', 'call_kind', 'SERVICE'),
   ('occurrence-producers', 'graphitron_occurrence_call_argument', 'call_kind', 'WRITE'),
   ('occurrence-producers', 'graphitron_occurrence_call_argument', 'call_kind', 'ROUTINE'),
@@ -17160,6 +17190,7 @@ INSERT INTO meta_stage_write_kind VALUES
   ('occurrence-producers', 'graphitron_occurrence_call_parameter', 'call_kind', 'ROUTINE'),
   ('occurrence-bindings', 'graphitron_occurrence_call_parameter', 'call_kind', 'CONDITION'),
   ('occurrence-bindings', 'graphitron_occurrence_call_parameter', 'call_kind', 'EXPRESSION'),
+  ('occurrence-bindings', 'graphitron_occurrence_call_parameter', 'call_kind', 'GETTER'),
   ('occurrence-producers', 'graphitron_occurrence_call_parameter_pair', 'call_kind', 'SERVICE'),
   ('occurrence-producers', 'graphitron_occurrence_call_parameter_pair', 'call_kind', 'WRITE'),
   ('occurrence-producers', 'graphitron_occurrence_call_parameter_pair', 'call_kind', 'ROUTINE'),
@@ -17170,6 +17201,7 @@ INSERT INTO meta_stage_write_kind VALUES
   ('occurrence-producers', 'graphitron_occurrence_binding_parameter', 'call_kind', 'ROUTINE'),
   ('occurrence-bindings', 'graphitron_occurrence_binding_parameter', 'call_kind', 'CONDITION'),
   ('occurrence-bindings', 'graphitron_occurrence_binding_parameter', 'call_kind', 'EXPRESSION'),
+  ('occurrence-bindings', 'graphitron_occurrence_binding_parameter', 'call_kind', 'GETTER'),
   ('occurrence-producers', 'graphitron_occurrence_binding', 'kind', 'PARAMETER'),
   ('occurrence-bindings', 'graphitron_occurrence_binding', 'kind', 'NODE_ID'),
   ('occurrence-bindings', 'graphitron_occurrence_binding', 'kind', 'FOREIGN_NODE_ID'),
@@ -18822,6 +18854,10 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A member of an interface writing @discriminate has no @table, so it is no row of the shared table nor of one joined to it: give it @table.'),
   ('ARGUMENT_UNBOUND', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGUMENT_UNBOUND',
    'An argument or input field nothing binds: no call takes it as a parameter, itself or anything inside it, and graphitron reads it for no filter, ordering or page, so the value a client sends goes nowhere. An input field is reported where the call takes the argument in part, by argMapping paths that leave it behind. Bind it in the call''s argMapping, or remove it.'),
+  ('DATA_FETCHING_ENVIRONMENT_PARAMETER', 'error', 'GRAPHITRON', 'GRAPHITRON_DATA_FETCHING_ENVIRONMENT_PARAMETER',
+   'A method graphitron calls, a @service or @condition method or the getter a field with arguments is read by, takes a graphql.schema.DataFetchingEnvironment, which graphitron does not hand to code of yours: a service or a getter knows nothing of GraphQL. Take the arguments the method needs by their names, or a context key for what the request carries.'),
+  ('GETTER_AMBIGUOUS', 'error', 'GRAPHITRON', 'GRAPHITRON_GETTER_AMBIGUOUS',
+   'A field with arguments is read off the object its parent holds by a getter taking them, and the class offers more than one overload of the field''s getter whose parameters each name one of the field''s arguments, so nothing says which is meant: keep one.'),
   ('PARAMETER_NAMES_MISSING', 'error', 'GRAPHITRON', 'GRAPHITRON_PARAMETER_NAMES_MISSING',
    'A method a @service or a @condition calls has a value parameter, which only its name can bind, and its class was compiled without -parameters, so the parameter has no name an argument, an argMapping entry or a context key could bind: compile the class with -parameters, as <parameters>true</parameters> on maven-compiler-plugin does.'),
   ('ROUTINE_SOURCE_AT_ROOT', 'error', 'GRAPHITRON', 'GRAPHITRON_ROUTINE_SOURCE_AT_ROOT',
@@ -21229,7 +21265,7 @@ INSERT INTO meta_relation VALUES
    'For example no/sikt/example/FilmService.class under a consumer''s target/classes is one row, and a file a later compile removed is no row at all.',
    'The entry above it cannot carry this. In a reactor every classpath entry is a target/classes directory, which has no stamp of its own, so an entry-grained invalidation reads as changed on every build and the families below are re-read whole. The file is the grain the reading actually works at, and it is already the grain those families key themselves by, so what hangs off a class file can hang off this row and go when it goes. Store-wide rather than per graph, on the families'' own terms: nothing read out of a class file varies by which graph asked, so a second graph reading the same entry finds the work done.'),
   ('code_method', 'class-method', 'code',
-   'One public method of a class the reactor built, which is the population every directive naming Java draws its candidates from.',
+   'One public method a class the reactor built offers, which is the population every directive naming Java draws its candidates from and the getters a field is read by.',
    'For example filmsByRating(DSLContext, String) on a consumer''s FilmService.',
    'The shared half of the family, and the correction that makes the arms mean one thing each. Whether a method may be named at @service and whether it may be named at @condition are two questions and two relations; what it returns, what it takes and what it throws are properties of the declaration and do not vary by the coordinate somebody reached it through, so holding them per arm held one fact twice and let two copies disagree. The population is the reactor''s public methods, which is what keeps this from being the census it would otherwise resemble: a census answers for the whole classpath and has to, because it does not know who is asking; this answers for the code a build compiles, because nothing else may be named.'),
   ('graphitron_code_reference_overload', 'graph-code-reference-overload', 'graphitron',
@@ -21247,7 +21283,7 @@ INSERT INTO meta_relation VALUES
   ('code_method_parameter', 'method-parameter', 'code',
    'One position in a method''s parameter list: the type bound there, the name it is bound under, and what the type alone says the position is for.',
    'For example position 0 of filmTitleContains, named film and playing the TABLE_CONCRETE role.',
-   'A method''s parameters are the method''s own fact, so they are held once and the arms read them. Written rather than derived because a descriptor states types and nothing else: the name a binding targets is in the MethodParameters attribute, and the role is an assignability question the descriptor cannot answer. The role vocabulary is four values and they are exclusive because no type satisfies two; it is one column rather than one per arm because a position typed as a jOOQ table is typed that way whether the method is reached at @condition or anywhere else, and the arm''s reading of what that means is the arm''s. Keyed on position and not on name, since the name is exactly the part a classfile may omit.'),
+   'A method''s parameters are the method''s own fact, so they are held once and the arms read them. Written rather than derived because a descriptor states types and nothing else: the name a binding targets is in the MethodParameters attribute, and the role is an assignability question the descriptor cannot answer. The role vocabulary is six values and they are exclusive because no type satisfies two; it is one column rather than one per arm because a position typed as a jOOQ table is typed that way whether the method is reached at @condition or anywhere else, and the arm''s reading of what that means is the arm''s. Keyed on position and not on name, since the name is exactly the part a classfile may omit.'),
   ('code_method_parameter_array', 'method-parameter', 'code',
    'A parameter position declared as a Java array, and the component the array holds.',
    'For example position 0 of byTitleArray(String[]), holding java.lang.String.',

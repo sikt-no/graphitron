@@ -1,0 +1,5 @@
+Reported at the field's xref:directives/field.adoc[`@field`] where one is written, since that is the name to fix, and at the field otherwise; the detail names the class.
+
+A field with arguments, below a parent holding a Java object, is read by the getter of its name taking those arguments, each parameter filled by the argument of its name. When the class offers several overloads of that getter whose parameters all name arguments of the field, for example `getTitle(String locale)` beside `getTitle(Locale locale)` under `title(locale: String)`, nothing says which one is meant, and graphitron does not choose by the argument's type.
+
+*Next step.* Keep one of the overloads, or rename the others.

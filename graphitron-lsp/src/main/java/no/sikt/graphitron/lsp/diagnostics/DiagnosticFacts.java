@@ -997,6 +997,7 @@ final class DiagnosticFacts {
             .and(CODE_METHOD_PARAMETER.DESCRIPTOR.eq(CODE_METHOD.DESCRIPTOR))
             .where(store.resolves(CODE_METHOD.SOURCE_NAME, CODE_METHOD.CLASS_NAME))
             .and(named)
+            .and(CODE_METHOD.DECLARING_CLASS.eq(CODE_METHOD.CLASS_NAME))
             .orderBy(CODE_METHOD.CLASS_NAME, CODE_METHOD.METHOD_NAME, CODE_METHOD.DESCRIPTOR,
                 CODE_METHOD_PARAMETER.POSITION))
             .convertFrom(rows -> rows.map(Records.mapping(ParameterRow::new)));

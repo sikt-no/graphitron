@@ -109,6 +109,7 @@ public final class CodeCapture {
     /** The type a {@code @service} parameter has when the run's own jOOQ context is passed to it. */
     private static final String JOOQ_DSL_CONTEXT = "org.jooq.DSLContext";
     private static final String JOOQ_CONFIGURATION = "org.jooq.Configuration";
+    private static final String DATA_FETCHING_ENVIRONMENT = "graphql.schema.DataFetchingEnvironment";
 
     /** The role a condition's parameter plays when its declaration names one generated table. */
     private static final String TABLE_CONCRETE = "TABLE_CONCRETE";
@@ -506,11 +507,21 @@ public final class CodeCapture {
             return;
         }
         var containers = deliveryContainers(dsl);
-        types(staged, found.stream()
-            .map(d -> new Member(d.source(), d.className(), d.at()))
+        // The nested classes these name offer slots and are made like any other class, a
+        // reactor base's accessors inherited among them; their methods name no candidate.
+        var all = new ArrayList<ClassfileCensus.ClassAt>(classes);
+        all.addAll(nested);
+        // What a class offers to be called on one of its objects, on the read slots' terms: the
+        // methods it declares, a nested class's among them, and the instance methods it inherits from
+        // a base the reading holds, under the class offering them. A getter taking a field's arguments
+        // is called on the object its parent holds, so it is found where the slots are found.
+        var offered = offeredMethods(all, found.stream()
+            .map(d -> new Member(d.source(), d.className(), d.at())).toList());
+        types(staged, offered.stream()
+            .map(o -> new Member(o.source(), o.className(), o.at()))
             .toList(), containers);
 
-        for (Declared d : found) {
+        for (OfferedMethod d : offered) {
             var returned = d.at().returnTypeRefs();
             staged.add(CODE_METHOD, d.source(), d.className(), d.at().name(), d.at().descriptor(),
                 d.at().isStatic(), d.at().qualifiedReturnType(),
@@ -519,19 +530,15 @@ public final class CodeCapture {
                 // and the dictionary is what cannot be pruned per class.
                 rootOf(returned), elementOf(deliveryOf(returned, containers)),
                 deliveryNameOf(deliveryOf(returned, containers)), firstArgumentOf(returned),
-                formOf(d.at(), ancestry));
+                formOf(d.at(), ancestry), d.declaringClass());
         }
-        exceptions(staged, found.stream()
+        exceptions(staged, offered.stream()
             .map(d -> new Member(d.source(), d.className(), d.at()))
             .toList());
-        parameters(staged, found.stream()
+        parameters(staged, offered.stream()
             .map(d -> new Member(d.source(), d.className(), d.at()))
             .toList(), ancestry, containers);
 
-        // The nested classes these name offer slots and are made like any other class, a
-        // reactor base's accessors inherited among them; their methods name no candidate.
-        var all = new ArrayList<ClassfileCensus.ClassAt>(classes);
-        all.addAll(nested);
         slots(staged, all, all, containers);
         construction(staged, classes, all, containers);
 
@@ -831,6 +838,38 @@ public final class CodeCapture {
                 .orElse(null);
         }
         return offered;
+    }
+
+    /** One method a class offers, and the class declaring it, as {@link #offeredMethods} finds it. */
+    private record OfferedMethod(String source, String className, String declaringClass,
+                                 ClassfileCensus.MethodAt at) {}
+
+    /**
+     * The methods each class offers: the reactor's top-level classes' own declarations, every method
+     * a nested class declares, and the instance methods each inherits from a base among {@code all},
+     * by {@link #offeredBy}'s walk, the nearest declaration of a name and descriptor winning. A static
+     * method is its declaring class's only, as a call names it.
+     */
+    private static List<OfferedMethod> offeredMethods(List<ClassfileCensus.ClassAt> all,
+                                                      List<Member> declared) {
+        var out = new java.util.LinkedHashMap<String, OfferedMethod>();
+        for (Member d : declared) {
+            out.putIfAbsent(d.source() + '\u0000' + d.className() + '\u0000' + d.at().name() + d.at().descriptor(),
+                new OfferedMethod(d.source(), d.className(), d.className(), d.at()));
+        }
+        var byName = byName(all);
+        for (ClassfileCensus.ClassAt at : all) {
+            for (ClassfileCensus.MethodAt method : at.methods()) {
+                out.putIfAbsent(at.source() + '\u0000' + at.className() + '\u0000' + method.name() + method.descriptor(),
+                    new OfferedMethod(at.source(), at.className(), at.className(), method));
+            }
+            for (Offered inherited : offeredBy(at, byName, method -> method.isStatic() ? null : "")) {
+                out.putIfAbsent(at.source() + '\u0000' + at.className() + '\u0000' + inherited.at().name()
+                        + inherited.at().descriptor(),
+                    new OfferedMethod(at.source(), at.className(), inherited.declaringClass(), inherited.at()));
+            }
+        }
+        return List.copyOf(out.values());
     }
 
     /**
@@ -1375,6 +1414,9 @@ public final class CodeCapture {
         if (JOOQ_CONFIGURATION.equals(at.type())) {
             return "CONFIGURATION";
         }
+        if (DATA_FETCHING_ENVIRONMENT.equals(at.type())) {
+            return "ENVIRONMENT";
+        }
         if (JOOQ_TABLE_LIKE.equals(at.type())) {
             return "TABLE_ANY";
         }
@@ -1574,7 +1616,7 @@ public final class CodeCapture {
         new Level(CODE_METHOD, CODE_METHOD.SOURCE_NAME, CODE_METHOD.CLASS_NAME, CODE_METHOD.METHOD_NAME,
             CODE_METHOD.DESCRIPTOR, CODE_METHOD.IS_STATIC, CODE_METHOD.RESULT_TYPE,
             CODE_METHOD.RESULT_ERASED_CLASS, CODE_METHOD.RESULT_ELEMENT_CLASS, CODE_METHOD.RESULT_DELIVERY,
-            CODE_METHOD.RESULT_FIRST_ARGUMENT_CLASS, CODE_METHOD.FORM),
+            CODE_METHOD.RESULT_FIRST_ARGUMENT_CLASS, CODE_METHOD.FORM, CODE_METHOD.DECLARING_CLASS),
         new Level(CODE_METHOD_PARAMETER, CODE_METHOD_PARAMETER.SOURCE_NAME, CODE_METHOD_PARAMETER.CLASS_NAME,
             CODE_METHOD_PARAMETER.METHOD_NAME, CODE_METHOD_PARAMETER.DESCRIPTOR, CODE_METHOD_PARAMETER.POSITION,
             CODE_METHOD_PARAMETER.PARAMETER_NAME, CODE_METHOD_PARAMETER.PARAMETER_TYPE,

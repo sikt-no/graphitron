@@ -87,8 +87,9 @@ UNION ALL
 -- @field(name:) gives it: an object need no accessor path meets, on a class the graph resolves, with
 -- no read slot of that name. A record offers its components and any other class its get and is
 -- getters, so a bare accessor or a public field is no member. Only fields the parent's object is
--- read for: an errors field is filled by the error channel, a field with arguments may read a getter
--- taking them, which the slots do not hold, and a jOOQ type, a tuple or any class that is a jOOQ
+-- read for: an errors field is filled by the error channel, a field with arguments, or one whose class
+-- offers only getters taking parameters, is read by such a getter, judged as a call where the getter
+-- calls are written, and a jOOQ type, a tuple or any class that is a jOOQ
 -- record (code_classpath_class.is_jooq_record, a generated record of any catalog among them) is read
 -- through the Record API, never by its getters. A field under a @construct is no member read either:
 -- its parent's mapping says what fills it. Only a class the graph knows is no record is judged:
@@ -129,6 +130,10 @@ SELECT n.graph_name, COALESCE(da.source_name, gf.source_name),
    AND NOT EXISTS (SELECT 1 FROM graphitron_argument a
                     WHERE a.graph_name = f.graph_name AND a.type_name = f.type_name
                       AND a.field_name = f.field_name)
+   -- A getter taking parameters the field is read by is judged as a call, at occurrence-bindings.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call gc
+                    WHERE gc.graph_name = o.graph_name AND gc.coordinate = o.coordinate
+                      AND gc.call = 'getter')
    AND NOT EXISTS (SELECT 1 FROM code_jooq_class j WHERE j.class_name = n.start_class)
    AND NOT EXISTS (SELECT 1 FROM code_tuple_class t WHERE t.class_name = n.start_class)
    AND gs.is_jooq_record = FALSE

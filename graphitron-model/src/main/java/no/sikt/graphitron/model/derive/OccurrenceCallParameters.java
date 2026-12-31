@@ -207,6 +207,18 @@ public final class OccurrenceCallParameters {
     }
 
     /**
+     * States what fills each parameter of the getter calls, the argument of the parameter's name, with
+     * the bindings of the arguments they take; then where each value lands and whether it fits there;
+     * then the parameters nothing fills, that take the request's environment, or that their argument
+     * does not fit.
+     */
+    public static void writeGetters(DSLContext dsl, String graph) {
+        fills(dsl, graph, "GETTER", BINDINGS, "graphitron_occurrence_getter_parameter_rule");
+        OccurrenceValueSlots.write(dsl, graph, OccurrenceValueSlots.PARAMETER, "GETTER");
+        defects(dsl, graph, "GETTER", BINDINGS, "graphitron_occurrence_getter_parameter_defect_rule");
+    }
+
+    /**
      * States the table fill of each {@code @externalField} call, the one parameter its method takes,
      * from the stage's rule file {@code graphitron_occurrence_expression_parameter_rule}.
      */
