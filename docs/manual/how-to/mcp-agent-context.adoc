@@ -25,7 +25,7 @@ This is the companion to xref:dev-loop.adoc[the dev loop]. The same `mvn graphit
 | Run the `+/mcp__graphitron__about+` slash command for orientation, then ask questions in natural language ("which directive joins two tables?", "where are customer addresses stored?"). The agent calls the MCP tools to answer.
 |===
 
-The MCP server is loopback-only and read-only: it exposes context about the project you are running `graphitron:dev` in, nothing else.
+The MCP server is loopback-only and read-only: it exposes context about the project you are running `graphitron:dev` in, and changes nothing. A dev store pinned to one directory for several modules holds a graph for each; the tools answer about the session's own unless `graph` names another, and `store.query` sees them all. To let an agent ask about projects you are not running a dev loop in, one or several, see <<any-project>>.
 
 == What the MCP server gives an agent
 
@@ -113,7 +113,7 @@ Two current limits: writes cannot be persisted (rollback is unconditional by des
 [#store-console]
 == Query the fact store from an agent
 
-**Ask the fact store a question nobody anticipated.** `store.query` takes one SQL statement that reads, and answers with `columns` and `rows`, from the same facts every other tool uses. There is nothing to turn on. It cannot change the store: a statement that writes, changes the session or locks rows is refused with the reason.
+**Ask the fact store a question nobody anticipated.** `store.query` takes one SQL statement that reads, and answers with `columns` and `rows`, from the same facts every other tool uses. There is nothing to turn on. It cannot change the store: a statement that writes, changes the session or locks rows is refused with the reason, and so is one with backquotes, braces or `$$` outside quotes.
 
 To find a relation, ask the store: `SELECT table_name, remarks FROM information_schema.tables WHERE remarks LIKE '%@service%'`.
 
@@ -124,6 +124,33 @@ An answer holds 100 rows unless you pass `limit`, and 1000 at most. Check `trunc
 `store.console` is always present. Without a console it answers `{"status": "disabled"}` and names the command that starts one, so an agent can tell you what to restart with rather than guessing why `psql` refuses. The port and the password file are fresh per session, so re-read the coordinates after a restart instead of caching them.
 
 The client is `psql`: the server speaks the PostgreSQL wire protocol, but a JDBC driver cannot connect to it, and the backslash commands are unimplemented, so introspect through `information_schema` (its identifiers are upper-case). The client may `SELECT` and nothing else: writes, DDL, file functions and `CREATE ALIAS` are refused, so a statement an agent proposes to run there cannot change the store or leave the database. Turning the console on, and what it does and does not guarantee, is in xref:dev-loop.adoc#store-console[Query the fact store while the session runs].
+
+[#any-project]
+== Let an agent explore any project's graph
+
+The dev server answers about the project it runs in. An agent can also run a graphitron server of its own, which reads the graph of any Maven module on your machine that uses graphitron, by path, whatever directory the agent is in. Register it once:
+
+[source,bash]
+----
+claude mcp add graphitron-graphs -- jbang --main no.sikt.graphitron.mcp.Main no.sikt:graphitron-mcp:<version>
+----
+
+Then ask for what you want to know. The agent captures the project first, with the tool this server has for it:
+
+[source,json]
+----
+capture {"project": "/work/fs-plattform/sis/sis-graphql-spec"}
+----
+
+and asks about it afterwards. `graphs` lists what has been captured, from which directory and whether the capture finished. `schema {"graph": "sis", "type": "Student"}` describes a type, and `store.query` answers in SQL, across every graph. The rest are the dev server's `status`, `code`, `catalog.tables`, `catalog.describe`, `diagnostics` and `diagnostics.aggregate`. Each takes the graph's name as `graph`, which may be left out while only one is held. The tools that need a running dev session or a warmed index (`docs.search`, `catalog.search`, `execute`, `store.console`) and the `directives` resource are not there.
+
+What to know about it:
+
+* Build the project once before capturing it, since its jOOQ classes and its services are read from compiled output. The answer to a capture says how many workspace modules were read stale or unbuilt. After changing a project, capture it again.
+* A capture runs the project's own Maven, in its directory, so its `.mvn` settings and yours apply, on the Java the server itself runs on. It changes nothing there. The server runs `mvn`; name another with the environment variable `GRAPHITRON_MVN`. Pass `execution` with an id where the pom configures graphitron in an `<execution>`; a capture that would miss such a block is refused, naming the ids.
+* The graph is read by the server's version of graphitron and not the one the project pins. A defect you see may be one the project's own build does not have, and the other way round.
+* While a project is being captured the other tools answer which one, and since when.
+* What is captured is kept in a temporary directory until the server ends, which it does with the agent's session.
 
 [#setup]
 == Connect your agent

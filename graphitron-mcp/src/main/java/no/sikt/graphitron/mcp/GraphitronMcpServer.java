@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
@@ -270,14 +271,9 @@ public final class GraphitronMcpServer implements AutoCloseable {
         // subscribe) capabilities; the tool and resource list is fixed for the server's lifetime
         // (the one conditional entry, the execute tool, is present exactly when a dev database is
         // configured), so they stay false even though the tools and resource read live state.
-        var tools = new java.util.ArrayList<>(List.of(
-            statusTool(handles),
-            catalogTablesTool(handles), catalogDescribeTool(handles, storeReader),
-            codeTool(handles, storeReader),
-            schemaTool(handles, storeReader), diagnosticsTool(handles),
-            diagnosticsAggregateTool(handles),
-            docsSearchTool.specification(), catalogSearchTool(handles, storeReader),
-            StoreQueryTool.specification(queryReader), storeConsoleTool(consoleCoordinates)));
+        var tools = storeTools(ToolStore.ofSession(handles, storeReader, queryReader));
+        tools.addAll(List.of(docsSearchTool.specification(), catalogSearchTool(handles, storeReader),
+            storeConsoleTool(consoleCoordinates)));
         if (executeConfig != null) {
             tools.add(new ExecuteTool(executeConfig).specification());
         }
@@ -326,6 +322,17 @@ public final class GraphitronMcpServer implements AutoCloseable {
         if (catalogSearchIndex != null) {
             catalogSearchIndex.start();
         }
+    }
+
+    /**
+     * The tools that answer from the fact store alone, over whichever store {@code stores} finds for
+     * a call: this server's session's, or {@link AgentServer}'s, which has no dev session behind it.
+     */
+    static List<McpServerFeatures.SyncToolSpecification> storeTools(ToolStore stores) {
+        return new ArrayList<>(List.of(
+            statusTool(stores), catalogTablesTool(stores), catalogDescribeTool(stores), codeTool(stores),
+            schemaTool(stores), diagnosticsTool(stores), diagnosticsAggregateTool(stores),
+            StoreQueryTool.specification(stores)));
     }
 
     /**
@@ -402,15 +409,15 @@ public final class GraphitronMcpServer implements AutoCloseable {
      * counts (tables, references, diagnostics) are deliberately out of scope: the structured tools
      * own those wire schemas.
      */
-    private static McpServerFeatures.SyncToolSpecification statusTool(Handles handles) {
+    private static McpServerFeatures.SyncToolSpecification statusTool(ToolStore stores) {
         // The (name, inputSchema) builder overload is the non-deprecated entry point; the explicit
         // empty object schema is the no-argument input the MCP spec requires every tool to carry.
-        var tool = McpSchema.Tool.builder("status", Map.of("type", "object", "properties", Map.of(
+        var tool = McpSchema.Tool.builder("status", ToolStore.withGraph(Map.of("type", "object", "properties", Map.of(
                 "allGraphs", Map.of("type", "boolean",
                     "description", "List slowestStatements across every graph the store holds rather "
-                        + "than this session's graph alone, each naming its graph."))))
+                        + "than this session's graph alone, each naming its graph.")))))
             .title("Dev-loop status")
-            .description("Reports graphitron:dev MCP server liveness plus the state of this graph's "
+            .description("Reports that this MCP server is live, and the state of the graph's "
                 + "captured facts on two axes: availability (Built once anything has captured the "
                 + "graph, Unavailable before) and, when built, freshness (Current when the newest "
                 + "read of the schema refused nothing, Previous when it refused and the tools are "
@@ -432,8 +439,8 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .build();
         return McpServerFeatures.SyncToolSpecification.builder()
             .tool(tool)
-            .callHandler((exchange, request) -> statusCall(handles,
-                McpWire.booleanArg(request.arguments(), "allGraphs")))
+            .callHandler((exchange, request) -> stores.call("status", request.arguments(), open ->
+                statusCall(open.handles(), McpWire.booleanArg(request.arguments(), "allGraphs"))))
             .build();
     }
 
@@ -486,7 +493,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
                 fields.put("toolsReady", true);
                 fields.put("capture", capture);
                 yield McpSchema.CallToolResult.builder()
-                    .addTextContent("graphitron:dev MCP server live; "
+                    .addTextContent("graphitron MCP server live; "
                         + DiagnosticFacets.captureState(unfinished)
                         + (unfinished.failed()
                             ? "; the store tools answer once a capture completes."
@@ -530,7 +537,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
         fields.put("toolsReady", true);
         if (storeHandle == null) {
             return McpSchema.CallToolResult.builder()
-                .addTextContent("graphitron:dev MCP server live; this server holds no fact store "
+                .addTextContent("graphitron MCP server live; this server holds no fact store "
                     + "handle, so the schema axes cannot be read. A dev session (mvn graphitron:dev) "
                     + "always wires its session store handle in.")
                 .structuredContent(Map.copyOf(fields))
@@ -560,7 +567,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
         fields.put("configurationDefects", configuration);
         fields.put("slowestStatements", acrossGraphs != null ? acrossGraphs
             : slowestStatements(storeHandle.dsl(), storeHandle.graphName()));
-        String summary = "graphitron:dev MCP server live; schema " + lifecycle.availability()
+        String summary = "graphitron MCP server live; schema " + lifecycle.availability()
             + lifecycle.freshness().map(freshness -> "/" + freshness).orElse("") + gloss
             + (stale.isEmpty() ? "" : " " + stale.size() + " workspace module"
                 + (stale.size() == 1 ? " was" : "s were") + " read stale, see staleModules.")
@@ -594,7 +601,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
      * every reader says for it, the code's statement and the defect's detail; see
      * {@code graphitron_module_defect}.
      */
-    private static List<Map<String, Object>> staleModules(StoreHandle storeHandle) {
+    static List<Map<String, Object>> staleModules(StoreHandle storeHandle) {
         var m = GRAPHITRON_MODULE_DEFECT;
         var t = GRAPHITRON_DEFECT_TYPE;
         var g = GRAPHITRON_DEFECT_DETAIL;
@@ -647,8 +654,8 @@ public final class GraphitronMcpServer implements AutoCloseable {
      * {@code (schema, name)} ordering, with a {@code nextCursor} until the last page, so the
      * ordering the page is drawn in is the cursor rather than an offset into it.
      */
-    private static McpServerFeatures.SyncToolSpecification catalogTablesTool(Handles handles) {
-        var tool = McpSchema.Tool.builder("catalog.tables", Map.of(
+    private static McpServerFeatures.SyncToolSpecification catalogTablesTool(ToolStore stores) {
+        var tool = McpSchema.Tool.builder("catalog.tables", ToolStore.withGraph(Map.of(
                 "type", "object",
                 "properties", Map.of(
                     "schema", Map.of("type", "string",
@@ -658,7 +665,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
                     "limit", Map.of("type", "integer",
                         "description", "Maximum tables per page (default " + DEFAULT_TABLES_LIMIT + ")."),
                     "cursor", Map.of("type", "string",
-                        "description", "Opaque page cursor from a prior call's nextCursor."))))
+                        "description", "Opaque page cursor from a prior call's nextCursor.")))))
             .title("List catalog tables")
             .description("Lists the database tables the GraphQL schema wires to, with optional "
                 + "schema and SQL-name-substring filters, paged via an opaque cursor. Ordered by "
@@ -670,9 +677,9 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .build();
         return McpServerFeatures.SyncToolSpecification.builder()
             .tool(tool)
-            .callHandler((exchange, request) -> handles.with(store ->
-                catalogTablesResult(store, request.arguments()),
-                unanswered -> DiagnosticFacets.unanswered("catalog.tables", unanswered)))
+            .callHandler((exchange, request) -> stores.call("catalog.tables", request.arguments(), open ->
+                open.handles().with(store -> catalogTablesResult(store, request.arguments()),
+                    unanswered -> DiagnosticFacets.unanswered("catalog.tables", unanswered))))
             .build();
     }
 
@@ -727,17 +734,15 @@ public final class GraphitronMcpServer implements AutoCloseable {
      * transaction on. It refuses when either is absent, the reader being the thing it answers through
      * and the handle being what says which module's catalog it would have described.
      */
-    private static McpServerFeatures.SyncToolSpecification catalogDescribeTool(
-        Handles handles, StoreReader reader
-    ) {
-        var tool = McpSchema.Tool.builder("catalog.describe", Map.of(
+    private static McpServerFeatures.SyncToolSpecification catalogDescribeTool(ToolStore stores) {
+        var tool = McpSchema.Tool.builder("catalog.describe", ToolStore.withGraph(Map.of(
                 "type", "object",
                 "properties", Map.of(
                     "table", Map.of("type", "string",
                         "description", "Bare or schema-qualified SQL table name (e.g. \"film\" or \"public.film\")."),
                     "schema", Map.of("type", "string",
                         "description", "Schema for the table; the alternative to inline qualification.")),
-                "required", List.of("table")))
+                "required", List.of("table"))))
             .title("Describe a catalog table")
             .description("Describes one database table: columns (SQL and Java names, SQL types, "
                 + "nullability, and comments where the database declares them) in table-definition "
@@ -750,9 +755,9 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .build();
         return McpServerFeatures.SyncToolSpecification.builder()
             .tool(tool)
-            .callHandler((exchange, request) -> handles.with(store ->
-                catalogDescribeResult(store, reader, request.arguments()),
-                unanswered -> DiagnosticFacets.unanswered("catalog.describe", unanswered)))
+            .callHandler((exchange, request) -> stores.call("catalog.describe", request.arguments(), open ->
+                open.handles().with(store -> catalogDescribeResult(store, open.reader(), request.arguments()),
+                    unanswered -> DiagnosticFacets.unanswered("catalog.describe", unanswered))))
             .build();
     }
 
@@ -881,10 +886,8 @@ public final class GraphitronMcpServer implements AutoCloseable {
      * <p>Takes both the handle and the reader, on {@code catalog.describe}'s terms: the graph whose
      * partition the census read is confined to, and a connection two statements can share.
      */
-    private static McpServerFeatures.SyncToolSpecification codeTool(
-        Handles handles, StoreReader reader
-    ) {
-        var tool = McpSchema.Tool.builder("code", Map.of(
+    private static McpServerFeatures.SyncToolSpecification codeTool(ToolStore stores) {
+        var tool = McpSchema.Tool.builder("code", ToolStore.withGraph(Map.of(
                 "type", "object",
                 "properties", Map.of(
                     "kind", Map.of("type", "string",
@@ -898,7 +901,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
                             + CodeQueries.DEFAULT_LIMIT + ")."),
                     "cursor", Map.of("type", "string",
                         "description", "Opaque page cursor from a prior call's nextCursor.")),
-                "required", List.of("kind")))
+                "required", List.of("kind"))))
             .title("List consumer Java classes")
             .description("Lists the consumer Java classes on the compile classpath, selected by kind: "
                 + "service, condition, or record. Each entry is one class with its public methods "
@@ -916,9 +919,9 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .build();
         return McpServerFeatures.SyncToolSpecification.builder()
             .tool(tool)
-            .callHandler((exchange, request) -> handles.with(store ->
-                codeResult(store, reader, request.arguments()),
-                unanswered -> DiagnosticFacets.unanswered("code", unanswered)))
+            .callHandler((exchange, request) -> stores.call("code", request.arguments(), open ->
+                open.handles().with(store -> codeResult(store, open.reader(), request.arguments()),
+                    unanswered -> DiagnosticFacets.unanswered("code", unanswered))))
             .build();
     }
 
@@ -1046,10 +1049,8 @@ public final class GraphitronMcpServer implements AutoCloseable {
      * lifecycle axes are one more statement inside the same read, and they say how current the facts
      * behind the answer are without deciding whether there is one.
      */
-    private static McpServerFeatures.SyncToolSpecification schemaTool(
-        Handles handles, StoreReader storeReader
-    ) {
-        var tool = McpSchema.Tool.builder("schema", Map.of(
+    private static McpServerFeatures.SyncToolSpecification schemaTool(ToolStore stores) {
+        var tool = McpSchema.Tool.builder("schema", ToolStore.withGraph(Map.of(
                 "type", "object",
                 "properties", Map.of(
                     "type", Map.of("type", "string",
@@ -1057,7 +1058,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
                     "limit", Map.of("type", "integer",
                         "description", "Maximum types per page (default " + SchemaView.DEFAULT_LIMIT + ")."),
                     "cursor", Map.of("type", "string",
-                        "description", "Opaque page cursor from a prior call's nextCursor."))))
+                        "description", "Opaque page cursor from a prior call's nextCursor.")))))
             .title("Describe the schema")
             .description("Lists the GraphQL types this graph declares, paged via an opaque cursor; "
                 + "pass type to narrow to one. Each entry answers five questions about the type and "
@@ -1072,9 +1073,9 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .build();
         return McpServerFeatures.SyncToolSpecification.builder()
             .tool(tool)
-            .callHandler((exchange, request) ->
-                handles.with(store -> SchemaView.schemaResult(store, storeReader, request.arguments()),
-                    unanswered -> DiagnosticFacets.unanswered("schema", unanswered)))
+            .callHandler((exchange, request) -> stores.call("schema", request.arguments(), open ->
+                open.handles().with(store -> SchemaView.schemaResult(store, open.reader(), request.arguments()),
+                    unanswered -> DiagnosticFacets.unanswered("schema", unanswered))))
             .build();
     }
 
@@ -1088,8 +1089,8 @@ public final class GraphitronMcpServer implements AutoCloseable {
      * {@code where} filter shares {@code diagnostics.aggregate}'s dimension vocabulary and
      * null-safe translation, so an aggregate group's key is this tool's exact drill-down.
      */
-    private static McpServerFeatures.SyncToolSpecification diagnosticsTool(Handles handles) {
-        var tool = McpSchema.Tool.builder("diagnostics", Map.of(
+    private static McpServerFeatures.SyncToolSpecification diagnosticsTool(ToolStore stores) {
+        var tool = McpSchema.Tool.builder("diagnostics", ToolStore.withGraph(Map.of(
                 "type", "object",
                 "properties", Map.of(
                     "severity", Map.of("type", "string",
@@ -1104,7 +1105,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
                     "limit", Map.of("type", "integer",
                         "description", "Maximum entries per page (default " + DiagnosticsTool.DEFAULT_LIMIT + ")."),
                     "cursor", Map.of("type", "string",
-                        "description", "Opaque page cursor from a prior call's nextCursor."))))
+                        "description", "Opaque page cursor from a prior call's nextCursor.")))))
             .title("List schema diagnostics")
             .description("Lists the current diagnostics (severity, source, coordinate, message, "
                 + "rejection kind, location), paged via an opaque cursor, with optional severity and "
@@ -1123,9 +1124,9 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .build();
         return McpServerFeatures.SyncToolSpecification.builder()
             .tool(tool)
-            .callHandler((exchange, request) ->
-                handles.with(store -> DiagnosticsTool.diagnosticsResult(store, request.arguments()),
-                    unanswered -> DiagnosticFacets.unanswered("diagnostics", unanswered)))
+            .callHandler((exchange, request) -> stores.call("diagnostics", request.arguments(), open ->
+                open.handles().with(store -> DiagnosticsTool.diagnosticsResult(store, request.arguments()),
+                    unanswered -> DiagnosticFacets.unanswered("diagnostics", unanswered))))
             .build();
     }
 
@@ -1137,10 +1138,8 @@ public final class GraphitronMcpServer implements AutoCloseable {
      * description renders from the declared typed-key / location-derived partition, so the
      * documentation cannot drift from the enum.
      */
-    private static McpServerFeatures.SyncToolSpecification diagnosticsAggregateTool(
-        Handles handles
-    ) {
-        var tool = McpSchema.Tool.builder("diagnostics.aggregate", Map.of(
+    private static McpServerFeatures.SyncToolSpecification diagnosticsAggregateTool(ToolStore stores) {
+        var tool = McpSchema.Tool.builder("diagnostics.aggregate", ToolStore.withGraph(Map.of(
                 "type", "object",
                 "properties", Map.of(
                     "groupBy", Map.of("type", "array",
@@ -1167,7 +1166,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
                         "description", "Maximum groups returned (default "
                             + DiagnosticFacets.DEFAULT_GROUP_LIMIT + ", capped at "
                             + DiagnosticFacets.MAX_GROUP_LIMIT + "); elided groups are counted, "
-                            + "never silently dropped."))))
+                            + "never silently dropped.")))))
             .title("Aggregate schema diagnostics")
             .description("Counts diagnostics grouped by the dimensions you name, and returns no "
                 + "entries, so the result stays small however broken the schema is. Call it with "
@@ -1182,9 +1181,9 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .build();
         return McpServerFeatures.SyncToolSpecification.builder()
             .tool(tool)
-            .callHandler((exchange, request) ->
-                handles.with(store -> DiagnosticFacets.aggregateResult(store, request.arguments()),
-                    unanswered -> DiagnosticFacets.unanswered("diagnostics.aggregate", unanswered)))
+            .callHandler((exchange, request) -> stores.call("diagnostics.aggregate", request.arguments(), open ->
+                open.handles().with(store -> DiagnosticFacets.aggregateResult(store, request.arguments()),
+                    unanswered -> DiagnosticFacets.unanswered("diagnostics.aggregate", unanswered))))
             .build();
     }
 
@@ -1421,10 +1420,16 @@ public final class GraphitronMcpServer implements AutoCloseable {
 
         /**
          * The slowest statements across every graph the store holds, for {@code status} with
-         * {@code allGraphs}: the one read a tool makes of the store as a whole, so it asks no
-         * graph's capture progress. Empty where there is no store.
+         * {@code allGraphs}: a read of the store as a whole, so it asks no graph's capture
+         * progress. Empty where there is no store.
          */
         StoreAnswer<List<Map<String, Object>>> slowestAcrossGraphs();
+
+        /** The names of the graphs the store holds, in order. Empty where there is no store. */
+        StoreAnswer<List<String>> graphNames();
+
+        /** The same store, read as {@code graphName}'s. */
+        Handles forGraph(String graphName);
 
         static Handles fixed(StoreHandle handle) {
             return new Handles() {
@@ -1437,6 +1442,16 @@ public final class GraphitronMcpServer implements AutoCloseable {
                 public StoreAnswer<List<Map<String, Object>>> slowestAcrossGraphs() {
                     return new StoreAnswer.Answered<>(
                         handle == null ? List.of() : slowestStatements(handle.dsl(), null));
+                }
+
+                @Override
+                public StoreAnswer<List<String>> graphNames() {
+                    return new StoreAnswer.Answered<>(handle == null ? List.of() : GraphsTool.names(handle.dsl()));
+                }
+
+                @Override
+                public Handles forGraph(String graphName) {
+                    return handle == null ? this : fixed(new StoreHandle(handle.dsl(), graphName));
                 }
             };
         }
@@ -1456,23 +1471,44 @@ public final class GraphitronMcpServer implements AutoCloseable {
                 public StoreAnswer<List<Map<String, Object>>> slowestAcrossGraphs() {
                     return reader.readStoreWide(dsl -> slowestStatements(dsl, null));
                 }
+
+                @Override
+                public StoreAnswer<List<String>> graphNames() {
+                    return reader.readStoreWide(GraphsTool::names);
+                }
+
+                @Override
+                public Handles forGraph(String other) {
+                    return reading(reader, other);
+                }
             };
         }
     }
 
+    /** What {@link #version()} answers where the server runs from unpackaged classes. */
+    static final String UNPACKAGED = "dev";
+
     /**
-     * Server version for the handshake. Read from the jar manifest's implementation version,
-     * falling back to {@code "dev"} when absent (running from {@code target/classes} under tests
-     * or an IDE) so the required {@code serverInfo.version} is never null. Cosmetic here: it
-     * drives nothing, so the fallback is deliberately trivial.
+     * This build's version, from the {@code pom.properties} Maven puts in the module's jar, or
+     * {@value #UNPACKAGED} from {@code target/classes} under tests or an IDE. The handshake shows it,
+     * and {@link AgentServer} names the plugin that captures for it by it.
      */
-    private static String version() {
-        String v = GraphitronMcpServer.class.getPackage().getImplementationVersion();
-        return (v != null && !v.isBlank()) ? v : "dev";
+    static String version() {
+        try (InputStream in = GraphitronMcpServer.class.getResourceAsStream(
+                "/META-INF/maven/no.sikt/graphitron-mcp/pom.properties")) {
+            if (in == null) {
+                return UNPACKAGED;
+            }
+            var properties = new Properties();
+            properties.load(in);
+            return properties.getProperty("version", UNPACKAGED);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to read this server's own version", e);
+        }
     }
 
     /** Reads a bundled UTF-8 resource once at startup. A missing resource is a packaging error: fail loud. */
-    private static String loadResource(String path) {
+    static String loadResource(String path) {
         try (InputStream in = GraphitronMcpServer.class.getResourceAsStream(path)) {
             if (in == null) {
                 throw new IllegalStateException("Missing bundled MCP resource: " + path);

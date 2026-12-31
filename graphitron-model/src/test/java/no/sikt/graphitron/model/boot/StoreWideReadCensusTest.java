@@ -44,7 +44,13 @@ class StoreWideReadCensusTest {
      */
     private static final Map<String, String> STORE_WIDE = Map.of(
         "graphitron-mcp/src/main/java/no/sikt/graphitron/mcp/GraphitronMcpServer.java#slowestAcrossGraphs",
-        "status names the slowest statements across every graph the store holds");
+        "status names the slowest statements across every graph the store holds",
+        "graphitron-mcp/src/main/java/no/sikt/graphitron/mcp/GraphitronMcpServer.java#graphNames",
+        "a call that names a graph is checked against the names the store holds",
+        "graphitron-mcp/src/main/java/no/sikt/graphitron/mcp/GraphsTool.java#graphsResult",
+        "graphs lists every graph the store holds and how each one's capture stands",
+        "graphitron-mcp/src/main/java/no/sikt/graphitron/mcp/CaptureTool.java#captured",
+        "capture finds which graph its Maven process read, before reading that graph's rows");
 
     /**
      * Every main-source call that runs SQL from outside through {@link StoreQueryReader}, which

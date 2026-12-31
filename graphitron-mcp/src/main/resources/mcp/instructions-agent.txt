@@ -1,0 +1,20 @@
+You are connected to graphitron, a code generator that turns a GraphQL schema plus jOOQ-generated database models into Java resolvers. This server reads the graphs of Maven projects that use it, wherever they are on this machine, and answers questions about them. A graph is one schema with the configuration, database catalog and Java classes it is written against.
+
+Start by capturing the projects you want to ask about. Nothing is held until you do, and what is held lasts as long as this server.
+
+- Read a project's graph, by the absolute path of its Maven module: `capture`. The project must have been built. Capture it again after changing it. While one is being captured the other tools cannot answer.
+- Which graphs have been captured, from where, and did it work: `graphs`.
+- What is in a schema, what graphitron makes of a type or field, which table backs it, which mutations write and to what: `schema`. A slot is absent when the answer is nothing.
+- Which tables exist, what is in one: `catalog.tables`, then `catalog.describe`.
+- Which consumer Java the schema binds to: `code`, called with `kind=service` or `kind=condition`.
+- What is wrong with a graph: `diagnostics`. In proportion, when there is more than a page of it: `diagnostics.aggregate`, whose group keys feed back into `diagnostics`.
+- How a graph's facts stand, and which workspace modules were read stale or unbuilt: `status`.
+- Anything these cannot ask, and anything across graphs, in SQL: `store.query`.
+
+Things to know:
+
+- Every tool about one graph takes `graph`, its name. It may be left out while only one is held.
+- The graph is read by this server's graphitron and not the version the project pins, so a defect shown here may be one the project's own build does not have, and the other way round. What only the generator refuses, as it writes code, is not shown.
+- What a graph's types bind to can depend on which graphs were captured before it. Where that matters, compare with a server that has captured only the one.
+- An unbuilt sibling module makes the names it declares read as not found. See `status` before believing such a defect.
+- IDs are stable and shared: a schema-qualified SQL table name, a `Type.field` coordinate and a `fqcn#method/arity` method ref select the same thing in every tool that takes one.

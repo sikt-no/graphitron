@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -92,11 +93,14 @@ class StoreClientBoundaryTest {
         "java.sql.Connection", "java.sql.Driver", "DriverManager");
 
     /**
-     * The one named exclusion from the connection guard: its connections are to the consumer's own
-     * dev database, through the consumer's own driver, which is the {@code execute} tool's whole
-     * subject and is not the fact store at all.
+     * The named exclusions from the connection guard. {@code DevQueryExecutor}'s connections are to
+     * the consumer's own dev database, through the consumer's own driver, which is the
+     * {@code execute} tool's whole subject and is not the fact store at all. {@code ServedStore}
+     * owns the store of the server an agent starts for itself: no session is there to hand it one,
+     * and it opens a directory it was given that nothing else writes but the captures it starts.
      */
-    private static final String CONNECTION_OWNERSHIP_EXCLUSION = "DevQueryExecutor.java";
+    private static final Set<String> CONNECTION_OWNERSHIP_EXCLUSIONS =
+        Set.of("DevQueryExecutor.java", "ServedStore.java");
 
     /**
      * The three classification taxonomies, whose permits the module used to switch over. The
@@ -114,14 +118,14 @@ class StoreClientBoundaryTest {
     @Test
     void mainSourcesOpenNoConnectionOfTheirOwn() throws IOException {
         var findings = scan(mainSources(), CONNECTION_OWNERSHIP_NEEDLES,
-            path -> path.getFileName().toString().equals(CONNECTION_OWNERSHIP_EXCLUSION));
+            path -> CONNECTION_OWNERSHIP_EXCLUSIONS.contains(path.getFileName().toString()));
 
         assertThat(findings)
             .as("graphitron-mcp is handed its store handle and its reader by the dev session, which "
                 + "opens the store once and closes it at cleanup; a server that opened the persisted "
                 + "file itself could silently read a different store than the one the session writes. "
-                + "%s is the one exclusion, its connections being to the consumer's own database.",
-                CONNECTION_OWNERSHIP_EXCLUSION)
+                + "%s are the exclusions, for the reasons given there.",
+                CONNECTION_OWNERSHIP_EXCLUSIONS)
             .isEmpty();
     }
 

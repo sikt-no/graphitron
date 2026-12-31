@@ -30,7 +30,7 @@ final class StoreQueryTool {
 
     private StoreQueryTool() {}
 
-    static McpServerFeatures.SyncToolSpecification specification(StoreQueryReader reader) {
+    static McpServerFeatures.SyncToolSpecification specification(ToolStore stores) {
         var tool = McpSchema.Tool.builder(NAME, Map.of(
                 "type", "object",
                 "properties", Map.of(
@@ -57,7 +57,7 @@ final class StoreQueryTool {
             .build();
         return McpServerFeatures.SyncToolSpecification.builder()
             .tool(tool)
-            .callHandler((exchange, request) -> queryResult(reader, request.arguments()))
+            .callHandler((exchange, request) -> stores.withQueryReader(NAME, reader -> queryResult(reader, request.arguments())))
             .build();
     }
 
