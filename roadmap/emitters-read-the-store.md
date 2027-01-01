@@ -2553,12 +2553,13 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       table's rows; `TENANT_FAN_OUT_TENANT_FIXED` refuses a fanned read whose own required value
       names its tenant; `@defaultTenant` is no longer declared. A read of a tenant's table and a
       global one under a tenant's row, which the walk refused as cross-scope, and a marker on an
-      interface's field generate, each shown by an execution test. The walk's unread declined
+      interface's field generate, each shown by an execution test. A marker on a field of a nesting type or a
+      class- or record-backed parent, which `FrameEmitter` cannot scatter ("a scattered child is
+      loaded by its parent's row", tried on one of each), is deferred by the store as
+      `TENANT_FAN_OUT_UNDER_OBJECT` (Alf, 2027-01-01: "Ja legg inn utsettelsen"), the walk's
+      refusal a throw naming it. The walk's unread declined
       readings, its tenant-column conflict and its marker table are deleted. Left: a marker under a
-      fanned or tenant-bound ancestor, the node below; a marker on a field of a nesting type or a
-      class- or record-backed parent, which the store accepts but `FrameEmitter` cannot scatter
-      ("a scattered child is loaded by its parent's row"), the walk refusing it until the emitter
-      does; a `$session` condition on or under a fanned field, deferred
+      fanned or tenant-bound ancestor, the node below; a `$session` condition on or under a fanned field, deferred
       (`validateSessionConditionsUnderFanOut`) until the fan-out emitter reads the store; and the
       unrouted and optional-only rejections of the fold, covered by `UNROUTED_ROOT_READ`,
       `UNROUTED_CHILD` and `TENANT_SLOTS_OPTIONAL_ONLY` but interleaved with the arms its tests
