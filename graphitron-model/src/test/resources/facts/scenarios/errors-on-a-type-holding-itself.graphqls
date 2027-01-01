@@ -1,0 +1,48 @@
+# A type holding another of itself, returned by a @service and held by an object another returns. An
+# occurrence closing the cycle grows no fields but the type's errors fields: at Query.lookup the errors are
+# what the service throws, ERRORS, and of the lookup it holds they are that one's own, MEMBER, as at every
+# depth below. Its title is read there as at the first visit, so Query.lookup.retry.title has no row.
+# Query.single is the same of a type no object holds from outside.
+
+type LookupMissing @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalStateException"}]) {
+  path: [String!]!
+  message: String!
+}
+
+type Report { lookup: Lookup }
+type Lookup { title: String, errors: [LookupMissing], retry: Lookup }
+type Single { title: String, errors: [LookupMissing], retry: Single }
+
+type Query {
+  report(id: Int): Report
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.RetriedLookupReport", method: "of"})
+  lookup(id: Int): Lookup
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.RetriedLookup", method: "of"})
+  single(id: Int): Single
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.RetriedLookup", method: "of"})
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence", where: "coordinate LIKE 'Query.lookup.retry%'", rows: """
+  coordinate,                element_coordinate
+  Query.lookup.retry,        Lookup.retry
+  Query.lookup.retry.errors, Lookup.errors
+  Query.lookup.retry.errors.message, LookupMissing.message
+  Query.lookup.retry.errors.path,    LookupMissing.path
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_held_read", rows: """
+  coordinate,                       answered_by
+  Query.lookup.errors,              ERRORS
+  Query.lookup.retry,               MEMBER
+  Query.lookup.retry.errors,        MEMBER
+  Query.lookup.title,               MEMBER
+  Query.report.lookup,              MEMBER
+  Query.report.lookup.errors,       MEMBER
+  Query.report.lookup.retry,        MEMBER
+  Query.report.lookup.retry.errors, MEMBER
+  Query.report.lookup.title,        MEMBER
+  Query.single.errors,              ERRORS
+  Query.single.retry,               MEMBER
+  Query.single.retry.errors,        MEMBER
+  Query.single.title,               MEMBER
+  """)

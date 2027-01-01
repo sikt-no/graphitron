@@ -1842,6 +1842,19 @@ type Query {
             method: "occupantsBatch"
         })
 
+    # A type holding another of itself, each with errors of its own. Returned by the service its
+    # errors are what the service throws, and held by another object they are that object's.
+    retriedLookup(id: Int): RetriedLookup
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.RetriedLookup",
+            method: "of"
+        })
+    retriedLookupReport(id: Int): RetriedLookupReport
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.RetriedLookupReport",
+            method: "of"
+        })
+
     # R12 fixture (error-handling-parity.md): query-side @error end-to-end. Drives the
     # GraphitronSchema.java emit path (per-@error path/message DataFetchers, source-class
     # union TypeResolver, and ErrorRouter.claim via the per-fetcher catch arm) through
@@ -2263,6 +2276,25 @@ type FilmLookupCatchAll @error(handlers: [
 }
 
 union FilmLookupError = FilmLookupNotFound | FilmLookupInvalid | FilmLookupClientFacing | FilmLookupGraphQLErrorSource | FilmLookupCatchAll
+
+# See Query.retriedLookup.
+type RetriedLookupRefused @error(handlers: [{
+        handler: GENERIC,
+        className: "no.sikt.graphitron.rewrite.test.services.FilmLookupRefusedException"
+    }]) {
+    path: [String!]!
+    message: String!
+}
+
+type RetriedLookup {
+    title: String
+    errors: [RetriedLookupRefused]
+    retry: RetriedLookup
+}
+
+type RetriedLookupReport {
+    lookup: RetriedLookup
+}
 
 type FilmLookupPayload {
     title: String

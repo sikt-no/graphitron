@@ -47,7 +47,9 @@ import java.util.Optional;
  *
  * <p>The id of what a producer hands over takes one record or several, a null one among them answering
  * null in its place, and routes what encoding throws as the producer's own failures are, so its fetcher
- * takes the environment; so does the one reading the errors off the outcome.
+ * takes the environment. The errors a producer's catch puts in the place of what it returns are read off
+ * the outcome, and where the same type is held below an object, off what is held: what the fetcher is
+ * given tells an outcome apart at any depth, a type holding itself among them.
  */
 public final class HeldReadEmitter {
 
@@ -103,13 +105,18 @@ public final class HeldReadEmitter {
     }
 
     /**
-     * The values one method answers a field by: {@code held}, and {@code row} where it is given a row in
-     * some places. Empty where no one method answers it.
+     * The values one method answers a field by: {@code held}, {@code row} where it is given a row in some
+     * places, and the producer's errors where {@code errors} says it is given an outcome in some. Empty
+     * where no one method answers it.
      */
-    private record Answers(Value held, Optional<Value> row) {}
+    private record Answers(Value held, Optional<Value> row, boolean errors) {}
 
     private static Optional<Answers> answers(List<Occurrence> occurrences) {
-        var held = occurrences.stream().filter(o -> !o.row()).map(Occurrence::value).distinct().toList();
+        var values = occurrences.stream().filter(o -> !o.row()).map(Occurrence::value).distinct().toList();
+        // An outcome is no other value, so the errors in its place need no occurrence to tell them apart.
+        var read = values.stream().filter(value -> !(value instanceof Value.Errors)).toList();
+        var held = read.isEmpty() ? values : read;
+        boolean errors = held.size() < values.size();
         var rows = new ArrayList<Value>();
         // A slot before a column: both are found by name, and the slot's is the name alone.
         occurrences.stream().filter(Occurrence::row).map(Occurrence::value)
@@ -121,10 +128,10 @@ public final class HeldReadEmitter {
             return Optional.empty();
         }
         if (rows.isEmpty() || rows.equals(held)) {
-            return Optional.of(new Answers(held.getFirst(), Optional.empty()));
+            return Optional.of(new Answers(held.getFirst(), Optional.empty(), errors));
         }
         return takesValueAlone(held.getFirst()) && takesValueAlone(rows.getFirst())
-            ? Optional.of(new Answers(held.getFirst(), Optional.of(rows.getFirst()))) : Optional.empty();
+            ? Optional.of(new Answers(held.getFirst(), Optional.of(rows.getFirst()), errors)) : Optional.empty();
     }
 
     /**
@@ -138,8 +145,9 @@ public final class HeldReadEmitter {
     /** Whether {@code value} is read off what is held alone, taking nothing of the request. */
     private static boolean takesValueAlone(Value value) {
         return switch (value) {
-            case Value.Member _, Value.Itself _, Value.Column _, Value.Slot _, Value.SlotId _, Value.Id _ -> true;
-            case Value.Getter _, Value.Selected _, Value.Nested _, Value.HandedId _, Value.Errors _ -> false;
+            case Value.Member _, Value.Itself _, Value.Column _, Value.Slot _, Value.SlotId _, Value.Id _,
+                 Value.Errors _ -> true;
+            case Value.Getter _, Value.Selected _, Value.Nested _, Value.HandedId _ -> false;
         };
     }
 
@@ -165,7 +173,7 @@ public final class HeldReadEmitter {
         methods.add(occurrences.stream().anyMatch(o -> o.value() instanceof Value.Getter)
             ? dispatch.toBuilder().addException(Exception.class).build() : dispatch);
         occurrences.forEach(o -> methods.addAll(read(methodName(o), List.of(o),
-            new Answers(o.value(), Optional.empty()), runtime)));
+            new Answers(o.value(), Optional.empty(), false), runtime)));
         return new Rendered(methods, true, handed);
     }
 
@@ -213,15 +221,6 @@ public final class HeldReadEmitter {
         if (answers.held() instanceof Value.HandedId handed) {
             return List.of(handedId(name, first.nonNullList(), handed, runtime));
         }
-        if (answers.held() instanceof Value.Errors) {
-            return List.of(MethodSpec.methodBuilder(name)
-                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                .returns(Object.class)
-                .addParameter(ENV, "env")
-                .addStatement("return env.getSource() instanceof $T.ErrorList<?> errorList ? errorList.errors() : null",
-                    runtime.outcome())
-                .build());
-        }
         var method = MethodSpec.methodBuilder(name)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(Object.class);
@@ -234,7 +233,11 @@ public final class HeldReadEmitter {
         } else {
             method.addParameter(ENV, "env").addStatement("$T $L = env.getSource()", Object.class, "source" + mark);
         }
-        if (occurrences.stream().anyMatch(Occurrence::outcome)) {
+        if (answers.errors()) {
+            method.addStatement("if (source$L instanceof $T<?> outcome$L) return $L", mark, runtime.outcome(), mark,
+                errors("outcome" + mark, mark, runtime));
+        }
+        if (occurrences.stream().anyMatch(o -> o.outcome() && !(o.value() instanceof Value.Errors))) {
             method.beginControlFlow("if (source$L instanceof $T<?> outcome$L)", mark, runtime.outcome(), mark)
                 .beginControlFlow("if (!(outcome$L instanceof $T.Success<?> success$L) || success$L.value() == null)",
                     mark, runtime.outcome(), mark, mark)
@@ -263,12 +266,19 @@ public final class HeldReadEmitter {
             }
             case Value.SlotId slot -> answer(method, CodeBlock.of("$L.get($T.field($T.name($S)))", record, DSL, DSL,
                 slot.name()), Optional.of(slot.id()), mark, runtime);
+            case Value.Errors _ -> method.addStatement("return $L", errors("source", mark, runtime));
             case Value held -> method.addStatement("return $L", value(held, first, record, runtime));
         }
         var methods = new ArrayList<MethodSpec>();
         methods.add(method.build());
         methods.addAll(helpers);
         return methods;
+    }
+
+    /** The errors {@code outcome}, a local, holds, null where it is a success or what is held is no outcome. */
+    private static CodeBlock errors(String outcome, String mark, Runtime runtime) {
+        return CodeBlock.of("$L instanceof $T.ErrorList<?> errorList$L ? errorList$L.errors() : null", outcome,
+            runtime.outcome(), mark, mark);
     }
 
     /** Answers {@code read}, as it is or encoded as {@code id} says, a null key answering null. */

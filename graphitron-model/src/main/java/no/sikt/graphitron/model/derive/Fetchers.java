@@ -7,7 +7,6 @@ import org.jooq.Table;
 
 import java.util.List;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ERRORS_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FETCHER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_CANDIDATE;
@@ -28,7 +27,7 @@ import static org.jooq.impl.DSL.selectOne;
 
 /**
  * Writes {@code graphitron_fetcher}: its producer side and what each kind of producer runs, with the
- * errors fields a root producer's outcome catches into, the results they make through
+ * errors field a root producer's outcome catches into, the results they make through
  * {@link Results}, and the reader side that reads them, each staged from its rule, pruned of what
  * the reading no longer states and merged.
  *
@@ -60,9 +59,6 @@ public final class Fetchers {
         // The producer each field would have if anything reached it, stored once so the producers
         // below are staged from a table rather than by evaluating the rule again.
         stage(dsl, GRAPHITRON_PRODUCER_CANDIDATE, "graphitron_producer_candidate_rule", graph);
-
-        // The errors fields, a fact of the field whoever returns its type, ahead of the outcomes.
-        stage(dsl, GRAPHITRON_ERRORS_FIELD, "graphitron_errors_field_rule", graph);
 
         producers(dsl, graph);
 

@@ -281,10 +281,9 @@ public class HeldReadEmitterTest {
     @Test
     void theErrorsInTheProducersPlaceAreItsOutcomes() throws Exception {
         var thrown = new RuntimeException("claimed");
-        var errors = fetchers.getMethod("errors", DataFetchingEnvironment.class);
-        assertThat(errors.invoke(null, env(new Outcome.ErrorList<>(List.of(thrown)), "errors", "held", "held")))
-            .isEqualTo(List.of(thrown));
-        assertThat(errors.invoke(null, env(new Outcome.Success<>(" a "), "errors", "held", "held"))).isNull();
+        var errors = fetchers.getMethod("errors", Object.class);
+        assertThat(errors.invoke(null, new Outcome.ErrorList<>(List.of(thrown)))).isEqualTo(List.of(thrown));
+        assertThat(errors.invoke(null, new Outcome.Success<>(" a "))).isNull();
     }
 
     @Test
@@ -296,15 +295,15 @@ public class HeldReadEmitterTest {
 
     @Test
     void aFieldHandedOverInOnePlaceAndHeldInAnotherAnswersInBoth() throws Exception {
-        for (var shared : List.of(SHARED_ID, SHARED_ERRORS)) {
-            assertThat(HeldReadEmitter.light(shared)).as("one occurrence takes the environment").isFalse();
-        }
+        assertThat(HeldReadEmitter.light(SHARED_ID)).as("one occurrence takes the environment").isFalse();
+        assertThat(HeldReadEmitter.light(SHARED_ERRORS)).as("what it is handed tells the two apart").isTrue();
         // The occurrence is told by the fields' names, whatever alias answers under them.
         assertThat(answered("sharedId", List.of(film(7)), "handed", "holder")).isEqualTo("Film 7");
         assertThat(call("sharedId", film(7), "holder", "handed", "held")).isEqualTo("Film 7");
         var thrown = new RuntimeException("refused");
-        assertThat(call("sharedErrors", new Outcome.ErrorList<>(List.of(thrown)), "lookup", "lookup")).isEqualTo(List.of(thrown));
-        assertThat(call("sharedErrors", new Refused(List.of("own")), "report", "lookup", "lookup")).isEqualTo(List.of("own"));
+        var errors = fetchers.getMethod("sharedErrors", Object.class);
+        assertThat(errors.invoke(null, new Outcome.ErrorList<>(List.of(thrown)))).isEqualTo(List.of(thrown));
+        assertThat(errors.invoke(null, new Refused(List.of("own")))).isEqualTo(List.of("own"));
     }
 
     private static FilmRecord film(int id) {

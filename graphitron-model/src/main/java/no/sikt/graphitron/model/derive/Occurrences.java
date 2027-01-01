@@ -6,6 +6,7 @@ import org.jooq.Field;
 
 import java.util.List;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ERRORS_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONSTRUCT_BOUND;
@@ -19,13 +20,15 @@ import static org.jooq.impl.DSL.val;
 
 /**
  * Fills {@code graphitron_occurrence}: every place a field or an argument is reached, at its nested
- * coordinate, staged a depth at a time; then {@code graphitron_occurrence_input_type}, the type each
+ * coordinate, staged a depth at a time, after {@code graphitron_errors_field}, the fields a step
+ * enters a cycle for; then {@code graphitron_occurrence_input_type}, the type each
  * argument and input field occurrence takes.
  *
  * <p>The stage's start rule names where chains start, and its step rule one step down from an
  * occurrence at the depth above, each a file of the stage's folder. This
  * applies the step a depth at a time, as the first-visit guard needs: a step does not enter a type
- * already on its chain, the occurrence that would close a cycle keeping its row and growing none.
+ * already on its chain, the occurrence that would close a cycle keeping its row and growing none but
+ * the type's errors fields, which a producer's own value and what is held below it answer apart.
  * Each depth's chain, {@code graphitron_occurrence_chain}, is written from its rule before the next
  * step reads it, so the guard is the step rule's own and no recursive query is asked of H2, which
  * states one badly over a graph that can cycle. Each depth is one statement per relation, the
@@ -70,6 +73,7 @@ public final class Occurrences {
      * written, so the stage stops before a statement writes rows it would have to roll back.
      */
     static void derive(DSLContext dsl, String graph, int budget) {
+        errorsFields(dsl, graph);
         int written = starts(dsl, graph);
         chain(dsl, graph, 0);
         int bound = 1 + dsl.fetchCount(GRAPHITRON_TYPE, GRAPHITRON_TYPE.GRAPH_NAME.eq(graph));
@@ -124,6 +128,14 @@ public final class Occurrences {
             exists(selectOne().from(o)
                 .where(o.GRAPH_NAME.eq(ch.GRAPH_NAME), o.COORDINATE.eq(ch.COORDINATE), o.DEPTH.eq(val(depth)))),
             "graphitron", STAGE, "graphitron_occurrence_chain_rule", graph, depth);
+    }
+
+    /** The errors fields, a fact of the field whoever returns its type, which the step rule reads. */
+    private static void errorsFields(DSLContext dsl, String graph) {
+        var t = GRAPHITRON_ERRORS_FIELD;
+        RuleText.stage(dsl, t, List.of(t.GRAPH_NAME, t.TYPE_NAME, t.FIELD_NAME),
+            List.of(t.GRAPH_NAME, t.TYPE_NAME, t.FIELD_NAME, t.CONTAINER_NAME),
+            noCondition(), "graphitron", STAGE, "graphitron_errors_field_rule", graph);
     }
 
     /** The type each argument and input field occurrence takes. */

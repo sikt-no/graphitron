@@ -1812,8 +1812,8 @@ class GraphQLQueryTest {
     @Test
     void filmsConnectionByRequiredIds_idsSupplied_paginatesBoundedSet() {
         // Production shape: required outer wrapper on a same-table @nodeId list arg
-        // composed with @asConnection. Classifier emits a LOG.warn (pinned in
-        // AsConnectionSameTableWarnFormatTest); runtime ships the WHERE pk IN (decoded_ids)
+        // composed with @asConnection. The asconnection-same-table-pk-in lint
+        // rule reports it; runtime ships the WHERE pk IN (decoded_ids)
         // connection consumers expect. Three ids supplied with first: 2 → page 1 returns 2 of
         // the 3 films with hasNextPage=true; page 2 (after the cursor) returns the remaining 1
         // with hasNextPage=false. Pins that the warn does not block runtime correctness.
@@ -10831,6 +10831,34 @@ class GraphQLQueryTest {
         // is what makes this a message-only override: the extra field still reads the live
         // exception, so nothing wrapped or substituted the source object to deliver the message.
         only.containsEntry("message", "The film id could not be used for a lookup.");
+    }
+
+    private static final String RETRIED = """
+        { title errors { message } retry { title errors { message } retry { title errors { message } } } }
+        """;
+
+    /** The errors of a lookup that holds the lookup it retried are its own at every depth. */
+    @Test
+    void retriedLookup_errorsAreEachObjectsOwnAtEveryDepth() {
+        var attempts = execute("{ retriedLookup(id: 1) " + RETRIED + " retriedLookupReport(id: 1) { lookup "
+            + RETRIED + " } }");
+        var second = Map.of("title", "second attempt", "errors", List.of(Map.of("message", "second attempt refused")),
+            "retry", Map.of("title", "first attempt", "errors", List.of(Map.of("message", "first attempt refused"))));
+        assertThat(attempts).extractingByKey("retriedLookup", as(MAP))
+            .containsEntry("title", "third attempt").containsEntry("retry", second)
+            .containsEntry("errors", null);
+        assertThat(attempts).extractingByKey("retriedLookupReport", as(MAP)).extractingByKey("lookup", as(MAP))
+            .containsEntry("title", "third attempt").containsEntry("retry", second)
+            .containsEntry("errors", List.of());
+    }
+
+    /** What the service throws is the returned lookup's errors, and no held lookup is there to have any. */
+    @Test
+    void retriedLookup_thrownErrorsAreTheReturnedLookups() {
+        var thrown = execute("{ retriedLookup(id: -7) " + RETRIED + " }");
+        assertThat(thrown).extractingByKey("retriedLookup", as(MAP))
+            .containsEntry("title", null).containsEntry("retry", null)
+            .containsEntry("errors", List.of(Map.of("message", "lookup refused for film -7")));
     }
 
     @Test
