@@ -59,9 +59,8 @@ public final class FetcherOwnership {
     /**
      * What {@code services} owns, with the fields a query root routine read renders through, the
      * fields of the types {@code constructs} builds and the fields the store renders one by one, the
-     * children {@code childLoads} loads, the fields {@code heldReads} reads off the object their parent
-     * holds and the fields of an object a producer hands its records to
-     * that read them without a query, and which fields its store states a fetcher for.
+     * children {@code childLoads} loads and the fields {@code heldReads} reads off what their parent
+     * holds, and which fields its store states a fetcher for.
      */
     public static FetcherOwnership of(ServiceEmission services, no.sikt.graphitron.emit.ConstructEmission constructs,
                                       no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads,
@@ -96,8 +95,6 @@ public final class FetcherOwnership {
         var fields = new java.util.TreeMap<String, java.util.TreeSet<String>>();
         nestings.fields().stream().filter(no.sikt.graphitron.emit.NestingFetchers.Field::dispatches).forEach(field ->
             fields.computeIfAbsent(field.typeName(), k -> new java.util.TreeSet<>()).add(field.fieldName()));
-        services.handedChildren().fields().forEach((type, names) ->
-            fields.computeIfAbsent(type, k -> new java.util.TreeSet<>()).addAll(names));
         heldReads.byType().forEach((type, reads) ->
             fields.computeIfAbsent(type, k -> new java.util.TreeSet<>()).addAll(reads.keySet()));
         childLoads.byOccurrence().values().forEach(load ->
@@ -123,9 +120,9 @@ public final class FetcherOwnership {
 
     /**
      * The fields the store renders one by one, by the type declaring them, in name order: the children
-     * it loads, the fields of an object a producer hands its records to that read them without a
-     * query, the fields read off the object their parent holds, and the nesting fields of the units it emits read at several occurrences. Each is rendered beside its type's other fields, in its type's fetchers class, and
-     * registered to the fetcher of its name there, whatever the classified model made of it; a type
+     * it loads, the fields read off what their parent holds, and the nesting fields of the units it
+     * emits read at several occurrences. Each is rendered beside its type's other fields, in its type's
+     * fetchers class, and registered to the fetcher of its name there, whatever the classified model made of it; a type
      * the classified model renders no class for gets one carrying these fields alone.
      */
     public java.util.Map<String, java.util.List<String>> storeFields() {
@@ -138,12 +135,11 @@ public final class FetcherOwnership {
     }
 
     /**
-     * Whether the fetcher the store renders for {@code typeName.fieldName} takes its parent's value alone,
-     * a field read off what it holds alike wherever it is reached, and is registered as a light fetcher rather than one handed
-     * the environment.
+     * Whether the fetcher the store renders for {@code typeName.fieldName} takes its parent's value alone
+     * at every occurrence, and is registered as a light fetcher rather than one handed the environment.
      */
     public boolean rendersLight(String typeName, String fieldName) {
-        return heldReads.readsAlike(typeName, fieldName);
+        return no.sikt.graphitron.emit.HeldReadEmitter.light(heldReads.at(typeName, fieldName));
     }
 
     /** Whether the store owns {@code field}, its fetcher emitted from the store. */

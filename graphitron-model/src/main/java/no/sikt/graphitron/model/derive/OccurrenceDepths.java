@@ -9,6 +9,7 @@ import java.util.List;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_READER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TABLE_FACETS;
+import static no.sikt.graphitron.model.derive.OccurrenceProducers.atDepth;
 import static org.jooq.impl.DSL.max;
 import static org.jooq.impl.DSL.noCondition;
 
@@ -24,7 +25,8 @@ import static org.jooq.impl.DSL.noCondition;
  * and {@code @condition} calls, nothing here reads, so {@link OccurrenceBindings} states them after.
  *
  * <p>Within a depth: the sources, which read the producers and the parent's source, tables, accessor
- * path or join path; the members that could hand each producer its keys; the needs off those sources;
+ * path or join path; how each field reads what its parent holds there; the members that could hand
+ * each producer its keys; the needs off those sources;
  * the accessor paths meeting the needs that start on an object, where a child's object source at the
  * next depth begins; the paths no claim covers, an empty one where the need starts on its landing and
  * an inferred one over the one foreign key; and the claimed needs walked into their steps, each to its
@@ -33,8 +35,7 @@ import static org.jooq.impl.DSL.noCondition;
  * reads it. Once the depth's paths are stated, the table and node each of its needs reaches, off its
  * join path or its landing.
  *
- * <p>After the last depth: which producers lift their records, off every depth's paths; how each
- * field occurrence reads what its parent holds there, off every depth's sources; and which faceted
+ * <p>After the last depth: which producers lift their records, off every depth's paths; and which faceted
  * connections have their facets generated, grouping one table's rows by a statement graphitron writes,
  * off every depth's routine steps.
  */
@@ -47,7 +48,7 @@ public final class OccurrenceDepths {
 
     /**
      * Writes every depth of {@code graph}'s occurrences, then stages the walk's defects of every
-     * depth and states the lifts, the readers and the table-faceted connections.
+     * depth and states the lifts and the table-faceted connections.
      */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var o = GRAPHITRON_OCCURRENCE;
@@ -60,6 +61,12 @@ public final class OccurrenceDepths {
                 // Staged a level at a time, so the depth's sources are whole, and a table a type no
                 // longer names gone, before the depth's needs are claimed off its source tables.
                 OccurrenceSources.writeDepth(dsl, graph, depth);
+                // How each of the depth's fields reads, which its accessor paths are found by.
+                var reader = GRAPHITRON_OCCURRENCE_READER;
+                RuleText.stage(dsl, reader, List.of(reader.GRAPH_NAME, reader.COORDINATE),
+                    List.of(reader.GRAPH_NAME, reader.COORDINATE, reader.READS),
+                    atDepth(reader.GRAPH_NAME, reader.COORDINATE, depth), "graphitron", STAGE,
+                    "graphitron_occurrence_reader_rule", graph, depth);
                 OccurrenceLifts.writeCandidates(dsl, graph, depth);
                 PathNeeds.writeDepth(dsl, graph, depth);
                 AccessorPaths.writeDepth(dsl, graph, depth);
@@ -73,11 +80,6 @@ public final class OccurrenceDepths {
         // The walk's defects carry no depth, so they are staged once, every depth's together.
         Steps.writeDefects(dsl, graph, defects);
 
-        // How each field occurrence reads, once every depth's sources are stated.
-        var reader = GRAPHITRON_OCCURRENCE_READER;
-        RuleText.stage(dsl, reader, List.of(reader.GRAPH_NAME, reader.COORDINATE),
-            List.of(reader.GRAPH_NAME, reader.COORDINATE, reader.READS),
-            noCondition(), "graphitron", STAGE, "graphitron_occurrence_reader_rule", graph);
         // Which faceted connections have their facets generated, once every depth's routine steps are.
         var facets = GRAPHITRON_OCCURRENCE_TABLE_FACETS;
         RuleText.stage(dsl, facets, List.of(facets.GRAPH_NAME, facets.COORDINATE),

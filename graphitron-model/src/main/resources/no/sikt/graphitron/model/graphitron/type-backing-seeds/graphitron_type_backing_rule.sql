@@ -41,7 +41,8 @@ UNION
 -- element too, the type its fields are read off, as the generator binds it. The payload and its
 -- candidate fields are graphitron_payload_data_field's OBJECT rows; the data field is a payload's
 -- one such field, and the object passes through where the class has no member the data field's
--- bound name finds.
+-- bound name finds, nor a getter of that name taking parameters, which graphitron_field_getter reads
+-- the field by; a record component's overload comes with its component, a member.
 SELECT s.graph_name, d.target_type_name, m.result_element_class, 'PRODUCER', 0
   FROM graphitron_code_reference s
   JOIN graphitron_code_reference_resolution rs
@@ -63,12 +64,30 @@ SELECT s.graph_name, d.target_type_name, m.result_element_class, 'PRODUCER', 0
    AND NOT EXISTS (SELECT 1 FROM graphitron_payload_data_field o2
                     WHERE o2.graph_name = o.graph_name AND o2.type_name = o.type_name
                       AND o2.kind = 'OBJECT' AND o2.field_name <> o.field_name)
+   -- The errors a producer's catch fills are no data element, and no class it returns is an error's.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application er
+                    WHERE er.graph_name = d.graph_name AND er.coordinate = d.target_type_name
+                      AND er.directive_name = 'error')
    -- The class the graph resolves the name to, as graphitron_type_backing_accessor_rule reads it.
    AND NOT EXISTS (SELECT 1 FROM code_classpath_class v
                      JOIN code_read_slot sl
                        ON sl.source_name = v.source_name AND sl.class_name = v.class_name
                       AND sl.slot_name = df.bound_name
-                    WHERE v.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND v.class_name = m.result_element_class))
+                    WHERE v.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND v.class_name = m.result_element_class)
+   AND NOT EXISTS (SELECT 1 FROM code_classpath_class v
+                     JOIN code_method gm
+                       ON gm.source_name = v.source_name AND gm.class_name = v.class_name AND NOT gm.is_static
+                     JOIN code_method_parameter gp
+                       ON gp.source_name = gm.source_name AND gp.class_name = gm.class_name
+                      AND gp.method_name = gm.method_name AND gp.descriptor = gm.descriptor
+                    WHERE v.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND v.class_name = m.result_element_class
+                      AND CHAR_LENGTH(df.bound_name) > 0
+                      AND (gm.method_name = 'get' || UPPER(LEFT(df.bound_name, 1)) || SUBSTRING(df.bound_name, 2)
+                           OR gm.method_name = 'is' || UPPER(LEFT(df.bound_name, 1)) || SUBSTRING(df.bound_name, 2)
+                              AND gm.result_type IN ('boolean', 'java.lang.Boolean'))
+                      AND NOT EXISTS (SELECT 1 FROM code_read_slot c
+                                       WHERE c.source_name = gm.source_name AND c.class_name = gm.class_name
+                                         AND c.origin = 'RECORD_COMPONENT')))
 UNION
 SELECT s.graph_name, a.named_type, mp.element_class, 'PRODUCER', 0
   FROM graphitron_code_reference s

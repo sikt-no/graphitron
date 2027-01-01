@@ -178,9 +178,9 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
                        ON sc.graph_name = ss.graph_name AND sc.coordinate = ss.call_coordinate
                       AND sc.call = ss.call AND sc.position = ss.position
                     WHERE so.graph_name = k.graph_name AND so.element_coordinate = k.coordinate
-                      -- A @service's or a @condition's parameter, which decode an id per member;
+                      -- A @service's, a getter's or a @condition's parameter, which decode an id per member;
                       -- not a @condition the id carries itself, applied on its node's one table.
-                      AND (sc.call_kind = 'SERVICE'
+                      AND (sc.call_kind IN ('SERVICE', 'GETTER')
                            OR sc.call_kind = 'CONDITION' AND ss.call_coordinate <> so.coordinate)
                       -- Every member node decodes there: one sharing its table with another binds
                       -- none, the decode not knowing which of them a key names.
@@ -303,7 +303,7 @@ SELECT v.graph_name, da.source_name, da.source_line, da.source_column, v.code,
           JOIN graphitron_occurrence_call_declared_parameter cp
             ON cp.graph_name = ss.graph_name AND cp.coordinate = ss.call_coordinate AND cp.call = ss.call
            AND cp.position = ss.position
-         WHERE k.graph_name = ?1 AND cp.call_kind IN ('SERVICE', 'CONDITION')
+         WHERE k.graph_name = ?1 AND cp.call_kind IN ('SERVICE', 'CONDITION', 'GETTER')
         UNION ALL
         SELECT k.graph_name, k.coordinate, cp.parameter_name, 'NODE_ID_SLOT_SHAPE_MISMATCH'
           FROM graphitron_binding_claim_container k
@@ -315,7 +315,7 @@ SELECT v.graph_name, da.source_name, da.source_line, da.source_column, v.code,
           JOIN graphitron_occurrence_call_declared_parameter cp
             ON cp.graph_name = ss.graph_name AND cp.coordinate = ss.call_coordinate AND cp.call = ss.call
            AND cp.position = ss.position
-         WHERE k.graph_name = ?1 AND s.slot_shape = 'MISMATCH' AND cp.call_kind IN ('SERVICE', 'CONDITION')) v
+         WHERE k.graph_name = ?1 AND s.slot_shape = 'MISMATCH' AND cp.call_kind IN ('SERVICE', 'CONDITION', 'GETTER')) v
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = v.graph_name AND da.coordinate = v.element_coordinate
    AND da.directive_name = 'nodeId'

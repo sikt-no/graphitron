@@ -57,7 +57,7 @@ import java.util.function.Function;
  * hands back is the field's: the rows written, re-read by their keys as the field's type, or as the
  * participant a column of the written table names, in one statement ({@link ChildLoadEmitter#reread}); their node ids; or, for a payload, the written records themselves, which
  * the payload's fields read as children of them, a data field loaded by their keys
- * ({@link ChildLoadEmitter}) and an id or errors field read off them ({@link HandedChildEmitter}). A row
+ * ({@link ChildLoadEmitter}) and an id or errors field read off them ({@link HeldReadEmitter}). A row
  * written that a read after the commit does not
  * find, deleted since or hidden by row-level security, is a miss there: null in its place, in the
  * input's order, and the write stands.

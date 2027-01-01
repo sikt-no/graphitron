@@ -70,7 +70,7 @@ import java.util.Set;
  * ({@code ConditionCommand.decodesNodeId()}).
  *
  * <p><b>Leaf-derived enum schema-shape edges.</b> On the same grounds, a fetchers unit that passes
- * a read through an enum's {@code knownOrNull} helper (a column-backed or record-read leaf with
+ * a read through an enum's {@code knownOrNull} helper (a column-backed leaf with
  * {@link CallSiteCompaction.EnumKnownOrNull} compaction) reaches that enum's {@code <Name>Type}
  * schema-shape unit by a precise edge: wrapping a read is a fact about one call site, so the edge
  * stays with the field.
@@ -206,7 +206,7 @@ public final class PlanCompileGraph {
             addInsertEdges();
             addDeleteEdges();
             addUpdateEdges();
-            addHandedChildEdges();
+            addHeldReadEdges();
             addErrorFieldEdges();
             addChildLoadEdges();
             addParticipantRootEdges();
@@ -780,7 +780,7 @@ public final class PlanCompileGraph {
          * The inserts the store renders, which launch through no row: the parent's fetchers class
          * projects the rows written through the projection unit of each type it lifts them onto, and
          * encodes a node id through the encoder, which also decodes one an input carries; a payload's
-         * fields are its own fetchers class's ({@link #addHandedChildEdges}). The selection occurrences
+         * fields are its own fetchers class's ({@link #addHeldReadEdges}). The selection occurrences
          * are a frozen scaffold every fetchers class already reaches.
          */
         private void addInsertEdges() {
@@ -814,7 +814,7 @@ public final class PlanCompileGraph {
          * The deletes the store renders, which launch through no row: the parent's fetchers class
          * encodes the node ids of the rows deleted through the encoder, which also decodes one an input
          * carries, and throws the miss exception under failOnMissing; a payload's fields are its own
-         * fetchers class's ({@link #addHandedChildEdges}).
+         * fetchers class's ({@link #addHeldReadEdges}).
          */
         private void addDeleteEdges() {
             for (var row : no.sikt.graphitron.emit.DeleteQuery.read(store)) {
@@ -836,7 +836,7 @@ public final class PlanCompileGraph {
          * parent's fetchers class projects the rows written through the projection unit of each type it
          * lifts them onto, encodes a node id through the encoder, which also decodes one an input
          * carries, and throws the miss exception where a list into a payload fails on a miss; a payload's
-         * fields are its own fetchers class's ({@link #addHandedChildEdges}).
+         * fields are its own fetchers class's ({@link #addHeldReadEdges}).
          */
         private void addUpdateEdges() {
             for (var row : no.sikt.graphitron.emit.UpdateQuery.read(store)) {
@@ -868,24 +868,37 @@ public final class PlanCompileGraph {
         }
 
         /**
-         * The objects a producer hands its records to, whose fields the store renders in the object's own
-         * fetchers class: an id field encodes through the encoder; an errors field reads the outcome and
-         * references no unit.
+         * The fields read off what their parent holds, whose fetchers are in the class of the type
+         * declaring them: an id encodes through the encoder, an enum's known name is asked of the enum's
+         * schema class, and an object nested in a row reads its absence under the constant of the unit
+         * selecting the row. What fills a getter's parameters may decode node ids: declared, which one
+         * does following the store's fills.
          */
-        private void addHandedChildEdges() {
-            var rows = no.sikt.graphitron.emit.HandedChildQuery.read(store);
-            for (var occurrence : rows.occurrences()) {
-                UnitRef owner = fetchersByTypeName.get(occurrence.typeName());
-                if (owner == null || !owner.packageName().endsWith("." + GeneratedUnits.SUB_FETCHERS)) {
-                    throw new IllegalStateException("the handed child " + occurrence.coordinate()
-                        + " has no fetchers class for its type " + occurrence.typeName());
-                }
-                switch (occurrence.read()) {
-                    case no.sikt.graphitron.emit.HandedChildQuery.Read.Id id ->
+        private void addHeldReadEdges() {
+            var rows = no.sikt.graphitron.emit.HeldReadQuery.read(store, projectionUnits().values(),
+                no.sikt.graphitron.emit.ConstructEmission.read(store));
+            rows.byType().forEach((type, fields) -> fields.values().forEach(occurrences -> {
+                UnitRef owner = fetchersByTypeName.get(type);
+                for (var occurrence : occurrences) {
+                    if (owner == null) {
+                        throw new IllegalStateException("the held read " + occurrence.coordinate()
+                            + " has no fetchers class for its type " + type);
+                    }
+                    var references = no.sikt.graphitron.emit.HeldReadEmitter.references(occurrence.value());
+                    if (references.encoder()) {
                         precise(owner, require(GlobalUnitKind.NODE_ID_ENCODER));
-                    case no.sikt.graphitron.emit.HandedChildQuery.Read.Errors errors -> { }
+                    }
+                    if (occurrence.fills().isPresent()) {
+                        declared(owner, require(GlobalUnitKind.NODE_ID_ENCODER));
+                    }
+                    references.knownName().ifPresent(enumType -> {
+                        String host = units().schemaShape(enumType).simpleName();
+                        precise(owner, java.util.Objects.requireNonNull(schemaShapeBySimpleName.get(host), () ->
+                            "a held read asks the enum " + enumType + " a name, and the run writes no " + host));
+                    });
+                    references.unitType().ifPresent(unit -> precise(owner, units().typeClass(unit)));
                 }
-            }
+            }));
         }
 
         /** An {@code @error} type's fetchers class encodes, through the encoder, an id its error's getter answers the key of. */
@@ -1084,11 +1097,10 @@ public final class PlanCompileGraph {
             var compaction = switch (field) {
                 case ChildField.ColumnBackedField f -> f.compaction();
                 case ChildField.ColumnBackedReferenceField f -> f.compaction();
-                case ChildField.RecordReadField f -> f.compaction();
                 default -> null;
             };
             if (compaction instanceof CallSiteCompaction.EnumKnownOrNull wrap) {
-                // A nested field's parent is the nesting type, whose fetchers host the dual-shape
+                // A nested field's parent is the nesting type, whose fetchers host the
                 // read; the encoder edge reads its source the same way.
                 UnitRef fetchers = fetchersByTypeName.get(field.parentTypeName());
                 if (fetchers == null) {

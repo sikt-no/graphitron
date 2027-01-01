@@ -122,7 +122,7 @@ public final class InsertQuery {
          * A payload, holding the rows written: its fields reading the rows by their keys, its fields
          * encoding their node ids, and its errors fields, each by name in declaration order. The body
          * hands it the records written; its fields are children of them, a data field loaded by their
-         * keys ({@link ChildLoadEmitter}) and the others read off them ({@link HandedChildEmitter}).
+         * keys ({@link ChildLoadEmitter}) and the others read off them ({@link HeldReadEmitter}).
          */
         record Payload(String typeName, List<DataField> data, List<IdField> ids, List<String> errors)
                 implements Answer {

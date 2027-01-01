@@ -110,13 +110,16 @@ public final class NestingFetchers {
                                 ConstructEmission constructs, Map<String, List<Occurrence>> occurrences) {
         for (var arm : arms) {
             if (!arm.nesting()) continue;
-            String field = arm.chain().getLast();
-            occurrences.computeIfAbsent(declaringType + "." + field, k -> new ArrayList<>())
-                .add(new Occurrence(unitType + "." + String.join(".", arm.chain()), unitType, arm.chain(),
-                    arm.absence() != null, Optional.ofNullable(constructs.types().get(arm.targetType())),
-                    arm.slots()));
+            occurrences.computeIfAbsent(declaringType + "." + arm.field(), k -> new ArrayList<>())
+                .add(occurrence(unitType, arm, constructs));
             collect(unitType, arm.targetType(), arm.nested(), constructs, occurrences);
         }
+    }
+
+    /** The occurrence the nesting arm {@code arm} of {@code unitType}'s unit is. */
+    static Occurrence occurrence(String unitType, ProjectionQuery.Arm arm, ConstructEmission constructs) {
+        return new Occurrence(unitType + "." + String.join(".", arm.chain()), unitType, arm.chain(),
+            arm.absence() != null, Optional.ofNullable(constructs.types().get(arm.targetType())), arm.slots());
     }
 
     /** The nesting field at {@code coordinate}, the type declaring it and its name, where a unit projects it. */

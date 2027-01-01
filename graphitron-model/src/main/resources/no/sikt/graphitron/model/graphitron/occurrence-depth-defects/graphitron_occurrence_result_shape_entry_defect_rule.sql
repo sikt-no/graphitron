@@ -111,7 +111,8 @@ UNION ALL
 -- A field returning errors or an @error type on a type whose fields are read from a row of a
 -- statement graphitron runs, at its declaration: an error is an exception a producer caught, and such
 -- a row holds none. A row is a source of the rules reading one, a table-bound type's own and a plain
--- type's copied from its parent or reached by its parent's path. A record a producer hands back and a
+-- type's copied from its parent or reached by its parent's path, and so is a table's record an object
+-- holds as a member or an @externalField's Field carries. A record a producer hands back and a
 -- write payload's re-read are not, and neither is a row under a producer catching into this type,
 -- which is that outcome's value.
 SELECT ft.graph_name, d.source_name, d.source_line, d.source_column,
@@ -131,7 +132,11 @@ SELECT ft.graph_name, d.source_name, d.source_line, d.source_column,
                   AND o.kind = 'FIELD'
                  JOIN graphitron_occurrence_source s
                    ON s.graph_name = o.graph_name AND s.coordinate = o.coordinate
-                  AND s.kind = 'TABLE' AND s.rule IN ('declaringTable', 'nestedCopy', 'nestedPath')
+                  AND s.kind = 'TABLE' AND (s.rule IN ('declaringTable', 'nestedCopy', 'nestedPath', 'objectMemberRecord')
+                       OR s.rule = 'record'
+                          AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer rp
+                                           WHERE rp.graph_name = o.graph_name
+                                             AND rp.coordinate = o.parent_coordinate))
                 WHERE f.graph_name = ft.graph_name AND f.type_name = ft.type_name
                   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence po
                                     JOIN graphitron_field pf

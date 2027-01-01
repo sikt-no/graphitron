@@ -9,12 +9,15 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import java.util.Optional;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * {@link HeldReadQuery} over the sakila example's schema: the member a field is read by off the object
- * its parent holds, the object itself where it passes through, and the fields it leaves to others.
+ * its parent holds, the getter taking its arguments, the object itself where it passes through, the ids
+ * and the errors of what a producer hands over, and the fields it leaves to others.
  */
 @PipelineTier
 class HeldReadQueryTest {
@@ -30,18 +33,19 @@ class HeldReadQueryTest {
 
     @BeforeAll
     static void read() throws Exception {
-        reads = SakilaExampleSchema.read(graph -> HeldReadQuery.read(graph.handle()));
+        reads = SakilaExampleSchema.read(graph -> HeldReadQuery.read(graph.handle(),
+            ProjectionQuery.read(graph.handle()).values(), ConstructEmission.read(graph.handle())));
     }
 
     @Test
     void aFieldIsReadByItsMemberOffTheClassItsParentHolds() {
         assertThat(reads.at("TranslationSummary", "note")).isNotEmpty().allSatisfy(o -> {
-            assertThat(o.value()).isEqualTo(new Value.Member(SERVICES + "TranslationSummary", "note"));
+            assertThat(o.value()).isEqualTo(member("TranslationSummary", "note"));
             assertThat(o.outcome()).isFalse();
         });
         assertThat(reads.at("SetterShapeFilmReviewPayload", "reviewId")).isNotEmpty().allSatisfy(o -> {
             assertThat(o.value()).isEqualTo(
-                new Value.Member(SERVICES + "SetterShapeFilmReviewPayload", "getReviewId"));
+                member("SetterShapeFilmReviewPayload", "getReviewId"));
             assertThat(o.outcome()).as("the mutation catches into it").isTrue();
         });
     }
@@ -62,13 +66,30 @@ class HeldReadQueryTest {
     void aRecordIsReadByItsColumnAndItsOwnIdWhoeverHoldsIt() {
         // filmKeySummaries' objects hold the record, enumLiteralFilms hands it over and enumLiteralShelves' hold it.
         assertThat(reads.at("FilmKeyRow", "title")).isNotEmpty().allSatisfy(o -> assertThat(o.value())
-            .isEqualTo(new Value.Column(TABLES, "FILM", "TITLE", new HeldReadQuery.Answer.Direct())));
+            .isEqualTo(new Value.Column(TABLES, "FILM", "TITLE", "title", new HeldReadQuery.Answer.Direct())));
         assertThat(reads.at("FilmRatingRow", "rating")).extracting(Occurrence::coordinate)
             .contains("Query.enumLiteralFilms.rating", "Query.enumLiteralShelves.film.rating");
         assertThat(reads.at("FilmRatingRow", "rating")).allSatisfy(o -> assertThat(o.value())
-            .isEqualTo(new Value.Column(TABLES, "FILM", "RATING", new HeldReadQuery.Answer.DatabaseLiteral())));
-        assertThat(reads.at("FilmKeyRow", "filmRef")).isNotEmpty().allSatisfy(o -> assertThat(o.value())
-            .isInstanceOfSatisfying(Value.Id.class, id -> assertThat(id.node().typeName()).isEqualTo("Film")));
+            .isEqualTo(new Value.Column(TABLES, "FILM", "RATING", "rating", new HeldReadQuery.Answer.DatabaseLiteral())));
+        var film = new Value.Id("encodeFilm", TABLES, "FILM", java.util.List.of("FILM_ID"));
+        assertThat(reads.at("FilmKeyRow", "filmRef")).extracting(Occurrence::coordinate, Occurrence::value)
+            .as("the one of each record handed over, and the held record's")
+            .containsExactlyInAnyOrder(tuple("Query.filmKeyHanded.filmRef", new Value.HandedId(film, false)),
+                tuple("Query.filmKeySummaries.film.filmRef", film));
+        assertThat(HeldReadEmitter.light(reads.at("FilmKeyRow", "filmRef"))).isFalse();
+    }
+
+    @Test
+    void theErrorsAreWhatTheServiceThrewOrTheHeldObjectsOwn() {
+        assertThat(reads.at("FilmRefusedLookupPayload", "errors")).extracting(Occurrence::coordinate, Occurrence::value)
+            .containsExactlyInAnyOrder(tuple("Query.filmLookupRefused.errors", new Value.Errors()),
+                tuple("Query.filmLookupReport.lookup.errors", member("FilmRefusedLookupPayload", "errors")));
+    }
+
+    @Test
+    void theIdOfTheNodeAHeldRecordsForeignKeyNamesIsPackedFromTheKey() {
+        assertThat(reads.at("FilmSpokenRow", "languageRef")).extracting(Occurrence::value).containsExactly(
+            new Value.Id("encodeLanguageNode", TABLES, "FILM", java.util.List.of("LANGUAGE_ID")));
     }
 
     @Test
@@ -84,31 +105,59 @@ class HeldReadQueryTest {
         assertThat(rows.at("LanguageStamp", "languageId")).extracting(Occurrence::coordinate, Occurrence::value)
             .containsExactly(
                 tuple("Query.filmStamped.stamp.deep.languageId",
-                    new Value.Column(TABLES, "FILM", "LANGUAGE_ID", new HeldReadQuery.Answer.Direct())),
+                    new Value.Column(TABLES, "FILM", "LANGUAGE_ID", "language_id", new HeldReadQuery.Answer.Direct())),
                 tuple("Query.languagesStamped.stamp.deep.languageId",
-                    new Value.Column(TABLES, "LANGUAGE", "LANGUAGE_ID", new HeldReadQuery.Answer.Direct())));
-        assertThat(rows.readsAlike("LanguageStamp", "languageId")).isFalse();
-        assertThat(rows.readsAlike("FilmStamp", "deep")).isTrue();
+                    new Value.Column(TABLES, "LANGUAGE", "LANGUAGE_ID", "language_id", new HeldReadQuery.Answer.Direct())));
+        assertThat(HeldReadEmitter.light(rows.at("LanguageStamp", "languageId"))).isFalse();
+        assertThat(HeldReadEmitter.light(rows.at("FilmStamp", "deep"))).isTrue();
     }
 
     @Test
-    void aTypeAlsoReadOffARowAndAFieldReadingRowsHaveNone() {
-        // TranslatedTexts is read off a @pivot's row as well as off a record handed over.
-        assertThat(reads.at("TranslatedTexts", "en")).isEmpty();
+    void aFieldOfATypeAlsoNestedInASelectedRowIsReadOffBoth() {
+        // TranslatedTexts is a @pivot's row, a row of a table and a record handed over.
+        assertThat(reads.at("TranslatedTexts", "en")).extracting(Occurrence::row, Occurrence::value).contains(
+            tuple(false, member("PivotTexts", "en")),
+            tuple(true, new Value.Slot("en", new HeldReadQuery.Answer.Direct())));
+        assertThat(HeldReadEmitter.light(reads.at("TranslatedTexts", "en"))).isTrue();
+    }
+
+    @Test
+    void aRecordOfNoTableIsReadByTheFieldsName() throws Exception {
+        var rows = FACTS.read("scenarios/record-read-by-name", graph -> HeldReadQuery.read(graph.handle()));
+        assertThat(rows.at("UntypedFilm", "rating")).extracting(Occurrence::value)
+            .containsExactly(new Value.Slot("text_rating", new HeldReadQuery.Answer.KnownName("TextRating")));
+        assertThat(rows.at("UntypedFilmRef", "name")).extracting(Occurrence::value)
+            .containsExactly(new Value.Slot("title", new HeldReadQuery.Answer.DatabaseLiteral()));
+        assertThat(rows.at("UntypedFilmRef", "film")).singleElement().satisfies(o -> assertThat(o.value())
+            .isInstanceOfSatisfying(Value.SlotId.class, id -> assertThat(id.id().helper()).isEqualTo("encodeFilm")));
+    }
+
+    @Test
+    void aFieldReadingRowsHasNone() {
         // Read by the key of the record the object holds.
         assertThat(reads.at("FilmReviewWithFilmPayload", "film")).isEmpty();
     }
 
     @Test
-    void aFieldWithArgumentsHasNoneAGetterBeingFreeToTakeThem() throws Exception {
-        assertThat(FACTS.read("undecided/type-backing", graph -> HeldReadQuery.read(graph.handle()))
-            .byType().get("Shelf"))
-            .as("byKey reads a no-argument getter, lookup's takes the key").containsOnlyKeys("title");
+    void aFieldWithArgumentsIsReadByTheGetterTakingThem() throws Exception {
+        var shelf = FACTS.read("undecided/type-backing", graph -> HeldReadQuery.read(graph.handle())).byType().get("Shelf");
+        assertThat(shelf).containsOnlyKeys("byKey", "lookup", "title");
+        assertThat(shelf.get("byKey")).as("its argument is no getter's, and the member takes none")
+            .allSatisfy(o -> assertThat(o.value()).isEqualTo(member("FilmShelf", "getByKey")));
+        assertThat(shelf.get("lookup")).allSatisfy(o -> {
+            assertThat(o.value()).isInstanceOfSatisfying(Value.Getter.class,
+                getter -> assertThat(getter.method()).isEqualTo("getLookup"));
+            assertThat(o.fills().orElseThrow().row().fills()).extracting(FillQuery.Fill::fill).containsExactly("ARGUMENT");
+        });
     }
 
     @Test
     void aConstructFieldIsNotTheObjectItIsBuiltOff() throws Exception {
         assertThat(FACTS.read("scenarios/construct-object-parent", graph -> HeldReadQuery.read(graph.handle()))
             .byType().get("LanguageHolder")).containsOnlyKeys("label");
+    }
+
+    private static Value member(String className, String method) {
+        return new Value.Member(SERVICES + className, method, Optional.empty());
     }
 }

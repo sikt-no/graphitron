@@ -51,7 +51,7 @@ import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
 
 /**
- * The build emitter's query: for every input object an argument fill hands a service call, how the
+ * The build emitter's query: for every input object an argument fill hands a call, how the
  * parameter's class is made from it. The class is the parameter's own, the element of a list; it is
  * made by its canonical constructor or by its setters, as {@code code_construction} says; and each
  * input field fills the member whose name is the field's bound name, a nested input object building
@@ -268,7 +268,7 @@ public final class BuildQuery {
         }
     }
 
-    /** Every input object a service call's argument fill takes, and how its parameter is made. */
+    /** Every input object a service call's, a condition's or a getter's argument fill takes, and how its parameter is made. */
     public static Map<Root, Result> read(StoreHandle store) {
         var children = inputFields(store);
         var constructions = constructions(store);
@@ -322,7 +322,7 @@ public final class BuildQuery {
     private record SlotShapes(List<SlotShape> shapes) {}
 
     /**
-     * Each @service call's parameter a node id lands on, with its decode shape per node table as
+     * Each @service call's or getter's parameter a node id lands on, with its decode shape per node table as
      * graphitron_occurrence_node_id_shape states it at the parameter's slot, and the generated name
      * of the one key column a pair projects into it, where one does. A parameter no shape fits has
      * none, and is the slot defects' to refuse.
@@ -341,9 +341,9 @@ public final class BuildQuery {
         store.dsl().selectDistinct(c.COORDINATE, c.POSITION, b.COORDINATE, d.DECODE_SHAPE, dt.BOUND, col.JOOQ_NAME,
                 dc.NODE_TYPE_NAME, when(dc.NODE_TYPE_NAME.isNotNull(), pj.KEY_POSITION))
             .from(sp)
-            // The service call's parameter, so another kind's fills stay out.
+            // The service call's or the getter's parameter, so another kind's fills stay out.
             .join(c).on(c.GRAPH_NAME.eq(sp.GRAPH_NAME), c.COORDINATE.eq(sp.CALL_COORDINATE), c.CALL.eq(sp.CALL),
-                c.POSITION.eq(sp.POSITION), c.CALL_KIND.eq("SERVICE"))
+                c.POSITION.eq(sp.POSITION), c.CALL_KIND.in("SERVICE", "GETTER"))
             // The argument the parameter binds, where an argument fills it.
             .leftJoin(b).on(b.GRAPH_NAME.eq(c.GRAPH_NAME), b.CALL_COORDINATE.eq(c.COORDINATE), b.CALL.eq(c.CALL),
                 b.POSITION.eq(c.POSITION))
@@ -432,7 +432,7 @@ public final class BuildQuery {
     private record Rooted(String className, boolean condition) {}
 
     /**
-     * The argument fills that land on an input object, a service call's or a condition's, with the class
+     * The argument fills that land on an input object, a service call's, a condition's or a getter's, with the class
      * the parameter takes.
      */
     private static Map<Root, Rooted> roots(StoreHandle store) {
@@ -449,7 +449,7 @@ public final class BuildQuery {
                 coalesce(p.ELEMENT_CLASS, p.ERASED_CLASS), s.CALL_KIND)
             .from(c)
             .join(s).on(s.GRAPH_NAME.eq(c.GRAPH_NAME), s.COORDINATE.eq(c.COORDINATE), s.CALL.eq(c.CALL),
-                s.CALL_KIND.in("SERVICE", "CONDITION"))
+                s.CALL_KIND.in("SERVICE", "CONDITION", "GETTER"))
             .join(p).on(p.SOURCE_NAME.eq(s.METHOD_SOURCE_NAME), p.CLASS_NAME.eq(s.METHOD_CLASS_NAME),
                 p.METHOD_NAME.eq(s.METHOD_NAME), p.DESCRIPTOR.eq(s.METHOD_DESCRIPTOR), p.POSITION.eq(c.POSITION))
             // The argument or input field the parameter binds.

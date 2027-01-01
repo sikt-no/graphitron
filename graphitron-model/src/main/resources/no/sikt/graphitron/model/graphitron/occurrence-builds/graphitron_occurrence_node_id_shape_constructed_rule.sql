@@ -3,7 +3,7 @@
 -- only by a parameter or a bean member, and the node has no record of its own, so its key lands only
 -- as one key slot's value, which an argMapping pair projects, or as a jOOQ tuple of the whole key.
 -- A key slot's type is the component graphitron_construct_component states for it, the type every
--- construct of the node fills it with. Developer code is a @service, @condition or @routine method: a
+-- construct of the node fills it with. Developer code is a @service, @condition or @routine method or a getter: a
 -- write's or an expression's parameter is no such code, and states no shape.
 -- One key slot a pair projects, its component's value.
 SELECT s.graph_name, s.coordinate, s.slot, ct.node_type_name, 'CONSTRUCTED' AS backing, 'KEY_VALUE' AS decode_shape
@@ -24,7 +24,7 @@ SELECT s.graph_name, s.coordinate, s.slot, ct.node_type_name, 'CONSTRUCTED' AS b
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter cp
                 WHERE cp.graph_name = sp.graph_name AND cp.coordinate = sp.call_coordinate
                   AND cp.call = sp.call AND cp.position = sp.position
-                  AND cp.call_kind IN ('SERVICE', 'CONDITION', 'ROUTINE'))
+                  AND cp.call_kind IN ('SERVICE', 'CONDITION', 'ROUTINE', 'GETTER'))
 UNION ALL
 -- The whole key, a jOOQ tuple whose degree is the key's and whose type arguments are its components'
 -- types in key order, where every key slot has a component, as graphitron_node_constructed_keyed
@@ -43,7 +43,7 @@ SELECT s.graph_name, s.coordinate, s.slot, ct.node_type_name, 'CONSTRUCTED' AS b
                        ON cp.graph_name = sp.graph_name AND cp.coordinate = sp.call_coordinate
                       AND cp.call = sp.call AND cp.position = sp.position
                     WHERE sp.graph_name = s.graph_name AND sp.coordinate = s.coordinate AND sp.slot = s.slot
-                      AND cp.call_kind IN ('SERVICE', 'CONDITION', 'ROUTINE')))
+                      AND cp.call_kind IN ('SERVICE', 'CONDITION', 'ROUTINE', 'GETTER')))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_slot_parameter sp
                      JOIN graphitron_occurrence_node_id_slot_projection pj
                        ON pj.graph_name = sp.graph_name AND pj.call_coordinate = sp.call_coordinate

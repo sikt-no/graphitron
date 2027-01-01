@@ -4,8 +4,17 @@
 # value, a Map being one. What fits draws nothing: the scalar's class, the primitive it boxes, an enum
 # read from a text, and a list read from a list, a set or an array.
 # A node id encodes what its member returns, so number, an Integer as film_id is, fits Film's and text
-# does not, and FilmActor's key of two columns is no one member's.
+# does not, and FilmActor's key of two columns is no one member's. A list of ids encodes each element,
+# so the list of texts is refused too, and so is the array of them.
+# What a member holds of no stated class is not judged: a List<?> and a raw List fit a list of anything,
+# ids of films too, though not a field of one value. An array's elements are of a class the store spells
+# without its package, and Integer[] and int[] both fit Film's ids.
+# A value fits a scalar of a class it extends at any remove: SignedStamp extends DatedStamp, which extends
+# Stamp. A class of the platform's own has no stated supertypes, so LocalDate under the scalar of
+# java.time.temporal.Temporal is refused, though it is one.
 
+scalar Stamp @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.StampScalars.STAMP")
+scalar Moment @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.StampScalars.MOMENT")
 enum Mood { HAPPY SAD }
 interface Node { id: ID! }
 type Film implements Node @table(name: "film") @node { id: ID! }
@@ -24,6 +33,10 @@ type Shapes {
   blurbs: [Blurb]
   maybeBlurb: Blurb
   nested: Refs
+  unknowns: [Int]
+  raw: [String]
+  signed: Stamp
+  signedStamps: [Stamp]
 
   numberOfText: Int @field(name: "text")
   lengthAsInt: Int @field(name: "length")
@@ -34,6 +47,8 @@ type Shapes {
   oneOfArray: String @field(name: "textArray")
   oneMood: Mood @field(name: "texts")
   oneBlurb: Blurb @field(name: "blurbs")
+  oneOfUnknowns: String @field(name: "unknowns")
+  day: Moment
 
   listOfText: [String] @field(name: "text")
   listOfSize: [Int] @field(name: "size")
@@ -45,6 +60,12 @@ type Refs {
   film: ID @nodeId(typeName: "Film") @field(name: "number")
   filmOfText: ID @nodeId(typeName: "Film") @field(name: "text")
   castOfNumber: ID @nodeId(typeName: "FilmActor") @field(name: "number")
+  filmsOfTexts: [ID] @nodeId(typeName: "Film") @field(name: "texts")
+  filmsOfTextArray: [ID] @nodeId(typeName: "Film") @field(name: "textArray")
+  filmsOfUnknowns: [ID] @nodeId(typeName: "Film") @field(name: "unknowns")
+  filmsOfRaw: [ID] @nodeId(typeName: "Film") @field(name: "raw")
+  filmsOfNumberArray: [ID] @nodeId(typeName: "Film") @field(name: "numberArray")
+  filmsOfSizeArray: [ID] @nodeId(typeName: "Film") @field(name: "sizeArray")
 }
 
 type Query {
@@ -63,8 +84,12 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   MEMBER_TYPE_DISAGREES, Shapes.oneOfArray
   MEMBER_TYPE_DISAGREES, Shapes.oneMood
   MEMBER_TYPE_DISAGREES, Shapes.oneBlurb
+  MEMBER_TYPE_DISAGREES, Shapes.oneOfUnknowns
+  MEMBER_TYPE_DISAGREES, Shapes.day
   MEMBER_TYPE_DISAGREES, Refs.filmOfText
   MEMBER_TYPE_DISAGREES, Refs.castOfNumber
+  MEMBER_TYPE_DISAGREES, Refs.filmsOfTexts
+  MEMBER_TYPE_DISAGREES, Refs.filmsOfTextArray
   LIST_OVER_ONE_VALUE,   Shapes.listOfText
   LIST_OVER_ONE_VALUE,   Shapes.listOfSize
   LIST_OVER_ONE_VALUE,   Shapes.listOfMap
@@ -84,4 +109,8 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code =
   "no.sikt.graphitron.rewrite.test.services.MemberShapes.blurbs() returns java.util.List<no.sikt.graphitron.rewrite.test.services.FilmBlurb>, and the field declares one Blurb"
   "no.sikt.graphitron.rewrite.test.services.MemberShapes.text() returns java.lang.String, and key column film_id of Film is java.lang.Integer"
   "no.sikt.graphitron.rewrite.test.services.MemberShapes.number() returns java.lang.Integer, and the key of FilmActor has 2 columns"
+  "no.sikt.graphitron.rewrite.test.services.MemberShapes.texts() returns java.util.List<java.lang.String>, and key column film_id of Film is java.lang.Integer"
+  "no.sikt.graphitron.rewrite.test.services.MemberShapes.textArray() returns String[], and key column film_id of Film is java.lang.Integer"
+  "no.sikt.graphitron.rewrite.test.services.MemberShapes.unknowns() returns java.util.List<?>, and String is java.lang.String"
+  "no.sikt.graphitron.rewrite.test.services.MemberShapes.day() returns java.time.LocalDate, and Moment is java.time.temporal.Temporal"
   """)

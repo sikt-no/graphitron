@@ -6,15 +6,19 @@ import org.jooq.Field;
 
 import java.util.List;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_GETTER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PAYLOAD_DATA_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PAYLOAD_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_BACKING;
+import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.noCondition;
+import static org.jooq.impl.DSL.selectOne;
 
 /**
- * The writer of {@code graphitron_payload_type}, {@code graphitron_payload_data_field} and
- * {@code graphitron_type_backing}: the payloads, the fields a payload's producer hands its values down
- * to, and which Java class stands for each of a graph's types, and through which population. Two
+ * The writer of {@code graphitron_payload_type}, {@code graphitron_payload_data_field},
+ * {@code graphitron_type_backing} and {@code graphitron_field_getter}: the payloads, the fields a
+ * payload's producer hands its values down to, which Java class stands for each of a graph's types and
+ * through which population, and the getter of such a class a field with arguments is read by. Two
  * stages: {@link #seeds} and {@link #derive}, the backing split between them by population.
  *
  * <p>The seeds stage writes the payloads first, then their data fields, each from its own rule: the
@@ -28,7 +32,9 @@ import static org.jooq.impl.DSL.noCondition;
  * <p>Run by the graphitron gatherer after the anchor writes {@code graphitron_tabletype}, which the
  * bound-table rows read. The accessor closure over members comes from a second rule taken a depth at
  * a time, each step from the PRODUCER and ACCESSOR backings at the depth above, leaving out
- * an ACCESSOR backing already held at that depth or nearer, until a step reaches nothing new. A
+ * an ACCESSOR backing already held at that depth or nearer, until a step reaches nothing new. A field
+ * with arguments lands on what the getter taking them delivers, so each depth's getters are staged, off
+ * the depth's backings, before the step from it is taken. A
  * recursive view would state the closure in one statement, but H2 compiles one for about a second in
  * every session and a capture evicts it from the session's cache of compiled views, so every capture
  * paid that second. The classpath is read before this gatherer runs, so every edge a step takes is a
@@ -64,6 +70,7 @@ public final class TypeBackings {
      * javadoc, and last the defects of a type backed by more than one class.
      */
     public static void derive(DSLContext dsl, String graphName) {
+        getters(dsl, graphName, 0);
         for (int depth = 1;
              write(dsl, "type-backings", "graphitron_type_backing_accessor_rule", graphName, depth, true,
                  depth - 1, depth) > 0;
@@ -72,6 +79,7 @@ public final class TypeBackings {
                 throw new IllegalStateException("graphitron_type_backing did not converge for " + graphName
                     + " in " + DEPTH_LIMIT + " depths");
             }
+            getters(dsl, graphName, depth);
         }
         EntryDefects.derive(dsl, graphName, EntryDefects.TYPE_BACKING_PARTS);
     }
@@ -94,6 +102,22 @@ public final class TypeBackings {
         RuleText.prune(dsl, b, key, onward && staged == 0 ? b.DEPTH.ge(depth) : b.DEPTH.eq(depth), graphName);
         RuleText.merge(dsl, b, key, key, columns, graphName);
         return staged;
+    }
+
+    /**
+     * Stages the getters taking parameters that the classes backed at {@code depth} offer the fields of
+     * their types, and which each field is read by. The depth's backings are whole by then, so the
+     * depth is the prune's slice, and a getter of a backing that went has gone with it.
+     */
+    private static void getters(DSLContext dsl, String graphName, int depth) {
+        var g = GRAPHITRON_FIELD_GETTER;
+        var b = GRAPHITRON_TYPE_BACKING;
+        RuleText.stage(dsl, g, g.getPrimaryKey().getFields(),
+            List.of(g.GRAPH_NAME, g.TYPE_NAME, g.FIELD_NAME, g.METHOD_SOURCE_NAME, g.METHOD_CLASS_NAME,
+                g.METHOD_NAME, g.METHOD_DESCRIPTOR, g.DECLARED_VIA, g.FITS, g.TAKEN),
+            exists(selectOne().from(b).where(b.GRAPH_NAME.eq(g.GRAPH_NAME), b.TYPE_NAME.eq(g.TYPE_NAME),
+                b.CLASS_NAME.eq(g.METHOD_CLASS_NAME), b.DECLARED_VIA.eq(g.DECLARED_VIA), b.DEPTH.eq(depth))),
+            "graphitron", "type-backings", "graphitron_field_getter_rule", graphName, depth);
     }
 
     /** Stages the graph's payloads. */

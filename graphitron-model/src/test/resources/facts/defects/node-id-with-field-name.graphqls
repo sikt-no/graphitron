@@ -1,16 +1,53 @@
-# A @field(name:) beside a @nodeId on an argument or an input field: the id decodes into its node's
+# A @field(name:) beside a @nodeId, where the name gives nothing.
+#
+# On an argument or an input field: the id decodes into its node's
 # whole key, every key taken as composite, so one column named beside it adds nothing, and a foreign
 # key to land on is chosen with @reference. NODE_ID_WITH_FIELD_NAME at the @field, the detail the
 # name written, on an argument (Query.inventoriesByFilm(film:)) and on an input field
 # (InventoryFilter.film), a list of ids among them (InventoryFilter.films).
 #
+# On an output field whose id is encoded from a row, which the node and the path find the columns of: a
+# selected row's own node (Film.own), whatever column is named (FilmInfo.ref, nested in the row), a
+# node its foreign key names (Film.language), another subgraph's (Film.foreign), a record a @service hands
+# over (FilmRow.ref) or an object holds (HeldRow.ref), and an object a @construct builds, encoding its key
+# slots (LanguageNode.id). A type standing both on a row and on an object is refused for the row
+# (SharedRef.film).
+#
 # The near misses draw nothing: the same ids with @reference naming the foreign key
-# (Query.inventoriesThrough(film:), InventoryFilter.filmThrough), and an @error type's output field,
-# where the @field names the accessor the id is encoded from (FilmInvalid.attemptedFilm).
+# (Query.inventoriesThrough(film:), InventoryFilter.filmThrough, Film.languageThrough), an @error type's
+# output field, where the @field names the accessor the id is encoded from (FilmInvalid.attemptedFilm),
+# and one of an object (Shapes.film) or of a jOOQ record of no table (UntypedRef.film), where it names the
+# member or the value holding the key.
 
 interface Node { id: ID! }
 
-type Film implements Node @table(name: "film") @node { id: ID! title: String }
+type Film implements Node @table(name: "film") @node {
+  id: ID!
+  title: String
+  own: ID @nodeId(typeName: "Film") @field(name: "film_id")
+  language: ID @nodeId(typeName: "Language") @field(name: "language_id") @reference(path: [{key: "film_language_id_fkey"}])
+  languageThrough: ID @nodeId(typeName: "Language") @reference(path: [{key: "film_language_id_fkey"}])
+  foreign: ID @nodeId(typeId: "Elsewhere", keyColumns: ["language_id"]) @field(name: "language_id")
+  info: FilmInfo
+  shared: SharedRef
+  spoken: LanguageNode @construct(argMapping: "language_id: language_id, name: title")
+}
+type FilmInfo { ref: ID @nodeId(typeName: "Film") @field(name: "title") }
+type Language implements Node @table(name: "language") @node { id: ID! }
+type LanguageNode implements Node @node(typeId: "Spoken", keyColumns: ["language_id"]) {
+  id: ID! @nodeId @field(name: "language_id")
+  name: String
+}
+
+type FilmRow { ref: ID @nodeId(typeName: "Film") @field(name: "title") }
+type Held { film: HeldRow @field(name: "filmRecord") }
+type HeldRow { ref: ID @nodeId(typeName: "Film") @field(name: "film_id") }
+
+type Box { nested: Shapes, shared: SharedRef @field(name: "nested") }
+type Shapes { film: ID @nodeId(typeName: "Film") @field(name: "number") }
+type SharedRef { film: ID @nodeId(typeName: "Film") @field(name: "number") }
+type Untyped { title: String, ref: UntypedRef }
+type UntypedRef { film: ID @nodeId(typeName: "Film") @field(name: "film_id") }
 type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
 
 input InventoryFilter {
@@ -26,6 +63,15 @@ type FilmInvalid @error(handlers: [{handler: GENERIC, className: "no.sikt.graphi
 }
 
 type Query {
+  node(id: ID!): Node
+  films: [Film!]!
+  handed(id: Int!): FilmRow
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
+  held(filmIds: [Int!]!): [Held]
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmsWithActorsService", method: "create"})
+  box: Box @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MemberShapesService", method: "shapes"})
+  untyped(filmId: Int!): Untyped
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UntypedFilmService", method: "byId"})
   inventoriesByFilm(film: ID @nodeId(typeName: "Film") @field(name: "film_id")): [Inventory!]!
   inventoriesThrough(film: ID @nodeId(typeName: "Film") @reference(path: [{key: "inventory_film_id_fkey"}])): [Inventory!]!
   inventories(filter: InventoryFilter): [Inventory!]!
@@ -34,6 +80,14 @@ type Query {
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'NODE_ID_WITH_FIELD_NAME'", rows: """
   coordinate
+  Film.foreign
+  Film.language
+  Film.own
+  FilmInfo.ref
+  FilmRow.ref
+  HeldRow.ref
+  LanguageNode.id
+  SharedRef.film
   InventoryFilter.film
   InventoryFilter.films
   Query.inventoriesByFilm(film:)
@@ -42,6 +96,14 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'NODE_ID_WITH_FIELD_NAME'",
     rows: """
   code,                    detail
+  NODE_ID_WITH_FIELD_NAME, language_id
+  NODE_ID_WITH_FIELD_NAME, language_id
+  NODE_ID_WITH_FIELD_NAME, film_id
+  NODE_ID_WITH_FIELD_NAME, title
+  NODE_ID_WITH_FIELD_NAME, title
+  NODE_ID_WITH_FIELD_NAME, film_id
+  NODE_ID_WITH_FIELD_NAME, language_id
+  NODE_ID_WITH_FIELD_NAME, number
   NODE_ID_WITH_FIELD_NAME, film_id
   NODE_ID_WITH_FIELD_NAME, film_id
   NODE_ID_WITH_FIELD_NAME, film_id
@@ -55,6 +117,14 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
       FROM graphql_directive_application WHERE directive_name = 'field')
   """, rows: """
   coordinate
+  Film.foreign
+  Film.language
+  Film.own
+  FilmInfo.ref
+  FilmRow.ref
+  HeldRow.ref
+  LanguageNode.id
+  SharedRef.film
   InventoryFilter.film
   InventoryFilter.films
   Query.inventoriesByFilm(film:)

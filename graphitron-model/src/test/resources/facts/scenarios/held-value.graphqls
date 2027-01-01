@@ -1,0 +1,31 @@
+# What the member or the getter a field is read by delivers, and what the class of it is an instance of.
+# A scalar or an id takes one value or several, and the class of each is stated where the signature states
+# it: signedStamps delivers SignedStamps, unknowns elements of no class. A SignedStamp is a DatedStamp, and
+# a Stamp two steps up, which is why the scalar takes it.
+
+scalar Stamp @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.StampScalars.STAMP")
+
+type Shapes { number: Int, signed: Stamp, signedStamps: [Stamp], unknowns: [Int] }
+type Keyed { signed(name: String): Stamp }
+
+type Query {
+  shapes: Shapes
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MemberShapesService", method: "shapes"})
+  keyed: Keyed
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.GetterArgumentsService", method: "keyedBlurbs"})
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_held_value", rows: """
+  coordinate, class_name, method_name, declared_type, delivery, value_class, element_class
+  Query.shapes.number, no.sikt.graphitron.rewrite.test.services.MemberShapes, number, java.lang.Integer, ONE, java.lang.Integer, 
+  Query.shapes.signed, no.sikt.graphitron.rewrite.test.services.MemberShapes, signed, no.sikt.graphitron.rewrite.test.services.SignedStamp, ONE, no.sikt.graphitron.rewrite.test.services.SignedStamp, 
+  Query.shapes.signedStamps, no.sikt.graphitron.rewrite.test.services.MemberShapes, signedStamps, java.util.List<no.sikt.graphitron.rewrite.test.services.SignedStamp>, MANY, java.util.List, no.sikt.graphitron.rewrite.test.services.SignedStamp
+  Query.shapes.unknowns, no.sikt.graphitron.rewrite.test.services.MemberShapes, unknowns, java.util.List<?>, MANY, java.util.List, 
+  Query.keyed.signed, no.sikt.graphitron.rewrite.test.services.KeyedBlurbs, getSigned, no.sikt.graphitron.rewrite.test.services.SignedStamp, ONE, no.sikt.graphitron.rewrite.test.services.SignedStamp, 
+  """)
+
+extend schema @expectEquals(relation: "graphitron_held_class_supertype", rows: """
+  class_name, supertype_name, depth
+  no.sikt.graphitron.rewrite.test.services.SignedStamp, no.sikt.graphitron.rewrite.test.services.DatedStamp, 1
+  no.sikt.graphitron.rewrite.test.services.SignedStamp, no.sikt.graphitron.rewrite.test.services.Stamp, 2
+  """)

@@ -1,4 +1,4 @@
--- How each field occurrence reads what its parent holds, stated once every depth's sources are:
+-- How each field occurrence at the depth ?2 reads what its parent holds, off the depth's sources:
 -- graphitron_reader_rule's arms at the occurrence, the shape it reads from taken where the occurrence
 -- is. A type holding one shape holds it at every occurrence, so an occurrence reads as
 -- graphitron_reader states for its field, the rule's invariant; a type held both ways holds at each
@@ -22,7 +22,7 @@ SELECT o.graph_name, o.coordinate,
     ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
   LEFT JOIN graphitron_type tt
     ON tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name
- WHERE o.graph_name = ?1 AND o.kind = 'FIELD'
+ WHERE o.graph_name = ?1 AND o.depth = ?2 AND o.kind = 'FIELD'
    AND (NOT EXISTS (SELECT 1 FROM graphitron_result r2
                      WHERE r2.graph_name = r.graph_name AND r2.type_name = r.type_name
                        AND r2.shape <> r.shape)

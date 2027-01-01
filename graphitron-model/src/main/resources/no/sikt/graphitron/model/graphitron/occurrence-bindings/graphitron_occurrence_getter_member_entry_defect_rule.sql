@@ -14,20 +14,17 @@ SELECT k.graph_name,
        'occurrence-bindings' AS stage
   FROM graphitron_occurrence_call_candidate k
   JOIN graphitron_occurrence o ON o.graph_name = k.graph_name AND o.coordinate = k.coordinate
+  JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+  JOIN graphitron_field_getter fg
+    ON fg.graph_name = f.graph_name AND fg.type_name = f.type_name AND fg.field_name = f.field_name
+   AND fg.method_class_name = k.method_class_name AND fg.method_name = k.method_name
+   AND fg.method_descriptor = k.method_descriptor AND fg.fits
   JOIN graphql_field_element fe ON fe.graph_name = o.graph_name AND fe.coordinate = o.element_coordinate
   JOIN graphql_field gf
     ON gf.graph_name = fe.graph_name AND gf.type_name = fe.type_name AND gf.field_name = fe.field_name
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate AND da.directive_name = 'field'
  WHERE k.graph_name = ?1 AND k.call_kind = 'GETTER' AND COALESCE(da.source_line, gf.source_line) IS NOT NULL
-   AND NOT EXISTS (SELECT 1 FROM code_method_parameter p
-                    WHERE p.source_name = k.method_source_name AND p.class_name = k.method_class_name
-                      AND p.method_name = k.method_name AND p.descriptor = k.method_descriptor
-                      AND (p.parameter_name IS NULL
-                           OR p.role = 'ENVIRONMENT'
-                           OR NOT EXISTS (SELECT 1 FROM graphitron_occurrence a
-                                           WHERE a.graph_name = k.graph_name AND a.parent_coordinate = k.coordinate
-                                             AND a.kind = 'FIELD_ARGUMENT' AND a.name = p.parameter_name)))
  GROUP BY k.graph_name, COALESCE(da.source_name, gf.source_name), COALESCE(da.source_line, gf.source_line),
           COALESCE(da.source_column, gf.source_column)
 HAVING COUNT(DISTINCT k.method_descriptor) > 1
@@ -59,21 +56,13 @@ SELECT n.graph_name, COALESCE(da.source_name, gf.source_name),
                   AND a.field_name = f.field_name)
    -- No getter is taken: none of the candidates fits and there is not exactly one, which the take
    -- rule would read the field by to judge its parameters. Two that fit are GETTER_AMBIGUOUS's.
-   AND 1 <> (SELECT COUNT(*) FROM graphitron_occurrence_call_candidate k
-              WHERE k.graph_name = o.graph_name AND k.coordinate = o.coordinate AND k.call_kind = 'GETTER')
-   AND 0 = (SELECT COUNT(*) FROM graphitron_occurrence_call_candidate k
-              WHERE k.graph_name = o.graph_name AND k.coordinate = o.coordinate AND k.call_kind = 'GETTER'
-                AND NOT EXISTS (SELECT 1 FROM code_method_parameter p
-                                 WHERE p.source_name = k.method_source_name AND p.class_name = k.method_class_name
-                                   AND p.method_name = k.method_name AND p.descriptor = k.method_descriptor
-                                   AND (p.parameter_name IS NULL
-                                        OR p.role = 'ENVIRONMENT'
-                                        OR NOT EXISTS (SELECT 1 FROM graphitron_occurrence a
-                                                        WHERE a.graph_name = k.graph_name
-                                                          AND a.parent_coordinate = k.coordinate
-                                                          AND a.kind = 'FIELD_ARGUMENT'
-                                                          AND a.name = p.parameter_name))))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_field_getter fg
+                    WHERE fg.graph_name = f.graph_name AND fg.type_name = f.type_name
+                      AND fg.field_name = f.field_name AND fg.method_class_name = n.start_class
+                      AND (fg.taken OR fg.fits))
    AND NOT EXISTS (SELECT 1 FROM graphitron_errors_field ef
+                     JOIN graphitron_occurrence_producer pp
+                       ON pp.graph_name = ef.graph_name AND pp.coordinate = o.parent_coordinate
                     WHERE ef.graph_name = f.graph_name AND ef.type_name = f.type_name
                       AND ef.field_name = f.field_name)
    AND NOT EXISTS (SELECT 1 FROM code_jooq_class j WHERE j.class_name = n.start_class)

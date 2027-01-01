@@ -1,0 +1,54 @@
+# A jOOQ record of no table of the graph's, one a service's own query answers, is read by name: NAME, the
+# value it holds under the field's bound name, whether it is declared as org.jooq.Record or with its
+# columns' types. No column says what such a value is, so the field's type does: an enum answers its own
+# names alone, a scalar a generated enum may stand under its database literal, and any other value is as
+# it is. An object nested in the record is the record again, whose fields are read by name in turn, a node
+# id encoding the value its name holds. Near misses: a record of a table, whose column is read as one, and
+# an object of a class that is no record, whose member is.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! }
+
+enum TextRating { G PG PG_13 @field(name: "PG-13") R NC_17 @field(name: "NC-17") }
+
+type UntypedFilm {
+  title: String
+  number: Int @field(name: "film_id")
+  rating: TextRating @field(name: "text_rating")
+  ref: UntypedFilmRef
+}
+type UntypedFilmRef {
+  name: String @field(name: "title")
+  film: ID @nodeId(typeName: "Film") @field(name: "film_id")
+}
+type TypedFilm { title: String, number: Int @field(name: "film_id") }
+type FilmRow { title: String }
+type FilmObject { description: String }
+type FilmObjectHolder { blurb: FilmObject }
+
+type Query {
+  node(id: ID!): Node
+  untyped(filmId: Int!): UntypedFilm
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UntypedFilmService", method: "byId"})
+  typed(filmId: Int!): TypedFilm
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UntypedFilmService", method: "idAndTitle"})
+  rows(ids: [Int!]!): [FilmRow!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+  holder(filmId: Int!): FilmObjectHolder
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmBlurbHolderService", method: "byId"})
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_held_read", rows: """
+  coordinate,                     answered_by, name_answers
+  Query.holder.blurb,             MEMBER,
+  Query.holder.blurb.description, MEMBER,
+  Query.rows.title,               COLUMN,
+  Query.typed.number,             NAME,        VALUE
+  Query.typed.title,              NAME,        DATABASE_LITERAL
+  Query.untyped.number,           NAME,        VALUE
+  Query.untyped.rating,           NAME,        KNOWN_NAME
+  Query.untyped.ref,              OBJECT,
+  Query.untyped.ref.film,         NAME,        VALUE
+  Query.untyped.ref.name,         NAME,        DATABASE_LITERAL
+  Query.untyped.title,            NAME,        DATABASE_LITERAL
+  """)

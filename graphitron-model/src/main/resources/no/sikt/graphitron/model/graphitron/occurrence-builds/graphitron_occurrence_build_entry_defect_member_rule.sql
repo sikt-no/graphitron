@@ -5,7 +5,7 @@
 -- each. Written with the stage ?2, before the stage raises the defect at the @nodeId from it.
 -- A member the id binds whose record the parameter or bean member cannot take, which is a member
 -- graphitron_occurrence_node_id_shape states no shape for at the slot: occurrence-builds' rule, beside
--- the slots it judges; an id's places under a @service or a @condition are the ones
+-- the slots it judges; an id's places under a @service, a @condition or a getter are the ones
 -- graphitron_occurrence_node_id_slot_call states at such a call, which the stage stores first. A member that is
 -- no node is binding-claims' NODE_ID_MEMBER_NOT_NODE_TYPE, raised there first.
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
@@ -25,13 +25,13 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND da.directive_name = 'nodeId'
  WHERE s.graph_name = ?1 AND da.source_line IS NOT NULL AND s.kind IN ('PARAMETER', 'MEMBER') AND s.landing_class IS NOT NULL
    AND s.slot_shape <> 'MISMATCH'
-   -- A place under a @service or a @condition.
+   -- A place under a @service, a @condition or a getter.
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_slot_call ss
                  JOIN graphitron_occurrence_call_parameter sc
                    ON sc.graph_name = ss.graph_name AND sc.coordinate = ss.call_coordinate
                   AND sc.call = ss.call AND sc.position = ss.position
                 WHERE ss.graph_name = s.graph_name AND ss.coordinate = s.coordinate AND ss.slot = s.slot
-                  AND sc.call_kind IN ('SERVICE', 'CONDITION'))
+                  AND sc.call_kind IN ('SERVICE', 'CONDITION', 'GETTER'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type ct
                     WHERE ct.graph_name = cl.graph_name AND ct.type_name = cl.named)
    -- A container with a member that is no node is refused on that member first.

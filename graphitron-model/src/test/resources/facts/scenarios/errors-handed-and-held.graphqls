@@ -1,0 +1,27 @@
+# One type returned by a @service and held by an object another returns. At Query.lookup its errors are what
+# the service throws, ERRORS; below the report they are the lookup's own, read by the member of the class
+# that holds them, MEMBER. One field of one type, answered in two ways, by where it stands.
+
+type LookupMissing @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalStateException"}]) {
+  path: [String!]!
+  message: String!
+}
+
+type LookupReport { lookup: LookupResult }
+type LookupResult { title: String, errors: [LookupMissing] }
+
+type Query {
+  report(id: Int): LookupReport
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmLookupReport", method: "of"})
+  lookup(id: Int): LookupResult
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmRefusedLookupService", method: "lookup"})
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_held_read", rows: """
+  coordinate,                 answered_by
+  Query.lookup.errors,        ERRORS
+  Query.lookup.title,         MEMBER
+  Query.report.lookup,        MEMBER
+  Query.report.lookup.errors, MEMBER
+  Query.report.lookup.title,  MEMBER
+  """)

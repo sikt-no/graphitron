@@ -2,4 +2,8 @@ Reported at the `@nodeId`, the detail naming the node type.
 
 A node a xref:directives/construct.adoc[`@construct`] builds is no row of a table. An id of one is taken in only by developer code: a `@service`, `@condition` or `@routine` parameter, by an `argMapping` entry projecting one of its key slots or as a tuple of its whole key, or a member of a bean the method receives, or it is carried in an `@outbox` key. Where no developer code takes it, the id would have to filter the field's query, look a row up, identify a write, scope a tenant or load a record, and each of those needs a table. That is not supported yet.
 
+An id of one is handed out only by the node itself. Its key is the slots a `@construct` fills, so a `@nodeId(typeName:)` naming it on a field of a table's row or of an object a service returns has no key to encode.
+
 *Next step.* Hand the id to a `@service` or `@condition(override: true)` method, for example `argMapping: "ids: ids.<slot>"` for the key slot the method wants. See xref:directives/nodeId.adoc[`@nodeId`].
+
+*Or, for a field handing the id out.* Return the node with `@construct` and let the client read its `id`.

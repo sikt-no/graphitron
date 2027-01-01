@@ -114,6 +114,7 @@ On an *enum value*, `@field` maps the GraphQL value to the database string the v
 
 * The `name` parameter is required; graphql-java rejects a no-arg `@field` at parse time.
 * The target identifier must resolve in the surrounding `@table`'s jOOQ catalog. The generator fails the build if the column does not exist.
+* Beside xref:nodeId.adoc[`@nodeId`] the name selects nothing and is refused, except on an output field of an object that is no row, where it names the member holding the key's value.
 * When the GraphQL slot name and the target identifier match (case-insensitively), the directive is unnecessary. The example schema applies it explicitly anyway because mismatches are common in PostgreSQL projects and explicit binding keeps drift detectable.
 
 == See also

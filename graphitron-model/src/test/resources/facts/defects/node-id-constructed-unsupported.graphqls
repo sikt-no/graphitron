@@ -8,12 +8,17 @@
 # (NODE_ID_KEY_ARITY_EXCEEDS_SLOT). The same holds in a bean a method takes: Query.pick builds
 # LanguagePickInput into a ConstructedLanguagePick, whose Integer languageId holds one value and no
 # whole key fits, NODE_ID_KEY_ARITY_EXCEEDS_SLOT at the @nodeId; its near miss, language, a
-# Record1<Integer>, takes the whole key as a tuple, RECORD_N.
+# Record1<Integer>, takes the whole key as a tuple, RECORD_N. An id handed out is refused the same way
+# where no @construct fills its key: Film.languageRef, on a table's row, and ShapeParts.languageRef, on
+# an object a service returns. The near misses are the node's own id, and Film.self, over a table's node.
 
 interface Node { id: ID! }
 
-type Film @table(name: "film") {
+type Film implements Node @table(name: "film") @node {
+  id: ID!
   title: String
+  languageRef: ID @nodeId(typeName: "ConstructedLanguage")
+  self: ID @nodeId(typeName: "Film")
   originalLanguage: ConstructedLanguage @construct(argMapping: "language_id: original_language_id")
 }
 
@@ -21,12 +26,18 @@ type ConstructedLanguage implements Node @node(typeId: "ConstructedLanguage", ke
   id: ID! @nodeId
 }
 
+type Shapes { text: String nested: ShapeParts }
+type ShapeParts { languageRef: ID @field(name: "number") @nodeId(typeName: "ConstructedLanguage") number: Int }
+
 input LanguagePickInput {
   language: ID @nodeId(typeName: "ConstructedLanguage")
   languageId: ID @nodeId(typeName: "ConstructedLanguage")
 }
 
 type Query {
+  node(id: ID!): Node
+  shapes: Shapes
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MemberShapesService", method: "shapes"})
   pick(in: LanguagePickInput!): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ConstructedLanguagePickService", method: "pick", argMapping: "pick: in"})
   filmsByLanguage(language: ID @nodeId(typeName: "ConstructedLanguage")): [Film!]!
@@ -37,6 +48,8 @@ type Query {
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   coordinate,                        code
   Query.filmsByLanguage(language:),  NODE_ID_CONSTRUCTED_UNSUPPORTED
+  Film.languageRef,                  NODE_ID_CONSTRUCTED_UNSUPPORTED
+  ShapeParts.languageRef,            NODE_ID_CONSTRUCTED_UNSUPPORTED
   Query.untyped(ids:),               NODE_ID_KEY_ARITY_EXCEEDS_SLOT
   LanguagePickInput.languageId,      NODE_ID_KEY_ARITY_EXCEEDS_SLOT
   """)

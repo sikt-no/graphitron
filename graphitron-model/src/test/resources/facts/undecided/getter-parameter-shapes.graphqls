@@ -1,0 +1,57 @@
+# What a getter's parameters take of its field's arguments is what a @service's take. KeyedBlurbs is a
+# bean every getter of which takes one: picked hands its input object over as the bean the parameter
+# declares, built member by member, number filling filmId under the name @field gives it; filtered hands
+# one over as the map it arrives as, and builds nothing; identified decodes a node id into the record
+# the parameter declares; tagged gathers a list as a set; rated takes an enum's value as the generated
+# constant. filmKeys answers a list of ids, each encoding one of the keys its getter returns.
+#
+# Not generated yet: the store accepts these getters, and the walk refuses those whose parameters it
+# cannot read.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! title: String }
+enum Rating { G PG }
+input Pick { number: Int @field(name: "filmId") }
+input Filter { a: Int b: String }
+
+type Keyed {
+  picked(pick: Pick!): String
+  filtered(filter: Filter!): String
+  identified(film: ID! @nodeId(typeName: "Film")): String
+  tagged(tags: [String!]!): String
+  rated(rating: Rating): String
+  again(name: String): KeyedIds @field(name: "self")
+}
+type KeyedIds { filmKeys(count: Int!): [ID!] @nodeId(typeName: "Film") }
+
+type Query {
+  node(id: ID!): Node
+  keyed: Keyed
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.GetterArgumentsService", method: "keyedBlurbs"})
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_built_class", rows: """
+  coordinate,                class_name,                                               declared_via, member_names
+  Query.keyed.picked(pick:), no.sikt.graphitron.rewrite.test.services.FilmNumberBean, PARAMETER,    BOUND
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_member", rows: """
+  coordinate,                       bound
+  Query.keyed.picked(pick.number:), no.sikt.graphitron.rewrite.test.services.FilmNumberBean#filmId
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_shape", where: "coordinate LIKE 'Query.keyed%'", rows: """
+  coordinate,                    node_type_name, decode_shape
+  Query.keyed.identified(film:), Film,           OWN_RECORD
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_held_read", rows: """
+  coordinate,                 answered_by
+  Query.keyed.picked,         GETTER
+  Query.keyed.filtered,       GETTER
+  Query.keyed.identified,     GETTER
+  Query.keyed.tagged,         GETTER
+  Query.keyed.rated,          GETTER
+  Query.keyed.again,          GETTER
+  Query.keyed.again.filmKeys, GETTER
+  """)

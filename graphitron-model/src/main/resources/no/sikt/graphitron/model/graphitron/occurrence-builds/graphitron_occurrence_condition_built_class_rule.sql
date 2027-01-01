@@ -1,4 +1,4 @@
--- The class each input object only a condition or expression call reaches is built into, at the
+-- The class each input object only a condition, expression or getter call reaches is built into, at the
 -- depth ?2: the stage's share of graphitron_occurrence_built_class, its CONDITION rows, whose SERVICE
 -- rows the occurrence-producers stage writes from files of its own. At a call's parameter the class
 -- the parameter takes, below it the class of the member it fills, or its parent's own class where it
@@ -6,7 +6,7 @@
 -- and the member bindings are the stored ones, the writer having staged the depth above before this
 -- one and a depth's members before its classes, so both hold this reading's rows alone.
 --
--- Each class of the depth ?2 only a condition or expression call reaches, a row two arms state alike
+-- Each class of the depth ?2 only a condition, expression or getter call reaches, a row two arms state alike
 -- stated once, since the stage table refuses a duplicate key.
 SELECT DISTINCT r.graph_name,
        r.coordinate,
@@ -25,8 +25,8 @@ SELECT DISTINCT r.graph_name,
   -- What reaches each occurrence of the depth with each class: the class a call's parameter takes,
   -- the class of the member a field fills, or its parent's own class where it groups.
   FROM (
-        -- Every condition or expression call's ARGUMENT fill, stated by occurrence-builds where no service
-        -- call takes the same class at the landing: a condition names members by their GraphQL names.
+        -- Every condition, expression or getter call's ARGUMENT fill, stated by occurrence-builds where no service
+        -- call takes the same class at the landing: a condition names members by their GraphQL names, and a getter, like a service, by their bound names.
         SELECT cp.graph_name, cp.coordinate, o.depth, COALESCE(mp.element_class, mp.erased_class),
                'PARAMETER',
                CASE WHEN MIN(s.call_kind) = 'CONDITION' AND MAX(s.call_kind) = 'CONDITION'
@@ -46,7 +46,7 @@ SELECT DISTINCT r.graph_name,
             ON t.graph_name = o.graph_name AND t.type_name = COALESCE(a.named_type, f.named_type)
            AND t.kind = 'INPUT_OBJECT'
          WHERE cp.graph_name = ?1 AND o.depth = ?2
-           AND s.call_kind IN ('CONDITION', 'EXPRESSION')
+           AND s.call_kind IN ('CONDITION', 'EXPRESSION', 'GETTER')
            -- A class a service call takes at the landing is stated with the service, by the stage before.
            AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_built_class sb
                             WHERE sb.graph_name = cp.graph_name AND sb.coordinate = cp.coordinate

@@ -35,7 +35,7 @@ import static org.jooq.impl.DSL.selectCount;
 import static org.jooq.impl.DSL.when;
 
 /**
- * The fill emitter's query: for every service call, what fills each of its method's parameters, in
+ * The fill emitter's query: for every call of a service, or of a getter taking its field's arguments, what fills each of its method's parameters, in
  * position order, with what the fill names. An argument fill carries where it lands, as the names
  * from the argument down to the input field taken, what kind of type the value there is, and
  * whether it is a node id or a generated scalar's component, read off
@@ -177,8 +177,17 @@ public final class FillQuery {
                 rec.value4(), rec.value5()));
     }
 
-    /** The graph's calls, by coordinate. */
+    /** The graph's service calls, by coordinate. */
     public static List<Row> read(StoreHandle store) {
+        return read(store, "SERVICE");
+    }
+
+    /** The calls of the getters taking their field's arguments, by coordinate, each filled as a service's is. */
+    public static List<Row> getters(StoreHandle store) {
+        return read(store, "GETTER");
+    }
+
+    private static List<Row> read(StoreHandle store, String callKind) {
         var s = GRAPHITRON_OCCURRENCE_CALL_METHOD;
         var o = GRAPHITRON_OCCURRENCE;
         var c = GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
@@ -231,7 +240,7 @@ public final class FillQuery {
                 .leftJoin(lf).on(lf.GRAPH_NAME.eq(lo.GRAPH_NAME), lf.COORDINATE.eq(lo.ELEMENT_COORDINATE))
                 .leftJoin(lt).on(lt.GRAPH_NAME.eq(lo.GRAPH_NAME),
                     lt.TYPE_NAME.eq(coalesce(la.NAMED_TYPE, lf.NAMED_TYPE)))
-                // Correlated to the service call, so another kind's fills never reach it.
+                // Correlated to the call, so another kind's fills never reach it.
                 .where(c.GRAPH_NAME.eq(s.GRAPH_NAME), c.COORDINATE.eq(s.COORDINATE), c.CALL.eq(s.CALL))
                 .orderBy(c.POSITION))
             .convertFrom(r -> r.map(Records.mapping(Raw::new)));
@@ -242,7 +251,7 @@ public final class FillQuery {
             .select(s.COORDINATE, o.ELEMENT_COORDINATE, fills, positions)
             .from(s)
             .join(o).on(o.GRAPH_NAME.eq(s.GRAPH_NAME), o.COORDINATE.eq(s.COORDINATE))
-            .where(s.GRAPH_NAME.eq(graph), s.CALL_KIND.eq("SERVICE"))
+            .where(s.GRAPH_NAME.eq(graph), s.CALL_KIND.eq(callKind))
             .orderBy(s.COORDINATE)
             .fetch(rec -> new Row(rec.value1(), rec.value2(),
                 rec.value3().stream().map(raw -> new Fill(raw.position(), raw.parameterName(),

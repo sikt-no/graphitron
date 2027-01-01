@@ -458,7 +458,7 @@ public final class TestSchemaHelper {
                     no.sikt.graphitron.emit.ChildLoadQuery.read(graph.handle()),
                     no.sikt.graphitron.emit.ProjectionSessionQuery.read(graph.handle()),
                     constructs, no.sikt.graphitron.emit.NestingFetchers.of(written, constructs),
-                    heldReads,
+                    no.sikt.graphitron.emit.HeldReadQuery.read(graph.handle(), written.values(), constructs),
                     no.sikt.graphitron.emit.ErrorFieldQuery.read(graph.handle()));
             });
     }

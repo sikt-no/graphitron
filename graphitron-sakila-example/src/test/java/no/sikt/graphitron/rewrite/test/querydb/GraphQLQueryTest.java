@@ -4477,6 +4477,37 @@ class GraphQLQueryTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void oneTypeHandedOverAndHeld_answersItsIdInBothPlaces() {
+        // FilmKeyRow is the record a service returns at filmKeyHanded and the one FilmKeySummary holds at
+        // filmKeySummaries, so its one filmRef fetcher reads the id off either. Aliases do not decide which.
+        Map<String, Object> data = execute("""
+            {
+                filmKeySummaries: filmKeyHanded(id: 1) { filmRef title }
+                filmKeyHanded: filmKeySummaries { film { filmRef title } }
+            }
+            """);
+        var handed = (Map<String, Object>) data.get("filmKeySummaries");
+        assertThat((String) handed.get("filmRef")).isNotNull();
+        assertThat(handed.get("title")).isNotNull();
+        assertThat((List<Map<String, Object>>) data.get("filmKeyHanded"))
+            .allSatisfy(row -> assertThat(((Map<?, ?>) row.get("film")).get("filmRef")).isNotNull())
+            .extracting(row -> row.get("film")).contains(handed);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void nodeIdOverAHeldRecordsForeignKey_isTheNodesOwnId() {
+        Map<String, Object> data = execute("{ filmKeySummaries { spoken { languageRef } } }");
+        var ids = ((List<Map<String, Object>>) data.get("filmKeySummaries")).stream()
+            .map(row -> (String) ((Map<?, ?>) row.get("spoken")).get("languageRef")).toList();
+        assertThat(ids).hasSize(3).doesNotContainNull();
+        Map<String, Object> node = execute("{ node(id: \"" + ids.getFirst() + "\") { __typename id } }");
+        assertThat(node).extractingByKey("node", as(MAP))
+            .containsEntry("__typename", "LanguageNode").containsEntry("id", ids.getFirst());
+    }
+
+    @Test
     void nodeIdOnARecordRead_putsTheEncodedIdOnTheWire() {
         // The read-family encode, end to end. FilmKeyRow is the FilmRecord FilmKeySummary holds,
         // reached through the parent accessor, so filmRef's value arrives through a typed column
@@ -10896,6 +10927,33 @@ class GraphQLQueryTest {
             .element(0, as(MAP));
         only.containsEntry("__typename", "FilmRefusedLookupRefused");
         only.containsEntry("message", "The film lookup was refused");
+    }
+
+    @Test
+    void oneTypeHandedOverAndHeld_answersTheErrorsOfEachPlace() {
+        // The service at filmLookupRefused throws, and its errors are what it threw, described as the
+        // handler claiming it says. The report at filmLookupReport holds a lookup with an error of its own,
+        // which no handler claims: it answers its own message, and, being a GraphQLError, the member
+        // listing VALIDATION.
+        Map<String, Object> data = execute("""
+            {
+                filmLookupRefused(id: -3) { title errors { ...told } }
+                filmLookupReport(id: 3) { lookup { title errors { ...told } } }
+            }
+            fragment told on FilmRefusedLookupError {
+                __typename
+                ... on FilmRefusedLookupRefused { message }
+                ... on FilmRefusedLookupValidationFailed { message }
+            }
+            """);
+        assertThat(data).extractingByKey("filmLookupRefused", as(MAP))
+            .containsEntry("title", null)
+            .containsEntry("errors", List.of(Map.of("__typename", "FilmRefusedLookupRefused",
+                "message", "The film lookup was refused")));
+        assertThat(data).extractingByKey("filmLookupReport", as(MAP)).extractingByKey("lookup", as(MAP))
+            .containsEntry("title", "THE HELD FILM")
+            .containsEntry("errors", List.of(Map.of("__typename", "FilmRefusedLookupValidationFailed",
+                "message", "held refusal for film 3")));
     }
 
     @Test

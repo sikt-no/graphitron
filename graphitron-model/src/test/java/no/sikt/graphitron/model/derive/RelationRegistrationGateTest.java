@@ -442,6 +442,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_payload_type", Arm.DERIVED);
         registrations.put("graphitron_payload_data_field", Arm.DERIVED);
         registrations.put("graphitron_type_backing", Arm.DERIVED);
+        registrations.put("graphitron_field_getter", Arm.DERIVED);
         registrations.put("graphitron_field_value_source", Arm.DERIVED);
         registrations.put("code_classpath_class", Arm.DERIVED);
         registrations.put("code_class_exit", Arm.DERIVED);
@@ -585,6 +586,9 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_producer_service", Arm.DERIVED);
         registrations.put("graphitron_occurrence_mutation_writer", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer_node", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_held_read", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_held_value", Arm.DERIVED);
+        registrations.put("graphitron_held_class_supertype", Arm.DERIVED);
         registrations.put("graphitron_occurrence_reader", Arm.DERIVED);
         registrations.put("graphitron_occurrence_table_facets", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer_routine", Arm.DERIVED);

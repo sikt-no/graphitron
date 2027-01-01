@@ -67,15 +67,15 @@ class UpdateEmitterExecutionTest {
     private static Class<?> zeroRowsMatched;
     private static Class<?> clientError;
     /** The fetchers of the payloads' fields, as the store renders them. */
-    private static HandedChildHarness payloads;
+    private static HandedFieldHarness payloads;
 
     @BeforeAll
     static void emit() throws Exception {
-        record Read(List<UpdateQuery.Row> updates, List<NodeIdEncoderQuery.Node> nodes, HandedChildQuery.Rows handed,
+        record Read(List<UpdateQuery.Row> updates, List<NodeIdEncoderQuery.Node> nodes, HeldReadQuery.Rows handed,
                     HandedLoadHarness.Read loads) {}
         var read = FACTS.read("scenarios/update-run",
             graph -> new Read(UpdateQuery.read(graph.handle()), NodeIdEncoderQuery.read(graph.handle()),
-                HandedChildQuery.read(graph.handle()), HandedLoadHarness.Read.of(graph.handle())));
+                HeldReadQuery.read(graph.handle()), HandedLoadHarness.Read.of(graph.handle())));
         assertThat(read.updates()).extracting(UpdateQuery.Row::fieldName).containsExactlyInAnyOrder(
             "patchFilm", "patchFilmPayload", "patchFilms", "patchFilmIds", "patchFilmsPayload", "reparentScene",
             "refileInventoryUnit");
@@ -126,7 +126,7 @@ class UpdateEmitterExecutionTest {
             units.put(PACKAGE + ".schema." + spec.name(), spec);
         }
         units.put(PACKAGE + ".schema.OwnedConnections", EmissionStubs.ownedConnectionsStub());
-        payloads = new HandedChildHarness(PACKAGE, read.handed(),
+        payloads = new HandedFieldHarness(PACKAGE, read.handed(),
             HandedLoadHarness.compile(PACKAGE + "loads", List.of(read.loads())));
         payloads.addUnits(units, ENCODER);
         harness = EmittedCodeHarness.compileStrictly(units);

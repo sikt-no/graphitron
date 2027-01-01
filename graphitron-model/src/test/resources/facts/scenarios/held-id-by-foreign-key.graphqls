@@ -1,0 +1,31 @@
+# The id of a node a held record's own foreign key names is encoded from the key's columns on the record,
+# and nothing is read: FilmCard.spoken, over the one foreign key to the language table, and original, over
+# the other. Each is answered by NODE_ID, as own, the record's own node, is.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! }
+type Language implements Node @table(name: "language") @node { id: ID! }
+
+type Inventory @table(name: "inventory") {
+  holder: Holder @externalField(reference: {
+    className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions", method: "filmCardData"})
+}
+type Holder { film: FilmCard }
+type FilmCard {
+  own: ID @nodeId(typeName: "Film")
+  spoken: ID @nodeId(typeName: "Language") @reference(path: [{key: "film_language_id_fkey"}])
+  original: ID @nodeId(typeName: "Language") @reference(path: [{key: "film_original_language_id_fkey"}])
+}
+
+type Query {
+  node(id: ID!): Node
+  inventories: [Inventory!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_held_read", rows: """
+  coordinate,                      answered_by
+  Inventory.holder.film,           MEMBER
+  Inventory.holder.film.own,       NODE_ID
+  Inventory.holder.film.spoken,    NODE_ID
+  Inventory.holder.film.original,  NODE_ID
+  """)

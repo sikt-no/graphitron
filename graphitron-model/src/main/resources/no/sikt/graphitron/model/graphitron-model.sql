@@ -10365,6 +10365,39 @@ CREATE INDEX graphitron_type_backing_class_ix ON graphitron_type_backing (graph_
 COMMENT ON INDEX graphitron_type_backing_class_ix IS 'The class is a join key for the readers that go from a class to the types it backs: a generated record read back as its table, and the members a class offers. The primary key puts the type before the class and cannot serve that, so the planner probed the graph''s whole backing once per catalog column. The type closes the index because those readers also filter on it, and without it the planner preferred the primary key for its type list. Measured: the language server''s diagnostics statement over forty bound types scanned twelve thousand rows here through the primary key and eight hundred through this index.';
 COMMENT ON COLUMN graphitron_type_backing.declared_via IS 'which population answered, a closed three-value domain: BOUND_TABLE for the resolved table binding read through its table''s record class, PRODUCER for a class a @service or @externalField method delivers for the field''s type, or for the data element a service''s object passes through to, or takes for an argument''s, ACCESSOR for a class reached by reading a field off a class already backing its parent. Provenance, never a preference: a type the populations answer differently has a row from each, and a reader wanting one filters on this column';
 
+CREATE TABLE graphitron_field_getter (
+  graph_name         VARCHAR NOT NULL,
+  type_name          VARCHAR NOT NULL,
+  field_name         VARCHAR NOT NULL,
+  method_source_name VARCHAR NOT NULL,
+  method_class_name  VARCHAR NOT NULL,
+  method_name        VARCHAR NOT NULL,
+  method_descriptor  VARCHAR NOT NULL,
+  declared_via       VARCHAR NOT NULL,
+  fits               BOOLEAN NOT NULL,
+  taken              BOOLEAN NOT NULL,
+  PRIMARY KEY (graph_name, type_name, field_name, method_class_name, method_name, method_descriptor),
+  FOREIGN KEY (graph_name, type_name, field_name)
+    REFERENCES graphitron_field (graph_name, type_name, field_name) ON DELETE CASCADE,
+  -- A getter is one of a class that backs the field's type, so it goes with the backing.
+  FOREIGN KEY (graph_name, type_name, method_class_name, declared_via)
+    REFERENCES graphitron_type_backing (graph_name, type_name, class_name, declared_via) ON DELETE CASCADE,
+  FOREIGN KEY (method_source_name, method_class_name, method_name, method_descriptor)
+    REFERENCES code_method (source_name, class_name, method_name, descriptor) ON DELETE CASCADE,
+  CHECK (declared_via IN ('PRODUCER', 'ACCESSOR'))
+);
+COMMENT ON TABLE graphitron_field_getter IS 'A getter taking parameters that a field of an object could be read by, and whether it is the one: one row per field, class backing its type and getter. For example blurb(name: String): FilmBlurb on a type backed by KeyedBlurbs has one row, getBlurb(String), which fits and is taken.';
+COMMENT ON COLUMN graphitron_field_getter.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_field_getter.type_name IS 'the object or interface type declaring the field';
+COMMENT ON COLUMN graphitron_field_getter.field_name IS 'the field; with the type, a graphitron_field key';
+COMMENT ON COLUMN graphitron_field_getter.method_source_name IS 'the classpath entry the method was read from; with the class, the name and the descriptor, a code_method key';
+COMMENT ON COLUMN graphitron_field_getter.method_class_name IS 'the class backing the type, whose objects offer the getter, whichever class declares it';
+COMMENT ON COLUMN graphitron_field_getter.method_name IS 'the getter: the record component''s name the field is bound to, overloaded, or get<Name>, or is<Name> returning a boolean';
+COMMENT ON COLUMN graphitron_field_getter.method_descriptor IS 'the getter''s descriptor, which tells overloads apart';
+COMMENT ON COLUMN graphitron_field_getter.declared_via IS 'the population the backing came from, PRODUCER or ACCESSOR, a type and class being backed through one of the two; with the type and the class, a graphitron_type_backing key';
+COMMENT ON COLUMN graphitron_field_getter.fits IS 'whether each of its parameters takes an argument of the field by its name: none without a name, and none taking the request''s DataFetchingEnvironment';
+COMMENT ON COLUMN graphitron_field_getter.taken IS 'whether the field is read by it: the one getter that fits, or, where none does, the field''s one getter, so what it takes that nothing fills is its parameters'' defect. Of several that fit none is taken, GETTER_AMBIGUOUS, nor of several of which none fits, MEMBER_UNRESOLVED';
+
 CREATE TABLE graphitron_payload_type (
   graph_name VARCHAR NOT NULL,
   type_name  VARCHAR NOT NULL,
@@ -10965,6 +10998,69 @@ COMMENT ON COLUMN graphitron_occurrence_binding_value.slot_source_name IS 'the c
 COMMENT ON COLUMN graphitron_occurrence_binding_value.slot_class_name IS 'the class the member is read on';
 COMMENT ON COLUMN graphitron_occurrence_binding_value.slot_method_name IS 'the method that reads the member';
 COMMENT ON COLUMN graphitron_occurrence_binding_value.slot_descriptor IS 'the method''s descriptor; with the three before it, the code_read_slot row';
+
+-- How a field read off what its parent holds, without a statement of its own, is answered there. One
+-- field may be answered one way at one occurrence and another way at the next, a type a producer
+-- returns being held by another object too, so one fetcher serves all its field's rows here.
+CREATE TABLE graphitron_occurrence_held_read (
+  graph_name  VARCHAR NOT NULL,
+  coordinate  VARCHAR NOT NULL,
+  answered_by VARCHAR NOT NULL,
+  name_answers VARCHAR,
+  PRIMARY KEY (graph_name, coordinate),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
+  CHECK (answered_by IN ('MEMBER', 'GETTER', 'OBJECT', 'NAME', 'COLUMN', 'NODE_ID', 'RECORD', 'HANDED_NODE_ID', 'ERRORS')),
+  CHECK (name_answers IN ('VALUE', 'DATABASE_LITERAL', 'KNOWN_NAME')),
+  CHECK ((name_answers IS NOT NULL) = (answered_by = 'NAME'))
+);
+COMMENT ON TABLE graphitron_occurrence_held_read IS 'A field occurrence answered by what its parent holds there, an object or a record handed over, and how: one row per occurrence. For example Query.filmBlurbHolder.blurb.description is a MEMBER of the FilmBlurb handed over, and the id of a payload of handed FilmRecords is a HANDED_NODE_ID.';
+COMMENT ON COLUMN graphitron_occurrence_held_read.graph_name IS 'the owning graph''s partition, carried from the occurrence';
+COMMENT ON COLUMN graphitron_occurrence_held_read.coordinate IS 'the field occurrence, at its nested coordinate; with the graph, the key and a reference into graphitron_occurrence, so the read goes with its occurrence';
+COMMENT ON COLUMN graphitron_occurrence_held_read.answered_by IS 'what answers it. Off an object: MEMBER, the member graphitron_occurrence_binding_value names; GETTER, the getter taking the field''s arguments graphitron_occurrence_call_method names; OBJECT, the object itself, where nothing is read off it; NAME, the value a jOOQ record of no table of the graph''s holds under the field''s bound name. Off one handed record: COLUMN, a column of the record; NODE_ID, the record''s own node id, or the id of the node its foreign key reaches, whose every key column the record holds, as graphitron_occurrence_node_id_carried states; RECORD, the record itself, for a nested object. Off a producer''s whole value, on a type standing for no table: HANDED_NODE_ID, the node id of each record handed over; ERRORS, the errors in the value''s place';
+COMMENT ON COLUMN graphitron_occurrence_held_read.name_answers IS 'for a NAME alone, what the value is answered as, there being no column whose type could say: KNOWN_NAME, an enum''s own names alone; DATABASE_LITERAL, a generated enum''s constant as the value the database stores, for a scalar graphitron_scalar_enum_literal states any for; VALUE, the value as it is';
+
+-- What the member or the getter a held read calls delivers, for the one rule judging it against its field.
+CREATE TABLE graphitron_occurrence_held_value (
+  graph_name    VARCHAR NOT NULL,
+  coordinate    VARCHAR NOT NULL,
+  class_name    VARCHAR NOT NULL,
+  method_name   VARCHAR NOT NULL,
+  declared_type VARCHAR NOT NULL,
+  delivery      VARCHAR NOT NULL,
+  value_class   VARCHAR,
+  element_class VARCHAR,
+  PRIMARY KEY (graph_name, coordinate),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence_held_read (graph_name, coordinate) ON DELETE CASCADE,
+  CHECK (delivery IN ('ONE', 'MANY', 'UNKNOWN')),
+  CHECK ((value_class IS NULL) = (delivery = 'UNKNOWN')),
+  CHECK (element_class IS NULL OR delivery = 'MANY')
+);
+COMMENT ON TABLE graphitron_occurrence_held_value IS 'What the member or the getter a field occurrence is read by delivers: one row per graphitron_occurrence_held_read answered by a MEMBER or a GETTER. For example FilmBlurb.description() under Query.filmBlurbHolder.blurb.description delivers ONE java.lang.String.';
+COMMENT ON COLUMN graphitron_occurrence_held_value.graph_name IS 'the owning graph''s partition, carried from the held read';
+COMMENT ON COLUMN graphitron_occurrence_held_value.coordinate IS 'the field occurrence; with the graph, the key and a reference into graphitron_occurrence_held_read, so the value goes with its read';
+COMMENT ON COLUMN graphitron_occurrence_held_value.class_name IS 'the class the member or the getter is read on';
+COMMENT ON COLUMN graphitron_occurrence_held_value.method_name IS 'the method called';
+COMMENT ON COLUMN graphitron_occurrence_held_value.declared_type IS 'the type it declares to return, as the class spells it';
+COMMENT ON COLUMN graphitron_occurrence_held_value.delivery IS 'ONE value, a Map or an Optional being one; MANY, gathered in a list, a set, an Iterable or an array; or UNKNOWN, where it is declared as a type variable';
+COMMENT ON COLUMN graphitron_occurrence_held_value.value_class IS 'the class of the whole value, a primitive''s boxed and an array as it is spelled; null where the delivery is unknown';
+COMMENT ON COLUMN graphitron_occurrence_held_value.element_class IS 'the class of each of MANY, a primitive''s boxed and any other array''s component as the array spells it, which drops its package; null where nothing says it, as for a List<?> or a List written bare, and where one is delivered';
+
+CREATE TABLE graphitron_held_class_supertype (
+  graph_name     VARCHAR NOT NULL,
+  class_name     VARCHAR NOT NULL,
+  supertype_name VARCHAR NOT NULL,
+  depth          INT     NOT NULL,
+  PRIMARY KEY (graph_name, class_name, supertype_name),
+  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
+  CHECK (depth > 0)
+);
+COMMENT ON TABLE graphitron_held_class_supertype IS 'Every class and interface a value a held read delivers is an instance of besides its own: one row per class delivered and supertype, over the copies the graph''s classpath sees. For example a SignedStamp extending DatedStamp, which extends Stamp, is a DatedStamp at depth 1 and a Stamp at depth 2.';
+COMMENT ON COLUMN graphitron_held_class_supertype.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_held_class_supertype.class_name IS 'the class delivered, a graphitron_occurrence_held_value.value_class';
+COMMENT ON COLUMN graphitron_held_class_supertype.supertype_name IS 'the class or interface it is an instance of, as the classfile naming it spells it; one the classpath does not declare, the platform''s among them, is named and climbed no further';
+COMMENT ON COLUMN graphitron_held_class_supertype.depth IS 'the fewest extends and implements clauses between the two, the round the closure reached it in. Not part of the key, a supertype being reached once';
 
 CREATE TABLE graphitron_occurrence_built_class (
   graph_name       VARCHAR   NOT NULL,
@@ -16440,6 +16536,7 @@ INSERT INTO meta_stage_write VALUES
   ('type-backing-seeds', 'graphitron_type_backing'),
   ('field-value-sources', 'graphitron_field_value_source'),
   ('type-backings', 'graphitron_type_backing'),
+  ('type-backings', 'graphitron_field_getter'),
   ('type-backings', 'graphitron_entry_defect'),
   ('type-backings', 'graphitron_defect'),
   ('type-backings', 'graphitron_defect_detail'),
@@ -16704,6 +16801,9 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-depths', 'graphitron_path_need_table'),
   ('occurrence-values', 'graphitron_occurrence_binding'),
   ('occurrence-values', 'graphitron_occurrence_binding_value'),
+  ('occurrence-values', 'graphitron_occurrence_held_read'),
+  ('occurrence-values', 'graphitron_occurrence_held_value'),
+  ('occurrence-values', 'graphitron_held_class_supertype'),
   ('occurrence-values', 'graphitron_construct_parent'),
   ('occurrence-values', 'graphitron_entry_defect'),
   ('occurrence-values', 'graphitron_defect'),
@@ -16955,6 +17055,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-bindings', 'routine-results'),
   ('occurrence-bindings', 'table-types'),
   ('occurrence-bindings', 'tenant-columns'),
+  ('occurrence-bindings', 'type-backings'),
   ('occurrence-builds', 'anchor'),
   ('occurrence-builds', 'argmapping-landings'),
   ('occurrence-builds', 'argmapping-pairs'),
@@ -17147,7 +17248,9 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-values', 'macro-expansion'),
   ('occurrence-values', 'occurrence-bindings'),
   ('occurrence-values', 'occurrence-depths'),
+  ('occurrence-values', 'occurrence-producers'),
   ('occurrence-values', 'occurrences'),
+  ('occurrence-values', 'table-types'),
   ('occurrences', 'binding-claims'),
   ('occurrences', 'federation-vocabulary'),
   ('occurrences', 'field-targets'),
@@ -18092,6 +18195,9 @@ INSERT INTO meta_grain VALUES
   ('result-class',
    'one class whose instance one type holds, in one graph',
    'graph_name, type_name, class_name', 'classpath'),
+  ('field-getter',
+   'one getter one class backing one field''s type offers the field, in one graph',
+   'graph_name, type_name, field_name, method_class_name, method_name, method_descriptor', 'classpath'),
   ('type-backing',
    'one class standing for one type of one graph, as one population answers',
    'graph_name, type_name, class_name, declared_via',
@@ -18418,6 +18524,9 @@ INSERT INTO meta_grain VALUES
   ('class-ancestor',
    'one type one class is, the class itself excluded',
    'source_name, class_name, supertype_name', 'classpath'),
+  ('graph-held-class-supertype',
+   'one supertype of one class the values one graph''s fields are read off hold',
+   'graph_name, class_name, supertype_name', 'classpath'),
   ('class-supertype',
    'one supertype one class''s own classfile names',
    'source_name, class_name, supertype_name', 'classpath'),
@@ -18774,7 +18883,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('WRITE_INPUT_LIST_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_WRITE_INPUT_LIST_UNSUPPORTED',
    'An input field of a @mutation(typeName: UPDATE) or DELETE is a list of values for one column, and such a write reads its key, its filter and what it sets one value per column of each input object: take a list of input objects instead.'),
   ('HANDED_ID_OVER_PATH_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_HANDED_ID_OVER_PATH_UNSUPPORTED',
-   'An ID on the object a @mutation write returns names a node a @reference or the one foreign key joins to the written rows, and graphitron encodes such an id as the written row''s own only: on an INSERT or UPDATE, return the node itself and select its id; for a DELETE, read the id before deleting.'),
+   'An ID on the object a @mutation write returns, or read off a record a @service hands over, names a node a @reference or the one foreign key joins to the record, and graphitron encodes such an id as the record''s own only, or, on a record an object holds, off the foreign key its @reference names: return the node itself in a field and select its id; for a DELETE, read the id before deleting.'),
   ('WRITE_ID_OF_ANOTHER_TABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_WRITE_ID_OF_ANOTHER_TABLE',
    'An ID a @mutation write hands, on its own field or a field of the object it returns, is encoded off the rows it wrote, and this one names a node of another table that no path from those rows is known to reach: drop @nodeId(typeName:) to encode the written table''s node, name a node of that table, or, on a payload field, name the foreign key with @reference.'),
   ('WRITE_BY_FILTER_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_WRITE_BY_FILTER_UNSUPPORTED',
@@ -18840,7 +18949,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('SERVICE_DISCRIMINATED_OBJECT_PATH_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_SERVICE_DISCRIMINATED_OBJECT_PATH_UNSUPPORTED',
    'A participant of a discriminated @service''s result answers an object with no table of its own read down a path, where the service''s lift reads each participant off its one row: read the object off the row, give its type a @table, or read the rows with a field graphitron fetches.'),
   ('SCALAR_PATH', 'error', 'UNSUPPORTED', 'GRAPHITRON_SCALAR_PATH',
-   'A value is read off another table by a path the reading site does not follow yet: under a discriminated @service, a participant''s field reads its value more than one step off the shared table, or by a path not departing it. Read it one step off the shared table, or read the rows with a field graphitron fetches. Other sites that cannot read a scalar down a path join this code rather than mint their own.'),
+   'A value is read off another table by a path the reading site does not follow yet: under a discriminated @service, a participant''s field reads its value more than one step off the shared table, or by a path not departing it, or a field reads its value down a path off a record handed over. Read it one step off the shared table, put the field on the record''s @table type, or read the rows with a field graphitron fetches. Other sites that cannot read a scalar down a path join this code rather than mint their own.'),
   ('SERVICE_CHILD_POLYMORPHIC_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_SERVICE_CHILD_POLYMORPHIC_UNSUPPORTED',
    'A @service under an object answers an interface or union whose rows may be any of several participants, which is lifted for a root @service only: move the call to a root field, or answer one participant''s type.'),
   ('SERVICE_CHILD_VALIDATION_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_SERVICE_CHILD_VALIDATION_UNSUPPORTED',
@@ -19048,7 +19157,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('NESTING_SLOT_TYPES_DIFFER', 'error', 'GRAPHITRON', 'GRAPHITRON_NESTING_SLOT_TYPES_DIFFER',
    'One slot of a nesting type is filled with values of different Java types under different parents, a column''s type or a text''s String, and each field of the type has one fetcher reading the slot as one type: fill the slot with values of one Java type under every parent.'),
   ('NODE_ID_WITH_FIELD_NAME', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_WITH_FIELD_NAME',
-   'An argument or input field carries @field(name:) beside @nodeId. The id decodes into its node''s whole key, every key taken as composite, so one column named beside it adds nothing: remove @field, and write @reference to choose the foreign key the id lands on.'),
+   'A @field(name:) sits beside a @nodeId where the name gives nothing: on an argument or an input field, whose id decodes into its node''s whole key, or on an output field whose id is encoded from a row, a selected one or a jOOQ record handed over, or from a @construct''s slots, every key taken as composite. Remove @field, and write @reference to choose the foreign key the id goes by. On an object of another class the name is the member holding the key, and stays.'),
   ('NODE_ID_NOT_ID_TYPE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_NOT_ID_TYPE',
    'A @nodeId sits on a slot whose type is not ID, and every encode and decode is an ID''s, so the directive would bind the wire value undecoded: change the type to ID or remove the directive.'),
   ('NODE_WITHOUT_NODE_INTERFACE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_WITHOUT_NODE_INTERFACE',
@@ -19062,7 +19171,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('NODE_CONSTRUCTED_KEY_MISSING', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_CONSTRUCTED_KEY_MISSING',
    'A node a @construct builds names no key in @node(keyColumns:). It is no row of a table, so it has no primary key or published key to fall back on, and its id has nothing to encode: name the key slots in keyColumns.'),
   ('NODE_ID_CONSTRUCTED_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_NODE_ID_CONSTRUCTED_UNSUPPORTED',
-   'An id of a node a @construct builds is taken in where no developer code takes it: such a node has no table, so it cannot yet filter the field''s query, look a row up, identify a write, scope a tenant or load a record. Hand it to a @service or @condition parameter, projecting a key slot with argMapping, or carry it in an @outbox key.'),
+   'An id of a node a @construct builds is taken in where no developer code takes it, or encoded by a field of a type no @construct builds: such a node has no table, so its id cannot yet filter the field''s query, look a row up, identify a write, scope a tenant or load a record, and its key is the slots a @construct fills, which no row or object''s member does. Hand an id taken in to a @service or @condition parameter, projecting a key slot with argMapping, or carry it in an @outbox key; to hand one out, return the node with @construct.'),
   ('NODE_KEY_SLOT_UNFILLED', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_KEY_SLOT_UNFILLED',
    'A node a @construct builds names a key slot in @node(keyColumns:) that no construct returning it fills, so the slot has no value and no type and no id can be encoded from it: fill the slot in the @construct mapping or correct keyColumns.'),
   ('NODE_KEY_DISAGREES_WITH_METADATA', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_KEY_DISAGREES_WITH_METADATA',
@@ -19148,7 +19257,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('MEMBER_UNRESOLVED', 'error', 'GRAPHITRON', 'GRAPHITRON_MEMBER_UNRESOLVED',
    'A field read off an object names a member its class does not offer, under its own name or the one @field(name:) gives it: a record offers its components and any other class its get and is getters, so a bare accessor or a public field is no member, and there is nothing to read. Name a member the class offers, or give the class one.'),
   ('MEMBER_TYPE_DISAGREES', 'error', 'GRAPHITRON', 'GRAPHITRON_MEMBER_TYPE_DISAGREES',
-   'A field is read by a member of the object its parent holds, and the member returns what the field cannot hold: a class other than the field''s scalar, several values where the field declares one, or, where the field encodes a node id, another class than the node''s one key column. Declare the field as what the member returns, have the member return it, or name another member with @field(name:).'),
+   'A field is read by a member of the object its parent holds, and the member returns what the field cannot hold: a class other than the field''s scalar, several values where the field declares one, or, where the field encodes a node id, another class than the node''s one key column; or the field encodes a node''s key of several columns out of the one value a record of no table holds under its name. Declare the field as what the member returns, have the member return it, or name another member with @field(name:).'),
   ('COLUMN_AMBIGUOUS', 'error', 'GRAPHITRON', 'GRAPHITRON_COLUMN_AMBIGUOUS',
    'A field reads a column, an input field writes one of the jOOQ record its input object is built into, or a @discriminate(on:) names the column its interface''s rows are told apart by, or a @pivot''s on: or value: names one of the table its path reaches, by a name that several columns of its table fold onto, by SQL name or generated name regardless of case, so there is no one column to select, write or compare.'),
   ('ORDERING_ACROSS_PARTICIPANTS', 'error', 'UNSUPPORTED', 'GRAPHITRON_ORDERING_ACROSS_PARTICIPANTS',
@@ -19314,7 +19423,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('OUTCOME_FIELD_NON_NULL', 'error', 'GRAPHITRON', 'graphitron.error-channel.non-nullable-success-field',
    'A field of a type a service, write or routine hands back with its errors may not be null unless it is a list, which answers an empty list, and when the producer fails there is no value to read it from, so graphql-java would drop the errors with it: make the field nullable.'),
   ('ERRORS_IN_A_ROW', 'error', 'GRAPHITRON', 'GRAPHITRON_ERRORS_IN_A_ROW',
-   'A type read as a row of a statement has a field of errors, and an error is something a producer caught, which a row never holds: move the errors to the type a root service or write returns.'),
+   'A type read as a row of a statement, or off a record an object holds, has a field of errors, and an error is something a producer caught, which a row never holds: move the errors to the type a root service or write returns.'),
   ('SESSION_BINDING_WITHOUT_IDENTITY', 'error', 'GRAPHITRON', 'GRAPHITRON_SESSION_BINDING_WITHOUT_IDENTITY',
    'An argMapping entry reads $session, and the build configures no <sessionState>, so no session is mounted for the sigil to read: add <sessionState> to the build or bind the parameter another way.'),
   ('SESSION_HANDLE_UNNAMED', 'error', 'GRAPHITRON', 'GRAPHITRON_SESSION_HANDLE_UNNAMED',
@@ -19785,6 +19894,18 @@ INSERT INTO meta_relation VALUES
    'The parameter of the routine a step of a join path calls that an argument or input field supplies: one row per occurrence and step parameter it binds.',
    'For example Mutation.retitleFilm.ratedFilms(rating:), whose field steps through @routine(name: "films_rated", argMapping: "pRating: rating"), binds films_rated''s pRating at that step.',
    'The STEP_PARAMETER subtype of graphitron_occurrence_binding, so how an argument reaches a routine step''s parameter is one more binding graphitron_occurrence_binding_extraction says the extraction of, at one grain with a call''s and a member''s, rather than a second fact a step''s renderer works out again. Keyed by the step parameter, which graphitron_join_path_step_parameter_argument already states with the argument binding it, and held to that row by its foreign key. Written by occurrence-builds whole per graph ahead of the extractions, from step parameters occurrence-depths wrote upstream; the binding is derived from the staged rows, the kind being the prune''s slice.'),
+  ('graphitron_occurrence_held_read', 'graph-occurrence', 'graphitron',
+   'A field occurrence answered by what its parent holds there, an object or a record handed over, and how: one row per occurrence.',
+   'For example Query.filmBlurbHolder.blurb.description is a MEMBER of the FilmBlurb handed over, and the id of a payload of handed FilmRecords is a HANDED_NODE_ID.',
+   'Whether a node id is the held record''s own, and whether a field is read off one record held or off everything a producer hands over, was decided by each emitter''s statement, each restating the other''s condition negated so that no field was rendered twice. Stated once, one emitter renders every kind, and a field answered differently at two occurrences is one fetcher choosing between them. The reader says that a field reads off an object and not what of it; the bindings say what each place binds and not which of them answers the field. A field whose rows a query fetches by the held record''s key has none, its path reaching rows the record does not hold, nor has a field a @construct builds from what is held. Owned by occurrence-values and written after the member bindings, the last of the facts it reads.'),
+  ('graphitron_occurrence_held_value', 'graph-occurrence', 'graphitron',
+   'What the member or the getter a field occurrence is read by delivers: one row per graphitron_occurrence_held_read answered by a MEMBER or a GETTER.',
+   'For example FilmBlurb.description() under Query.filmBlurbHolder.blurb.description delivers ONE java.lang.String.',
+   'A member is a code_read_slot row and a getter taking arguments a code_method one, each stating its type in its own columns, so the rule judging a field against what it is read by was written once for each, and the two drifted. What both deliver is stated here in one vocabulary, primitives boxed and an array told from a list nowhere but in its spelling, and one rule reads it. Unknown is a value of its own: a type variable''s delivery and the element of a List<?> say nothing, and nothing said disagrees with no field. Written by occurrence-values after the held reads, staged.'),
+  ('graphitron_held_class_supertype', 'graph-held-class-supertype', 'graphitron',
+   'Every class and interface a value a held read delivers is an instance of besides its own: one row per class delivered and supertype, over the copies the graph''s classpath sees.',
+   'For example a SignedStamp extending DatedStamp, which extends Stamp, is a DatedStamp at depth 1 and a Stamp at depth 2.',
+   'code_class_declared_supertype states the edges and no closure, each entry''s climb leaving it, so what a class is gets answered per graph. A scalar takes a value of any class below its own however far, and the edges alone refuse one two steps down. The closures already stated are of the jOOQ records, of the throwables and of no other class; this one starts at the classes held reads deliver and no others, so it stays as small as the question. Written by occurrence-values a round at a time, one round per depth, not by a recursive query, which every capture would pay for.'),
   ('graphitron_occurrence_binding_value', 'graph-occurrence-binding', 'graphitron',
    'The member an occurrence''s value is read by off the object it reads from: one row per VALUE binding, the class read from, the class of the value and the member''s code_read_slot row, none where the object passes through.',
    'For example Query.filmBlurbHolder.blurb binds FilmBlurbHolder#blurb, a FilmBlurb, and a payload''s data element that its producer''s class backs binds that class itself.',
@@ -21207,6 +21328,10 @@ INSERT INTO meta_relation VALUES
    'What the schema states an output field''s value comes from, whatever holds its parent: one row per field of an object or an interface.',
    'For example Film.title, of a type bound to film, is COLUMN, and the title field of a payload with no table, typed as a film type, under a @service handing back FilmRecords, is LIFT.',
    'The accessor closure of graphitron_type_backing guessed that a field reads a member wherever its parent''s class has one named like it, so a payload''s data field was read off the records its producer hands back, though those are the field''s own records and are lifted. What the schema settles about a field''s value does not depend on how its parent is held at an occurrence, so it is stated once per field, ahead of the closure, which steps only along NONE, and the readers that asked for a member by the field''s name read the kind instead. One relation with a kind column rather than a supertype: a field has one source and no kind carries columns of its own. A field holding a producer and an expression claim has no row, CLAIMS_CONFLICT being its defect; a path beside either is how it reaches its rows. Written by field-value-sources, after the claims, the path claims and the type backings'' seeds it reads, and before the closure.'),
+  ('graphitron_field_getter', 'field-getter', 'graphitron',
+   'A getter taking parameters that a field of an object could be read by, and whether it is the one: one row per field, class backing its type and getter.',
+   'For example blurb(name: String): FilmBlurb on a type backed by KeyedBlurbs has one row, getBlurb(String), which fits and is taken.',
+   'Which getter a field with arguments is read by decides the class the field''s own type stands on, and that closure is type-backings'', stages before any occurrence is known: with the choice made only where the calls are, a type reached through such a getter alone was backed by nothing and its fields were refused as no member of any class. So the choice is stated here, per class a depth of the closure reached, and the closure steps over it; the accessor paths, the calls an occurrence makes and the defects of a field no getter is taken for read it rather than each choosing again.'),
   ('graphitron_type_backing', 'type-backing', 'graphitron',
    'A Java class stands for a graph''s type, and how the store knows: one row per type, class and population.',
    'For example a type carrying @table(name: "film") is backed by FilmRecord as BOUND_TABLE, a type a @service method returns a FilmDto for is backed by FilmDto as PRODUCER, and the type of a field read off FilmDto.getActors() by ActorDto as ACCESSOR.',

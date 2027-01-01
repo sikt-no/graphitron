@@ -31,7 +31,7 @@ final class TypeFetcherEmissionContext {
         OCCURRENCE,
         /**
          * {@code private static List<Record> handed$(Object source)}, see
-         * {@link no.sikt.graphitron.emit.HandedChildEmitter#handedHelper}.
+         * {@link no.sikt.graphitron.emit.HeldReadEmitter#handedHelper}.
          */
         HANDED
     }
@@ -152,7 +152,7 @@ final class TypeFetcherEmissionContext {
     }
 
     /**
-     * Records that a fetcher of this class reads the records its parent was handed, which class
+     * Records that a fetcher of this class reads the records a producer handed its parent, which class
      * assembly then emits the helper for once.
      */
     void requestHanded() {

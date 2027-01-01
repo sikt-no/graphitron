@@ -19,6 +19,16 @@ type Resident { neighbours: [Person!] @asConnection }
 type Customer @table(name: "customer") { email: String }
 type Staff @table(name: "staff") { email: String }
 
+# Objects and scalars a member or a getter hands back are as finished as records. PagedBlurbs.list, the
+# same getter under a plain list, is not refused.
+type PagedBlurbs {
+  blurbs(count: Int!): [Blurb!] @asConnection
+  keys(count: Int!): [Int!] @field(name: "filmKeys") @asConnection
+  list(count: Int!): [Blurb!] @field(name: "blurbs")
+}
+type PagedShapes { blurbs: [Blurb!] @asConnection }
+type Blurb { description: String }
+
 # The control: a child connection graphitron fetches itself, keyed on the film it hangs off, is paged
 # and not refused, whether the film is a row graphitron selected (Query.films) or one a @service
 # handed over (Query.producedFilm): the path off the film is a query graphitron owns.
@@ -44,12 +54,16 @@ type Query {
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.OccupantsWithErrorsService", method: "listByAddressId"})
   resident(addressId: Int): Resident
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.OccupantsWithErrorsService", method: "addressById"})
+  pagedBlurbs: PagedBlurbs
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.GetterArgumentsService", method: "keyedBlurbs"})
+  pagedShapes: PagedShapes
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MemberShapesService", method: "shapes"})
   films: [Film!]!
   producedFilm(id: Int): Film
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
 }
 
-# Occupants.addresses, Residents.people and RetitledFilms.actors: Film.actors, the control, is not
+# Occupants.addresses, Residents.people, RetitledFilms.actors and the three over objects and scalars: Film.actors, the control, is not
 # refused, and neither is Resident.neighbours, a union graphitron reads itself off one record the
 # service handed over.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
@@ -58,5 +72,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
   CONNECTION_UNDER_HANDED_RESULT, Occupants.addresses
   CONNECTION_UNDER_HANDED_RESULT, Residents.people
   CONNECTION_UNDER_HANDED_RESULT, RetitledFilms.actors
+  CONNECTION_UNDER_HANDED_RESULT, PagedBlurbs.blurbs
+  CONNECTION_UNDER_HANDED_RESULT, PagedBlurbs.keys
+  CONNECTION_UNDER_HANDED_RESULT, PagedShapes.blurbs
   """)
 

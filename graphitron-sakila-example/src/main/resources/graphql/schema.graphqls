@@ -477,6 +477,12 @@ type Query {
         className: "no.sikt.graphitron.rewrite.test.services.FilmKeySummaryService",
         method: "summaries"
     })
+    # The record FilmKeySummary holds, handed over by a service of its own, so FilmKeyRow's fields are read
+    # off what a producer returns here and off what an object holds there, each by one fetcher.
+    filmKeyHanded(id: Int!): FilmKeyRow @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService",
+        method: "filmById"
+    })
     # The reading half of the shared value type: a class-backed parent whose translations
     # component is the same class Film.sharedTranslations produces.
     translationSummary: TranslationSummary @service(service: {
@@ -1866,6 +1872,14 @@ type Query {
             method: "lookup"
         })
 
+    # The same payload held by an object: its errors are the ones the object's lookup has, not what this
+    # service throws.
+    filmLookupReport(id: Int!): FilmLookupReport
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.FilmLookupReport",
+            method: "refused"
+        })
+
     # R283 fixture: a @oneOf input on a non-federation schema. Pins the
     # federationLink=false, usesOneOf=true gate branch: no runtime OneOfDirectiveSdl helper is
     # emitted (the runtime _service.sdl correction is a federation-only concern), yet the on-disk
@@ -2314,6 +2328,10 @@ union FilmRefusedLookupError = FilmRefusedLookupValidationFailed | FilmRefusedLo
 type FilmRefusedLookupPayload {
     title: String
     errors: [FilmRefusedLookupError]
+}
+
+type FilmLookupReport {
+    lookup: FilmRefusedLookupPayload
 }
 
 # R12 fixture (error-handling-parity.md): mutation-side counterpart to FilmLookupError. Drives
@@ -3529,6 +3547,8 @@ type FilmKeySummary {
     # above) the single-record id leaf claims it instead. Nothing here is projected, so the encode
     # applies to what the read yields.
     film: FilmKeyRow
+    # The id of a node the held record's own foreign key names, encoded from the key and read by no query.
+    spoken: FilmSpokenRow @field(name: "film")
     keyCensus: String @service(service: {
         className: "no.sikt.graphitron.rewrite.test.services.FilmKeySummaryService",
         method: "keyCensus"
@@ -3536,10 +3556,14 @@ type FilmKeySummary {
 }
 
 # The record FilmKeySummary holds, read through typed column constants off the in-memory record.
-# filmRef is the encode: the read yields film_id and the wire carries Film's node id.
+# filmRef is the encode: the record's key is read and the wire carries Film's node id.
 type FilmKeyRow {
-    filmRef: ID     @nodeId(typeName: "Film") @field(name: "film_id")
+    filmRef: ID     @nodeId(typeName: "Film")
     title:   String @field(name: "title")
+}
+
+type FilmSpokenRow {
+    languageRef: ID @nodeId(typeName: "LanguageNode") @reference(path: [{key: "film_language_id_fkey"}])
 }
 
 # Shared class-backed value type: SharedTranslations is produced twice, by the batched child

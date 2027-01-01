@@ -32,10 +32,11 @@ type Holder { blurb: Blurb, renamed: Retitled @field(name: "blurb"), note: Strin
 type Blurb { description: String }
 type Retitled { description: String }
 
-# A field's arguments are not what makes a member: byKey takes one and still reads getByKey(), and
-# lookup reads nothing, its getter taking a key and so being no member. title reads getTitle(),
-# which yields a String, and the keyed twin beside it lends the member nothing, so TitledBlurb is
-# never backed by the blurb the twin returns.
+# A field's arguments are not what makes a member: byKey takes one and still lands on what getByKey()
+# delivers, the class offering no getter that takes it. lookup(key:) is read by getLookup(String key),
+# so it lands on the FilmBlurb that getter delivers. title reads getTitle(), which yields a String, and
+# the keyed twin beside it is nothing to a field without arguments, so TitledBlurb is never backed by
+# the blurb the twin returns.
 type Shelf { byKey(key: String): KeyedBlurb, lookup(key: String): LookedUpBlurb, title: TitledBlurb }
 "getDetail() narrows the Object its interface declares, so detail is read as a FilmBlurb and the bridge the compiler adds is not read."
 type CovariantHolder { detail: CovariantBlurb }
@@ -97,6 +98,7 @@ extend schema @expectEquals(relation: "graphitron_type_backing", rows: """
   Address,         no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.AddressRecord, BOUND_TABLE
   Address,         no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.AddressRecord, ACCESSOR
   KeyedBlurb,      no.sikt.graphitron.rewrite.test.services.FilmBlurb,            ACCESSOR
+  LookedUpBlurb,   no.sikt.graphitron.rewrite.test.services.FilmBlurb,            ACCESSOR
   TitledBlurb,     java.lang.String,                                              ACCESSOR
   CovariantHolder, no.sikt.graphitron.rewrite.test.services.CovariantBlurbHolder, PRODUCER
   CovariantBlurb,  no.sikt.graphitron.rewrite.test.services.FilmBlurb,            ACCESSOR
@@ -137,7 +139,7 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", where: "co
   """)
 
 # What FilmShelf offers an author: byKey and title, read off their no-argument getters. Its getters
-# taking a key read nothing, so lookup is no slot.
+# taking a key are no slot, being called with what a field's arguments hold.
 extend schema @assertContains(relation: "code_read_slot", rows: """
   class_name,                                         slot_name, method_name, origin,        slot_type
   no.sikt.graphitron.rewrite.test.services.FilmShelf, byKey,     getByKey,    BEAN_ACCESSOR, no.sikt.graphitron.rewrite.test.services.FilmBlurb

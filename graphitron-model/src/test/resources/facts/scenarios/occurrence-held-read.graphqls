@@ -1,0 +1,69 @@
+# What answers each field read off what its parent holds, one row per occurrence. Off an object a
+# producer hands over: the member its class offers, the getter taking the field's arguments, or the
+# object itself where a payload's object passes through to its data field. Off one jOOQ record handed
+# over: a column of it, the record itself for a nested object, and below that the record's own node id.
+# Off everything a producer hands over: the errors in its place, and the node id of each record. Near
+# misses, with no row: a field of a row graphitron selected, though the same type's field is a member
+# of an object elsewhere, and a payload's film, which is fetched by the handed record's key.
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID!
+  blurb: Blurb
+}
+
+type Blurb { description: String }
+type BlurbHolder { blurb: Blurb }
+type Keyed { blurb(name: String): Blurb }
+
+"The service's object passes through to results."
+type FilmsWithActorsPayload { results: [FilmWithActorsResult] }
+type FilmWithActorsResult { film: Film @field(name: "filmRecord") }
+
+"Each FilmRecord handed over, read off without a query."
+type Carrier {
+  filmId: Int @field(name: "film_id")
+  card: Card
+}
+type Card {
+  title: String
+  filmRef: ID @nodeId(typeName: "Film")
+}
+
+"The FilmRecords handed over as their ids."
+type FilmIdsPayload { filmIds: [ID!] @nodeId(typeName: "Film") }
+
+type FilmLookupOutcome { film: Film, errors: [FilmLookupMissing] }
+type FilmLookupMissing @error(handlers: [{handler: DATABASE}]) { path: [String!]!, message: String! }
+
+type Query {
+  node(id: ID!): Node
+  holder(filmId: Int!): BlurbHolder
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmBlurbHolderService", method: "byId"})
+  keyed: Keyed
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.GetterArgumentsService", method: "keyedBlurbs"})
+  created(filmIds: [Int!]!): FilmsWithActorsPayload
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmsWithActorsService", method: "create"})
+  carriers(ids: [Int!]!): [Carrier!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+  ids(ids: [Int!]!): FilmIdsPayload
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmListGapService", method: "filmsByIdsWithNulls"})
+  lookup(id: Int!): FilmLookupOutcome
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierWithErrorsService", method: "filmById"})
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_held_read", rows: """
+  coordinate,                     answered_by
+  Query.carriers.card,            RECORD
+  Query.carriers.card.filmRef,    NODE_ID
+  Query.carriers.card.title,      COLUMN
+  Query.carriers.filmId,          COLUMN
+  Query.created.results,          OBJECT
+  Query.holder.blurb,             MEMBER
+  Query.holder.blurb.description, MEMBER
+  Query.ids.filmIds,              HANDED_NODE_ID
+  Query.keyed.blurb,              GETTER
+  Query.keyed.blurb.description,  MEMBER
+  Query.lookup.errors,            ERRORS
+  """)

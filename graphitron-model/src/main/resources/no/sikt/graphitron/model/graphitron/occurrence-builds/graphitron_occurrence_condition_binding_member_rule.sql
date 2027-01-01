@@ -34,7 +34,7 @@ SELECT o.graph_name,
    AND rc.record_class_fqn <> 'org.jooq.Record'
    AND EXISTS (SELECT 1 FROM store_graph_source gs
                 WHERE gs.graph_name = o.graph_name AND gs.source_name = rc.source_name)
--- The input fields of the depth ?2 under a class only a condition or expression call builds.
+-- The input fields of the depth ?2 under a class only a condition, expression or getter call builds.
  WHERE o.graph_name = ?1 AND o.depth = ?2 AND pr.stated_by = 'CONDITION'
    AND o.kind = 'INPUT_FIELD' AND pr.record_table IS NULL
    AND NOT EXISTS (SELECT 1 FROM code_write_slot w2

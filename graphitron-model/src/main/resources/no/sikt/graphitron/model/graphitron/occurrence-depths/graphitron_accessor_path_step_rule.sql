@@ -1,6 +1,7 @@
 -- The member each accessor path at the depth ?2 calls: the one its field's bound name reaches on the
 -- start class, for a field read by its own name and not a producer's lift, as the path's own rule
--- finds it. A path that passes through calls nothing and has no step.
+-- finds it. A path that passes through calls nothing and has no step, and neither has one a getter
+-- taking the field's arguments meets, whose call is graphitron_occurrence_call's.
 SELECT n.graph_name,
        n.coordinate,
        n.target_type,
@@ -21,6 +22,12 @@ SELECT n.graph_name,
   JOIN code_read_slot r
     ON r.source_name = sn.source_name AND r.class_name = sn.class_name AND r.slot_name = sn.slot_name
  WHERE n.graph_name = ?1 AND o.depth = ?2
+   -- A getter taking the field's arguments is called, with no member of the field's name read.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_field_getter fg
+                     JOIN graphitron_occurrence_reader rd
+                       ON rd.graph_name = o.graph_name AND rd.coordinate = o.coordinate AND rd.reads = 'ACCESSOR'
+                    WHERE fg.graph_name = f.graph_name AND fg.type_name = f.type_name
+                      AND fg.field_name = f.field_name AND fg.method_class_name = n.start_class AND fg.taken)
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim bc
                     WHERE bc.graph_name = o.graph_name AND bc.coordinate = o.element_coordinate
                       AND bc.kind = 'CONSTRUCT')

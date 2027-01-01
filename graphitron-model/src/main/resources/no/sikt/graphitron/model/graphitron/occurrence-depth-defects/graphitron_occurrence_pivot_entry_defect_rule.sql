@@ -35,8 +35,7 @@ SELECT DISTINCT p.graph_name, p.source_name, p.source_line, p.source_column,
                       AND w.stage = 'fetchers' AND w.code = 'WRITE_RESULT_HOLDS_ONLY_KEYS')
 UNION
 -- A pivot whose occurrence states no source, under a type of a class a producer hands over: under a
--- field of its object that only a getter taking the field's arguments could answer, which is no member
--- the store reads. The class is found by the types the occurrence's chain has passed through. Where
+-- field of its object whose arguments no getter of the class takes, which is refused itself. The class is found by the types the occurrence's chain has passed through. Where
 -- one is a table's record that is a row handed over, as above; where none is there is no row to read a
 -- pivot off: PIVOT_AT_ROOT.
 SELECT DISTINCT p.graph_name, p.source_name, p.source_line, p.source_column,

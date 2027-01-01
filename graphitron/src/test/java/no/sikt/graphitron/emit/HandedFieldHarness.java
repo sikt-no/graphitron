@@ -28,23 +28,29 @@ import java.util.Map;
 
 /**
  * The payload fields a write hands its records to, read as graphql-java reads them over a fact
- * document: an id or errors field through the fetchers {@link HandedChildEmitter} renders, one class
- * per type, compiled beside a test's own units and its occurrence method called on what the producer
+ * document: an id or errors field through the fetchers {@link HeldReadEmitter} renders, one class
+ * per type, compiled beside a test's own units and called on what the producer
  * answered; a data field through the keyed load {@link ChildLoadEmitter} renders for it
  * ({@link HandedLoadHarness}), the records the producer handed it keyed and gathered as the field's
  * frame does. The error router and outcome are the stubs in {@link no.sikt.graphitron.emit.stub}; a
  * data field reads on the connection the test hands, which is the case's own transaction.
  */
-final class HandedChildHarness implements AutoCloseable {
+final class HandedFieldHarness implements AutoCloseable {
 
     private final String packageName;
-    private final HandedChildQuery.Rows rows;
+    private final Map<String, Map<String, List<HeldReadQuery.Occurrence>>> fields;
     private final HandedLoadHarness loads;
     private Map<String, Map<String, Method>> methods;
 
-    HandedChildHarness(String packageName, HandedChildQuery.Rows rows, HandedLoadHarness loads) {
+    HandedFieldHarness(String packageName, HeldReadQuery.Rows rows, HandedLoadHarness loads) {
         this.packageName = packageName;
-        this.rows = rows;
+        this.fields = new java.util.TreeMap<>();
+        rows.byType().forEach((type, reads) -> reads.forEach((field, occurrences) -> {
+            if (occurrences.stream().allMatch(o -> o.value() instanceof HeldReadQuery.Value.HandedId
+                    || o.value() instanceof HeldReadQuery.Value.Errors)) {
+                fields.computeIfAbsent(type, k -> new java.util.TreeMap<>()).put(field, occurrences);
+            }
+        }));
         this.loads = loads;
     }
 
@@ -55,16 +61,17 @@ final class HandedChildHarness implements AutoCloseable {
 
     /** Adds each handed type's fetchers class to {@code units}. */
     void addUnits(Map<String, TypeSpec> units, ClassName nodeIdEncoder) {
-        var frame = new FrameEmitter.Runtime(ClassName.get(ErrorRouter.class), ClassName.get(Outcome.class),
-            ClassName.get(ErrorMappings.class), type -> type.toUpperCase(),
-            env -> CodeBlock.of("$T.dsl($L)", CurrentDsl.class, env));
-        var runtime = new HandedChildEmitter.Runtime(frame, nodeIdEncoder);
-        rows.byType().forEach((type, fields) -> {
+        CodeBlock none = CodeBlock.of("null");
+        var runtime = new HeldReadEmitter.Runtime(ClassName.get(Outcome.class), ClassName.get(ErrorRouter.class),
+            nodeIdEncoder, nodeIdEncoder, (type, value, coordinate) -> none,
+            new FillEmitter.Runtime(key -> none, coordinate -> none, (member, coordinate) -> none), nodeIdEncoder,
+            packageName);
+        fields.forEach((type, reads) -> {
             var spec = TypeSpec.classBuilder(fetchers(type)).addModifiers(Modifier.PUBLIC);
             boolean dispatches = false;
             boolean readsHanded = false;
-            for (var field : fields.entrySet()) {
-                var rendered = HandedChildEmitter.render(type, field.getKey(), field.getValue(), runtime);
+            for (var occurrences : reads.values()) {
+                var rendered = HeldReadEmitter.render(occurrences, runtime);
                 rendered.methods().forEach(spec::addMethod);
                 dispatches |= rendered.dispatches();
                 readsHanded |= rendered.readsHanded();
@@ -73,7 +80,7 @@ final class HandedChildHarness implements AutoCloseable {
                 spec.addMethod(OccurrenceDispatch.helper());
             }
             if (readsHanded) {
-                spec.addMethod(HandedChildEmitter.handedHelper(runtime));
+                spec.addMethod(HeldReadEmitter.handedHelper(runtime.outcome()));
             }
             units.put(fetchers(type).canonicalName(), spec.build());
         });
@@ -82,7 +89,7 @@ final class HandedChildHarness implements AutoCloseable {
     /** Loads each handed type's fetchers class out of the compiled {@code harness}. */
     void load(EmittedCodeHarness harness) throws ClassNotFoundException {
         methods = new HashMap<>();
-        for (var type : rows.byType().keySet()) {
+        for (var type : fields.keySet()) {
             var byName = new HashMap<String, Method>();
             for (var m : harness.load(fetchers(type).canonicalName()).getDeclaredMethods()) {
                 m.setAccessible(true);
@@ -102,9 +109,9 @@ final class HandedChildHarness implements AutoCloseable {
         var registry = new DataLoaderRegistry();
         var read = new LinkedHashMap<String, Object>();
         String rootField = parent.substring(parent.indexOf('.') + 1);
-        for (var occurrence : rows.occurrences()) {
+        for (var occurrence : fields.values().stream().flatMap(f -> f.values().stream()).flatMap(List::stream).toList()) {
             if (!occurrence.coordinate().equals(parent + "." + occurrence.fieldName())
-                    || occurrence.read() instanceof HandedChildQuery.Read.Errors) {
+                    || occurrence.value() instanceof HeldReadQuery.Value.Errors) {
                 continue;
             }
             var rootType = graphql.schema.GraphQLObjectType.newObject().name(parent.substring(0, parent.indexOf('.')))

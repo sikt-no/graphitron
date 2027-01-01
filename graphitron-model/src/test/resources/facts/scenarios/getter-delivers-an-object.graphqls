@@ -1,0 +1,52 @@
+# A field with arguments read by a getter taking them lands its type on the class the getter delivers,
+# as a field read by a member taking nothing does: KeyedBlurbs.getBlurb(String) hands back a
+# FilmBlurb, so Blurb stands on FilmBlurb and its description is that class's member. So do a list
+# of them, and the holder getHolder(String) hands back, whose own member is read on. Near misses:
+# first reads getBlurb(String) through @field(name:), and plain, on GetterArgumentsService's
+# Greeting, reads the component taking nothing, its overload taking a String being none of a field's
+# without arguments.
+
+type Blurb { description: String }
+type Holder { blurb: Blurb }
+type Plain { text: String }
+
+type Keyed {
+  blurb(name: String): Blurb
+  blurbs(count: Int): [Blurb]
+  first(name: String): Blurb @field(name: "blurb")
+  holder(name: String): Holder
+}
+
+type Query {
+  keyed: Keyed
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.GetterArgumentsService", method: "keyedBlurbs"})
+  plain: Plain
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.GetterArgumentsService", method: "greeting"})
+}
+
+extend schema @expectEquals(relation: "graphitron_type_backing", rows: """
+  type_name, class_name,                                                     declared_via, depth
+  Keyed,     no.sikt.graphitron.rewrite.test.services.KeyedBlurbs,     PRODUCER,     0
+  Plain,     no.sikt.graphitron.rewrite.test.services.Greeting,        PRODUCER,     0
+  Blurb,     no.sikt.graphitron.rewrite.test.services.FilmBlurb,       ACCESSOR,     1
+  Holder,    no.sikt.graphitron.rewrite.test.services.FilmBlurbHolder, ACCESSOR,     1
+  """)
+
+extend schema @expectEquals(relation: "graphitron_field_getter", rows: """
+  type_name, field_name, method_name, method_descriptor,                                                             fits, taken
+  Keyed,     blurb,      getBlurb,    (Ljava/lang/String;)Lno/sikt/graphitron/rewrite/test/services/FilmBlurb;,       TRUE, TRUE
+  Keyed,     blurbs,     getBlurbs,   (Ljava/lang/Integer;)Ljava/util/List;,                                         TRUE, TRUE
+  Keyed,     first,      getBlurb,    (Ljava/lang/String;)Lno/sikt/graphitron/rewrite/test/services/FilmBlurb;,       TRUE, TRUE
+  Keyed,     holder,     getHolder,   (Ljava/lang/String;)Lno/sikt/graphitron/rewrite/test/services/FilmBlurbHolder;, TRUE, TRUE
+  """)
+
+# A path a getter meets reads no member, so it has no value binding; what stands below it has one.
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_value", rows: """
+  coordinate,                           source_class,                                                   slot_method_name
+  Query.keyed.blurb.description,        no.sikt.graphitron.rewrite.test.services.FilmBlurb,       description
+  Query.keyed.blurbs.description,       no.sikt.graphitron.rewrite.test.services.FilmBlurb,       description
+  Query.keyed.first.description,        no.sikt.graphitron.rewrite.test.services.FilmBlurb,       description
+  Query.keyed.holder.blurb,             no.sikt.graphitron.rewrite.test.services.FilmBlurbHolder, blurb
+  Query.keyed.holder.blurb.description, no.sikt.graphitron.rewrite.test.services.FilmBlurb,       description
+  Query.plain.text,                     no.sikt.graphitron.rewrite.test.services.Greeting,        text
+  """)

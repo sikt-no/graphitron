@@ -1,0 +1,65 @@
+# A field with arguments read by a getter taking them, where what the getter returns is not what the
+# field holds, judged as a member taking nothing is. KeyedBlurbs.getRated(MpaaRating) returns a
+# String and getBlurbs(Integer) a list. Under Int the String is refused, a list field over one value
+# is, and so is one object over the list. ratedText, the scalar's own class, blurbs, a list over a
+# list, and mood, an enum read from a text, are the near misses. number encodes what its getter
+# returns as Film's id, whose one key column is an Integer; its type stands on KeyedBlurbs too, which
+# getSelf(String) hands back. texts encodes each element of a list of objects as one, and filmKeys, over
+# a list of Integers, is its near miss, and so are unknowns and raw, lists of elements of no stated class,
+# and numberArray, an Integer[]. signed is a SignedStamp, whose superclass's superclass the scalar's is,
+# and day a LocalDate under a Temporal, refused since no supertype of the platform's classes is stated.
+
+scalar Stamp @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.StampScalars.STAMP")
+scalar Moment @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.StampScalars.MOMENT")
+enum Rating { G PG }
+enum Mood { HAPPY SAD }
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! }
+type Blurb { description: String }
+
+type Keyed {
+  ratedText(rating: Rating): String @field(name: "rated")
+  mood(rating: Rating): Mood @field(name: "rated")
+  blurbs(count: Int): [Blurb]
+  signed(name: String): Stamp
+
+  ratedNumber(rating: Rating): Int @field(name: "rated")
+  ratedList(rating: Rating): [String] @field(name: "rated")
+  oneBlurb(count: Int): Blurb @field(name: "blurbs")
+  day(day: Int): Moment
+  refs(name: String): Refs @field(name: "self")
+}
+
+type Refs {
+  number(rating: Rating): ID @nodeId(typeName: "Film") @field(name: "rated")
+  texts(count: Int): [ID] @nodeId(typeName: "Film") @field(name: "blurbs")
+  filmKeys(count: Int): [ID] @nodeId(typeName: "Film")
+  unknowns(count: Int): [ID] @nodeId(typeName: "Film")
+  raw(count: Int): [ID] @nodeId(typeName: "Film")
+  numberArray(count: Int): [ID] @nodeId(typeName: "Film")
+}
+
+type Query {
+  node(id: ID!): Node
+  keyed: Keyed
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.GetterArgumentsService", method: "keyedBlurbs"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                  coordinate
+  MEMBER_TYPE_DISAGREES, Keyed.ratedNumber
+  LIST_OVER_ONE_VALUE,   Keyed.ratedList
+  MEMBER_TYPE_DISAGREES, Keyed.oneBlurb
+  MEMBER_TYPE_DISAGREES, Keyed.day
+  MEMBER_TYPE_DISAGREES, Refs.number
+  MEMBER_TYPE_DISAGREES, Refs.texts
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'MEMBER_TYPE_DISAGREES'", rows: """
+  detail
+  "no.sikt.graphitron.rewrite.test.services.KeyedBlurbs.getRated() returns java.lang.String, and Int is java.lang.Integer"
+  "no.sikt.graphitron.rewrite.test.services.KeyedBlurbs.getBlurbs() returns java.util.List<no.sikt.graphitron.rewrite.test.services.FilmBlurb>, and the field declares one Blurb"
+  "no.sikt.graphitron.rewrite.test.services.KeyedBlurbs.getDay() returns java.time.LocalDate, and Moment is java.time.temporal.Temporal"
+  "no.sikt.graphitron.rewrite.test.services.KeyedBlurbs.getRated() returns java.lang.String, and key column film_id of Film is java.lang.Integer"
+  "no.sikt.graphitron.rewrite.test.services.KeyedBlurbs.getBlurbs() returns java.util.List<no.sikt.graphitron.rewrite.test.services.FilmBlurb>, and key column film_id of Film is java.lang.Integer"
+  """)

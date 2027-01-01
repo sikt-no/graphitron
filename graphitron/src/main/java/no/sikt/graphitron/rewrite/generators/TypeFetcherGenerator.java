@@ -635,12 +635,8 @@ public class TypeFetcherGenerator {
                     outputPackage)) {
                 continue;
             }
-            // A field of an object a producer hands its records to that reads them without a query, its
-            // node id or the producer's errors, whatever leaf the walk gave it.
-            if (emitHandedChild(ctx, builder, field.parentTypeName(), field.name(), outputPackage)) {
-                continue;
-            }
-            // A field read off the object its parent holds, whatever leaf the walk gave it.
+            // A field read off what its parent holds, an object, a record or all a producer hands over,
+            // whatever leaf the walk gave it.
             if (emitHeldRead(ctx, builder, field.parentTypeName(), field.name(), outputPackage)) {
                 continue;
             }
@@ -851,8 +847,8 @@ public class TypeFetcherGenerator {
             builder.addMethod(no.sikt.graphitron.emit.OccurrenceDispatch.helper());
         }
         if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.HANDED)) {
-            builder.addMethod(no.sikt.graphitron.emit.HandedChildEmitter.handedHelper(
-                handedRuntime(ctx, new no.sikt.graphitron.plan.GeneratedUnits(outputPackage), outputPackage)));
+            builder.addMethod(no.sikt.graphitron.emit.HeldReadEmitter.handedHelper(
+                frameRuntime(ctx, new no.sikt.graphitron.plan.GeneratedUnits(outputPackage)).outcome()));
         }
 
         // Emit orderBy helper methods for fields with a dynamic @orderBy argument. Covers
@@ -1477,8 +1473,8 @@ public class TypeFetcherGenerator {
 
     /**
      * The fetchers class of a type the classified model renders none for, whose fields the store renders
-     * one by one: each of {@code fieldNames} as a child load or a field reading the records handed
-     * without a query, as a field of a classified type would be, and the helpers they call.
+     * one by one: each of {@code fieldNames} as a child load or a field read off what its parent holds,
+     * as a field of a classified type would be, and the helpers they call.
      */
     private static TypeSpec generateStoreFieldsType(String typeName, List<String> fieldNames,
             no.sikt.graphitron.plan.LauncherRelation launchers, Optional<String> tenantType,
@@ -1495,11 +1491,10 @@ public class TypeFetcherGenerator {
         ctx.setConnections(launchers.connections());
         for (var fieldName : fieldNames) {
             if (!emitChildLoad(ctx, builder, tenantType, typeName, fieldName, outputPackage)
-                    && !emitHandedChild(ctx, builder, typeName, fieldName, outputPackage)
                     && !emitHeldRead(ctx, builder, typeName, fieldName, outputPackage)) {
                 throw new IllegalStateException("Graphitron generator bug (store fields): the store renders "
-                    + typeName + "." + fieldName + " and states neither a child load nor a read of the records"
-                    + " or the object handed for it");
+                    + typeName + "." + fieldName + " and states neither a child load nor a read of what its parent"
+                    + " holds for it");
             }
         }
         if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.GRAPHITRON_CONTEXT)) {
@@ -1509,36 +1504,9 @@ public class TypeFetcherGenerator {
             builder.addMethod(no.sikt.graphitron.emit.OccurrenceDispatch.helper());
         }
         if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.HANDED)) {
-            builder.addMethod(no.sikt.graphitron.emit.HandedChildEmitter.handedHelper(
-                handedRuntime(ctx, units, outputPackage)));
+            builder.addMethod(no.sikt.graphitron.emit.HeldReadEmitter.handedHelper(frameRuntime(ctx, units).outcome()));
         }
         return builder.build();
-    }
-
-    /**
-     * Renders {@code field} where it is a field of an object a producer hands its records to that reads
-     * them without a query ({@link no.sikt.graphitron.emit.HandedChildQuery}): the fetcher choosing the
-     * occurrence it is reached through and each occurrence's method, or the errors read the same under
-     * every occurrence, as {@link no.sikt.graphitron.emit.HandedChildEmitter} renders them. Whether it
-     * renders is the store's answer, so no leaf the walk gave the field is consulted.
-     */
-    private static boolean emitHandedChild(TypeFetcherEmissionContext ctx, TypeSpec.Builder builder,
-            String typeName, String fieldName, String outputPackage) {
-        var occurrences = ctx.services().handedChildren().at(typeName, fieldName);
-        if (occurrences.isEmpty()) {
-            return false;
-        }
-        var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
-        var rendered = no.sikt.graphitron.emit.HandedChildEmitter.render(typeName, fieldName,
-            occurrences, handedRuntime(ctx, units, outputPackage));
-        rendered.methods().forEach(builder::addMethod);
-        if (rendered.dispatches()) {
-            ctx.requestOccurrence();
-        }
-        if (rendered.readsHanded()) {
-            ctx.requestHanded();
-        }
-        return true;
     }
 
     /**
@@ -1553,25 +1521,26 @@ public class TypeFetcherGenerator {
             return false;
         }
         var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
-        var handed = handedRuntime(ctx, units, outputPackage);
+        var frame = frameRuntime(ctx, units);
         var rendered = no.sikt.graphitron.emit.HeldReadEmitter.render(occurrences,
-            new no.sikt.graphitron.emit.HeldReadEmitter.Runtime(handed.frame().outcome(), handed.nodeIdEncoder(),
+            new no.sikt.graphitron.emit.HeldReadEmitter.Runtime(frame.outcome(), frame.errorRouter(),
+                no.sikt.graphitron.render.NodeIdEncoderRef.of(outputPackage),
                 no.sikt.graphitron.render.ColumnValuesRef.of(outputPackage),
                 (type, value, coordinate) -> CodeBlock.of("$T.$L($L, $S)",
                     ClassName.bestGuess(units.schemaShape(type).fqcn()),
-                    no.sikt.graphitron.rewrite.generators.schema.EnumTypeGenerator.KNOWN_OR_NULL_METHOD, value, coordinate)));
+                    no.sikt.graphitron.rewrite.generators.schema.EnumTypeGenerator.KNOWN_OR_NULL_METHOD, value, coordinate),
+                fillRuntime(ctx, outputPackage),
+                ClassName.get(outputPackage + "." + no.sikt.graphitron.plan.GeneratedUnits.SUB_UTIL,
+                    no.sikt.graphitron.rewrite.generators.util.NestingCoordinatesClassGenerator.CLASS_NAME),
+                outputPackage));
         rendered.methods().forEach(builder::addMethod);
         if (rendered.dispatches()) {
             ctx.requestOccurrence();
         }
+        if (rendered.readsHanded()) {
+            ctx.requestHanded();
+        }
         return true;
-    }
-
-    /** The generated classes a handed child's fetchers call into. */
-    private static no.sikt.graphitron.emit.HandedChildEmitter.Runtime handedRuntime(TypeFetcherEmissionContext ctx,
-            no.sikt.graphitron.plan.GeneratedUnits units, String outputPackage) {
-        return new no.sikt.graphitron.emit.HandedChildEmitter.Runtime(frameRuntime(ctx, units),
-            no.sikt.graphitron.render.NodeIdEncoderRef.of(outputPackage));
     }
 
     /**
@@ -1840,13 +1809,11 @@ public class TypeFetcherGenerator {
             });
     }
 
-    /** The generated classes a store-emitted fetcher in this type's fetchers class calls into. */
-    private static no.sikt.graphitron.emit.ServiceEmission.Runtime storeRuntime(TypeFetcherEmissionContext ctx,
-                                                                                String outputPackage) {
-        var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
+    /** What the fills of a call in this type's fetchers class read through, a service's or a getter's. */
+    private static no.sikt.graphitron.emit.FillEmitter.Runtime fillRuntime(TypeFetcherEmissionContext ctx,
+                                                                           String outputPackage) {
         var ownedConnections = TenantDslEmitter.ownedConnectionsClass(outputPackage);
-        var frame = frameRuntime(ctx, units);
-        var fill = new no.sikt.graphitron.emit.FillEmitter.Runtime(
+        return new no.sikt.graphitron.emit.FillEmitter.Runtime(
             key -> CodeBlock.of("$L.getContextArgument(env, $S)", ctx.graphitronContextCall(), key),
             coordinate -> CodeBlock.of("$T.sessionHandle(dsl, $S)", ownedConnections, coordinate),
             (member, coordinate) -> CodeBlock.of("$T.$L(dsl, $S)", ownedConnections,
@@ -1854,6 +1821,15 @@ public class TypeFetcherGenerator {
                 coordinate),
             new no.sikt.graphitron.emit.NodeIdDecodeEmitter.Runtime(
                 no.sikt.graphitron.render.NodeIdEncoderRef.of(outputPackage), outputPackage));
+    }
+
+    /** The generated classes a store-emitted fetcher in this type's fetchers class calls into. */
+    private static no.sikt.graphitron.emit.ServiceEmission.Runtime storeRuntime(TypeFetcherEmissionContext ctx,
+                                                                                String outputPackage) {
+        var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
+        var ownedConnections = TenantDslEmitter.ownedConnectionsClass(outputPackage);
+        var frame = frameRuntime(ctx, units);
+        var fill = fillRuntime(ctx, outputPackage);
         var validation = new no.sikt.graphitron.emit.ValidationEmitter.Runtime(className(units.outcome()),
             no.sikt.graphitron.rewrite.generators.schema.ConstraintViolationsClassGenerator.pathsClass(outputPackage)
                 .enclosingClassName(),

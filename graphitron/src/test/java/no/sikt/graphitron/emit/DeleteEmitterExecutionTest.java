@@ -65,15 +65,15 @@ class DeleteEmitterExecutionTest {
     private static Method encode;
     private static Class<?> zeroRowsMatched;
     /** The fetchers of the payloads' fields, as the store renders them. */
-    private static HandedChildHarness payloads;
+    private static HandedFieldHarness payloads;
 
     @BeforeAll
     static void emit() throws Exception {
-        record Read(List<DeleteQuery.Row> deletes, List<NodeIdEncoderQuery.Node> nodes, HandedChildQuery.Rows handed,
+        record Read(List<DeleteQuery.Row> deletes, List<NodeIdEncoderQuery.Node> nodes, HeldReadQuery.Rows handed,
                     HandedLoadHarness.Read loads) {}
         var read = FACTS.read("scenarios/delete-write",
             graph -> new Read(DeleteQuery.read(graph.handle()), NodeIdEncoderQuery.read(graph.handle()),
-                HandedChildQuery.read(graph.handle()), HandedLoadHarness.Read.of(graph.handle())));
+                HeldReadQuery.read(graph.handle()), HandedLoadHarness.Read.of(graph.handle())));
         assertThat(read.deletes()).extracting(DeleteQuery.Row::fieldName).containsExactlyInAnyOrder(
             "dropFilm", "dropFilms", "dropFilmsStrict", "dropBinByCode", "dropFilmPayload", "dropFilmsPayload",
             "dropFilmsWithErrors", "dropFilmsOfTitle", "dropFilmsTitled", "dropFilmsTitledPayload",
@@ -119,7 +119,7 @@ class DeleteEmitterExecutionTest {
             units.put(PACKAGE + ".schema." + spec.name(), spec);
         }
         units.put(PACKAGE + ".schema.OwnedConnections", EmissionStubs.ownedConnectionsStub());
-        payloads = new HandedChildHarness(PACKAGE, read.handed(),
+        payloads = new HandedFieldHarness(PACKAGE, read.handed(),
             HandedLoadHarness.compile(PACKAGE + "loads", List.of(read.loads())));
         payloads.addUnits(units, ENCODER);
         harness = EmittedCodeHarness.compileStrictly(units);

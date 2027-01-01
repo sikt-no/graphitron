@@ -1,0 +1,45 @@
+# A list of errors below what a producer hands over is filled by nobody's catch: it is the object's own
+# member, read as any other field is. LookupResult.errors is the FilmRefusedLookupPayload's errors. The
+# object may lack one, and then it is as unread as any other name the class does not offer:
+# MEMBER_UNRESOLVED at BlurbResult.errors, FilmBlurb holding a description alone, though a @service
+# returns BlurbResult too, and there the errors are what it throws. So it is at BareResult.errors, where
+# no field but the errors names the class: the errors never say what class holds them. The near misses: the
+# report's own errors, which its service fills with what it throws and FilmLookupReport has no member
+# for, and the message of an error, read off the exception by its @error type and never off the list's
+# class.
+
+type LookupMissing @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalStateException"}]) {
+  path: [String!]!
+  message: String!
+}
+
+type LookupReport { lookup: LookupResult, blurb: BlurbResult, bare: BareResult @field(name: "blurb"), errors: [LookupMissing] }
+type LookupResult { title: String, errors: [LookupMissing] }
+type BlurbResult { description: String, errors: [LookupMissing] }
+type BareResult { errors: [LookupMissing] }
+
+type Query {
+  report(id: Int): LookupReport
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmLookupReport", method: "of"})
+  blurb(filmId: Int): BlurbResult
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmLookupReport", method: "blurbOf"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,              coordinate
+  MEMBER_UNRESOLVED, BlurbResult.errors
+  MEMBER_UNRESOLVED, BareResult.errors
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_held_read", rows: """
+  coordinate,                     answered_by, name_answers
+  Query.blurb.description,        MEMBER,
+  Query.blurb.errors,             ERRORS,
+  Query.report.bare,              MEMBER,
+  Query.report.blurb,             MEMBER,
+  Query.report.blurb.description, MEMBER,
+  Query.report.errors,            ERRORS,
+  Query.report.lookup,            MEMBER,
+  Query.report.lookup.errors,     MEMBER,
+  Query.report.lookup.title,      MEMBER,
+  """)

@@ -4,7 +4,7 @@ import graphql.schema.DataFetchingEnvironment;
 
 /**
  * Pipeline fixture for fields with arguments read off an object: the getters a field's arguments
- * fill by name, as a {@code @service} method's parameters are filled. Never called.
+ * fill by name, as a {@code @service} method's parameters are filled.
  */
 public final class GetterArgumentsService {
 
@@ -16,6 +16,10 @@ public final class GetterArgumentsService {
 
     public static GreetingBean greetingBean() {
         return new GreetingBean();
+    }
+
+    public static KeyedBlurbs keyedBlurbs() {
+        return new KeyedBlurbs();
     }
 
     /** A service method taking the request's environment, which graphitron does not hand to it. */

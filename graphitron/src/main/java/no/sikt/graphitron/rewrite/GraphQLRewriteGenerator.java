@@ -693,8 +693,8 @@ public class GraphQLRewriteGenerator {
         // The fields of the @error types the plan commits a fetchers class for, for the classes and the
         // schema class's registrations alike.
         var errorFields = no.sikt.graphitron.emit.ErrorFieldQuery.read(store).of(schema.errorTypes().keySet());
-        // The fields read off the object their parent holds, for the classes and the registrations alike.
-        var heldReads = no.sikt.graphitron.emit.HeldReadQuery.read(store);
+        // The fields read off what their parent holds, for the classes and the registrations alike.
+        var heldReads = no.sikt.graphitron.emit.HeldReadQuery.read(store, projectionUnits.values(), constructs);
         // The child connections, lists and records the store loads, read off the store by the fetchers
         // classes and their registrations alike.
         var childLoads = no.sikt.graphitron.emit.ChildLoadQuery.read(store);

@@ -116,7 +116,7 @@ SELECT sp.graph_name, sp.call_coordinate, sp.call, sp.position,
   LEFT JOIN graphitron_occurrence_node_id_slot_projection pj
     ON pj.graph_name = sp.graph_name AND pj.call_coordinate = sp.call_coordinate AND pj.call = sp.call
    AND pj.position = sp.position AND pj.node_type_name = ct.node_type_name
- WHERE sp.graph_name = ?1 AND cp.call_kind IN ('SERVICE', 'CONDITION', 'ROUTINE')
+ WHERE sp.graph_name = ?1 AND cp.call_kind IN ('SERVICE', 'CONDITION', 'ROUTINE', 'GETTER')
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_shape d
                     WHERE d.graph_name = s.graph_name AND d.coordinate = s.coordinate AND d.slot = s.slot)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter_pair pp

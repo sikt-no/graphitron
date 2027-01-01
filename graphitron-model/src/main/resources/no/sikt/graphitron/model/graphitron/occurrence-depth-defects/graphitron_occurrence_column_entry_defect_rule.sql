@@ -87,11 +87,11 @@ UNION ALL
 -- @field(name:) gives it: an object need no accessor path meets, on a class the graph resolves, with
 -- no read slot of that name. A record offers its components and any other class its get and is
 -- getters, so a bare accessor or a public field is no member. Only fields the parent's object is
--- read for: an errors field is filled by the error channel, a field with arguments, or one whose class
--- offers only getters taking parameters, is read by such a getter, judged as a call where the getter
--- calls are written, and a jOOQ type, a tuple or any class that is a jOOQ
--- record (code_classpath_class.is_jooq_record, a generated record of any catalog among them) is read
--- through the Record API, never by its getters. A field under a @construct is no member read either:
+-- read for: an errors field of a producer's outcome is filled by what the producer caught, and a field
+-- with arguments, or one whose class offers only getters taking parameters, is read by such a getter,
+-- judged as a call where the getter calls are written, and a jOOQ type, a tuple or any class that is a
+-- jOOQ record (code_classpath_class.is_jooq_record, a generated record of any catalog among them) is
+-- read through the Record API, never by its getters. A field under a @construct is no member read either:
 -- its parent's mapping says what fills it. Only a class the graph knows is no record is judged:
 -- one whose chain leaves what the graph reads is CLASS_SUPERTYPE_NOT_READ's where a producer hands
 -- it over, and judging its getters here would be a guess. Whether the object is read is the occurrence's own read, so
@@ -125,6 +125,8 @@ SELECT n.graph_name, COALESCE(da.source_name, gf.source_name),
                     WHERE s.source_name = gs.source_name AND s.class_name = gs.class_name
                       AND s.slot_name = f.bound_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_errors_field ef
+                     JOIN graphitron_occurrence_producer pp
+                       ON pp.graph_name = ef.graph_name AND pp.coordinate = o.parent_coordinate
                     WHERE ef.graph_name = f.graph_name AND ef.type_name = f.type_name
                       AND ef.field_name = f.field_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_argument a

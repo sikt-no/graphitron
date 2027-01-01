@@ -1,0 +1,72 @@
+# A jOOQ record a service hands over, under a type with no @table, answers its own columns and its own
+# node id, and no query is run for its fields. A value or an id a path reaches from it is refused:
+# - languageName reads another table's column over the @reference it writes: SCALAR_PATH.
+# - actor is the id of the node that path ends on, and cast, an id of the same node with no path written,
+#   the film's rows being joined to it by the one foreign key between the tables, is no column of the film:
+#   HANDED_ID_OVER_PATH_UNSUPPORTED, the detail the node's type. So is castIds, a list of them.
+# - below an object nested in the record, FilmNotes, the same holds.
+# A record of no table holds one value under a name, which no key of two columns is encoded from:
+# MEMBER_TYPE_DISAGREES at UntypedRef.cast.
+# The near misses: title and id, the record's own; spoken, the id of the node the film's own foreign key
+# names; Film.languageName, the same path under a row
+# graphitron selects; and UntypedRef.film, a key of one column.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node {
+  id: ID!
+  languageName: String @field(name: "name") @reference(path: [{key: "film_language_id_fkey"}])
+}
+type Language implements Node @table(name: "language") @node { id: ID! }
+type FilmActor implements Node @table(name: "film_actor") @node { id: ID! }
+
+type FilmCard {
+  title: String
+  id: ID @nodeId(typeName: "Film")
+  languageName: String @field(name: "name") @reference(path: [{key: "film_language_id_fkey"}])
+  spoken: ID @nodeId(typeName: "Language") @reference(path: [{key: "film_language_id_fkey"}])
+  actor: ID @nodeId(typeName: "FilmActor") @reference(path: [{key: "film_actor_film_id_fkey"}])
+  cast: ID @nodeId(typeName: "FilmActor")
+  castIds: [ID] @nodeId(typeName: "FilmActor")
+  notes: FilmNotes
+}
+type FilmNotes {
+  title: String
+  originalName: String @field(name: "name") @reference(path: [{key: "film_original_language_id_fkey"}])
+}
+type FilmCardHeld { film: FilmCard }
+
+type Untyped { title: String, ref: UntypedRef }
+type UntypedRef {
+  film: ID @nodeId(typeName: "Film") @field(name: "film_id")
+  cast: ID @nodeId(typeName: "FilmActor") @field(name: "film_id")
+}
+
+type Inventory @table(name: "inventory") {
+  holder: FilmCardHeld @externalField(reference: {
+    className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions", method: "filmCardData"})
+}
+
+type Query {
+  node(id: ID!): Node
+  inventories: [Inventory!]!
+  films: [Film!]!
+  untyped(filmId: Int!): Untyped
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UntypedFilmService", method: "byId"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                            coordinate
+  SCALAR_PATH,                     FilmCard.languageName
+  HANDED_ID_OVER_PATH_UNSUPPORTED, FilmCard.actor
+  HANDED_ID_OVER_PATH_UNSUPPORTED, FilmCard.cast
+  HANDED_ID_OVER_PATH_UNSUPPORTED, FilmCard.castIds
+  SCALAR_PATH,                     FilmNotes.originalName
+  MEMBER_TYPE_DISAGREES,           UntypedRef.cast
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code IN ('HANDED_ID_OVER_PATH_UNSUPPORTED', 'MEMBER_TYPE_DISAGREES')", rows: """
+  code,                            detail
+  HANDED_ID_OVER_PATH_UNSUPPORTED, FilmActor
+  MEMBER_TYPE_DISAGREES,           "org.jooq.Record holds one value under film_id, and the key of FilmActor has several columns"
+  """)

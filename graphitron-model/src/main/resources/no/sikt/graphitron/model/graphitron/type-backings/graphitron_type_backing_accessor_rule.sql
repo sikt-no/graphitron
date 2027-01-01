@@ -10,8 +10,10 @@
 -- graphitron_field_value_source states it NONE, its value left to whatever holds its parent: a field
 -- a producer, an expression or a path supplies is not read off its parent, nor one its table-bound
 -- parent's row answers, nor one a producer handing back its own records lifts, even where the
--- record has a member named like it. Only object and input object types are landed on. The arms are a UNION, one row however many fields land on one
--- type and class.
+-- record has a member named like it. A field a getter takes the arguments of, as
+-- graphitron_field_getter states for the class, lands on what that getter delivers, and not on what a
+-- member of the same name taking nothing does. Only object and input object types are landed on. The
+-- arms are a UNION, one row however many fields land on one type and class.
 SELECT b.graph_name, f.named_type AS type_name, sl.element_class AS class_name,
        'ACCESSOR' AS declared_via, CAST(?3 AS INT) AS depth
   FROM graphitron_field f
@@ -46,6 +48,9 @@ SELECT b.graph_name, f.named_type AS type_name, sl.element_class AS class_name,
    AND EXISTS (SELECT 1 FROM graphitron_field_value_source vs
                 WHERE vs.graph_name = f.graph_name AND vs.type_name = f.type_name
                   AND vs.field_name = f.field_name AND vs.kind = 'NONE')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_field_getter fg
+                    WHERE fg.graph_name = f.graph_name AND fg.type_name = f.type_name
+                      AND fg.field_name = f.field_name AND fg.method_class_name = sl.class_name AND fg.taken)
    AND NOT EXISTS (SELECT 1 FROM graphitron_type_backing p
                     WHERE p.graph_name = b.graph_name AND p.type_name = f.named_type
                       AND p.class_name = sl.element_class AND p.declared_via = 'PRODUCER')
@@ -85,6 +90,32 @@ SELECT b.graph_name, f.named_type, sl.element_class, 'ACCESSOR', CAST(?3 AS INT)
    AND NOT EXISTS (SELECT 1 FROM graphitron_type_backing held
                     WHERE held.graph_name = b.graph_name AND held.type_name = f.named_type
                       AND held.class_name = sl.element_class AND held.declared_via = 'ACCESSOR'
+                      AND held.depth <= ?2))
+UNION
+-- A field read by a getter taking its arguments lands on what the getter delivers.
+SELECT b.graph_name, f.named_type, m.result_element_class, 'ACCESSOR', CAST(?3 AS INT)
+  FROM graphitron_field_getter fg
+  JOIN graphitron_type_backing b
+    ON b.graph_name = fg.graph_name AND b.type_name = fg.type_name AND b.class_name = fg.method_class_name
+   AND b.declared_via = fg.declared_via AND b.depth = ?2
+  JOIN graphitron_field f
+    ON f.graph_name = fg.graph_name AND f.type_name = fg.type_name AND f.field_name = fg.field_name
+  JOIN code_method m
+    ON m.source_name = fg.method_source_name AND m.class_name = fg.method_class_name
+   AND m.method_name = fg.method_name AND m.descriptor = fg.method_descriptor
+ WHERE fg.graph_name = ?1 AND fg.taken AND (m.result_element_class IS NOT NULL
+   AND EXISTS (SELECT 1 FROM graphitron_type child
+                WHERE child.graph_name = f.graph_name AND child.type_name = f.named_type
+                  AND child.kind = 'OBJECT' AND child.origin = 'AUTHORED')
+   AND EXISTS (SELECT 1 FROM graphitron_field_value_source vs
+                WHERE vs.graph_name = f.graph_name AND vs.type_name = f.type_name
+                  AND vs.field_name = f.field_name AND vs.kind = 'NONE')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_type_backing p
+                    WHERE p.graph_name = b.graph_name AND p.type_name = f.named_type
+                      AND p.class_name = m.result_element_class AND p.declared_via = 'PRODUCER')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_type_backing held
+                    WHERE held.graph_name = b.graph_name AND held.type_name = f.named_type
+                      AND held.class_name = m.result_element_class AND held.declared_via = 'ACCESSOR'
                       AND held.depth <= ?2))
 UNION
 -- A list @asConnection pages over: graphitron_field restates it as the connection it mints, and

@@ -47,3 +47,24 @@ SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
                       AND cf.field_name = 'pageInfo'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_connection c
                     WHERE c.graph_name = f.graph_name AND c.type_name = f.type_name)
+UNION ALL
+-- A connection over objects or scalars an object holds, at the field: a field reading a member of the
+-- object its parent is handed, the getter taking its arguments or one taking none. The list is finished
+-- where graphitron gets it, and there is no query to cut a page from. One whose elements stand for a
+-- table is keyed on them, and refused beside the results handed over by their keys.
+SELECT c.graph_name, el.source_name, el.source_line, el.source_column,
+       'CONNECTION_UNDER_HANDED_RESULT', CAST(NULL AS VARCHAR), 'occurrence-depth-defects'
+  FROM graphitron_connection_carrier c
+  JOIN graphql_ast_element_entry el ON el.graph_name = c.graph_name AND el.coordinate = c.coordinate
+ WHERE c.graph_name = ?1
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
+                    WHERE tt.graph_name = c.graph_name AND tt.type_name = c.element_type)
+   AND EXISTS (SELECT 1 FROM graphitron_occurrence o
+                 JOIN graphitron_occurrence_source s
+                   ON s.graph_name = o.graph_name AND s.coordinate = o.coordinate AND s.kind = 'OBJECT'
+                WHERE o.graph_name = c.graph_name AND o.element_coordinate = c.coordinate
+                  AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_key k
+                                   WHERE k.graph_name = o.graph_name AND k.coordinate = o.coordinate)
+                  AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer p
+                                   WHERE p.graph_name = o.graph_name AND p.coordinate = o.coordinate
+                                     AND p.kind <> 'SELECT'))

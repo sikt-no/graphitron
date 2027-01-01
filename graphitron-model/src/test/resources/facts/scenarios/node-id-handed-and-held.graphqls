@@ -1,0 +1,25 @@
+# One type returned by a @service handing over film records and held, as a film record, by an object another
+# returns. Its id is that of each record the service hands over, HANDED_NODE_ID, and that of the one record
+# held, NODE_ID; its title is a column of the record in both places.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! }
+type FilmRef { filmRef: ID @nodeId(typeName: "Film"), title: String }
+type Held { film: FilmRef @field(name: "filmRecord") }
+
+type Query {
+  node(id: ID!): Node
+  handed(id: Int!): FilmRef
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
+  held(filmIds: [Int!]!): [Held]
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmsWithActorsService", method: "create"})
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_held_read", rows: """
+  coordinate,              answered_by
+  Query.handed.filmRef,    HANDED_NODE_ID
+  Query.handed.title,      COLUMN
+  Query.held.film,         MEMBER
+  Query.held.film.filmRef, NODE_ID
+  Query.held.film.title,   COLUMN
+  """)
