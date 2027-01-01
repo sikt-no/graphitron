@@ -4,7 +4,10 @@
 -- at its parameter, a row per part of its detail: each id it is about, numbered by how many of the
 -- disabled ids of the graph sort before it, so the parts read in name order, and for the session the
 -- remedy, the build having nothing else to say. The ids that may be disabled are no part of the
--- defect; a reader names them where it renders one. The faults of the <outbox> block itself the
+-- defect; a reader names them where it renders one. A generating run whose <jooqPackage> names no
+-- catalog the graph holds, while a type says @table, is a defect at the package: every such table
+-- is unresolved, and the rule at the @table says nothing where the graph holds no catalog at all.
+-- The faults of the <outbox> block itself the
 -- outbox stage raises, as it judges them. The comment holds no apostrophe, as the rule plan gate counts
 -- bind markers outside quotes over the whole text.
 SELECT r.graph_name,
@@ -55,3 +58,17 @@ SELECT b.graph_name,
   FROM store_graph_outbox_begin b
  WHERE b.graph_name = ?1
    AND b.fields NOT IN ('WITH_OUTBOX', 'EVERY_MUTATION')
+UNION ALL
+SELECT o.graph_name,
+       'jooqPackage',
+       'JOOQ_CATALOG_UNREAD',
+       'configuration',
+       0,
+       o.jooq_package
+  FROM store_graph_output o
+ WHERE o.graph_name = ?1
+   AND EXISTS (SELECT 1 FROM graphitron_table_shaped_type t WHERE t.graph_name = ?1)
+   AND NOT EXISTS (SELECT 1 FROM sql_schema c
+                    WHERE c.catalog_package = o.jooq_package
+                      AND c.source_name IN (SELECT g.source_name FROM store_graph_source g
+                                             WHERE g.graph_name = ?1))

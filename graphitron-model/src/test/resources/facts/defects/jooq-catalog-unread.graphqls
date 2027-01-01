@@ -1,0 +1,27 @@
+# A generating run whose <jooqPackage> names no catalog the graph holds, while a type says @table, is
+# one defect at the package, its detail quoting the package as configured. The @table says nothing of
+# its own: with no catalog behind the graph, the rule at the @table holds that no name is wrong yet,
+# so without this row the run would refuse nothing and generate nothing the type needs.
+
+extend schema @withConfiguration(
+  outputPackage: "com.example.generated",
+  outputJooqPackage: "no.such.catalog",
+  outputDirectory: "/build/generated",
+  outputResourcesDirectory: "/build/resources"
+)
+
+type Film @table(name: "film") { title: String }
+
+type Query { film: Film }
+
+extend schema @expectEquals(relation: "graphitron_configuration_defect", where: "code = 'JOOQ_CATALOG_UNREAD'",
+    rows: """
+  place,         code,                stage
+  <jooqPackage>, JOOQ_CATALOG_UNREAD, configuration
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'JOOQ_CATALOG_UNREAD'",
+    rows: """
+  place,         detail
+  <jooqPackage>, no.such.catalog
+  """)

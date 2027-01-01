@@ -1,0 +1,5 @@
+Reported at the `<jooqPackage>` parameter, not at a place in the schema, the detail quoting the package as configured. Raised on a `generate` or `dev` run whose schema carries `@table`. An error: the build stops.
+
+Every `@table` is resolved against the jOOQ catalog this package roots, read from the classes your build puts on its classpath. When no dependency of your own holds a catalog under the package, there is nothing to resolve a table against, so no table-backed type can be generated. A catalog that reaches the build only as a transitive dependency counts as none, because a build that relies on one breaks when a dependency stops bringing it along. A misspelt package, or a catalog module missing from the dependencies, are the usual causes.
+
+*Next step.* Set `<jooqPackage>` to the package jOOQ generated your catalog under (the one holding `DefaultCatalog`), and declare the module that holds it as a dependency of the module running graphitron. xref:mojo-configuration.adoc[Maven plugin configuration] describes the parameter.

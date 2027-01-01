@@ -578,11 +578,12 @@ public final class RootQuery {
                 // A root select or lookup is minted only for a type with a @table or for an interface or
                 // union with a member on one, the latter read over participants above, and produces the
                 // records of the table its type binds, one or a list: it misses that table only where its
-                // @table resolves no table, which TABLE_UNRESOLVED refuses.
+                // @table resolves no table, which TABLE_UNRESOLVED refuses, or where the graph holds no
+                // catalog at all, which JOOQ_CATALOG_UNREAD refuses at the configured package.
                 throw new IllegalStateException("Graphitron generator bug (root read): the store states "
                     + at.coordinate() + " a read producing " + at.shape() + " of " + at.returnType()
                     + " off no table its type binds, where a root read's type binds the table it reads and"
-                    + " TABLE_UNRESOLVED refuses a @table naming none");
+                    + " TABLE_UNRESOLVED refuses a @table naming none, JOOQ_CATALOG_UNREAD a graph holding no catalog");
             }
             // A read across a tenant's tables and global ones, and a tenant's read no route reaches, have
             // no connection, which the store refuses as TENANT_READ_ACROSS_SCOPES and UNROUTED_ROOT_READ.

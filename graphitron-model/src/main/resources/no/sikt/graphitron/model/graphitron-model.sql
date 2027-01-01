@@ -8656,14 +8656,14 @@ CREATE TABLE graphitron_configuration_defect (
     REFERENCES graphitron_defect (graph_name, place, code, stage, kind) ON DELETE CASCADE,
   FOREIGN KEY (code) REFERENCES graphitron_defect_type (code),
   CHECK (parameter IN ('tenantColumn', 'disabledRules', 'sessionState', 'outboxTarget', 'outboxPayload',
-                       'outboxBeginPayload', 'outboxBeginFields'))
+                       'outboxBeginPayload', 'outboxBeginFields', 'jooqPackage'))
 );
 COMMENT ON TABLE graphitron_configuration_defect IS 'One defect in a graph''s configuration, at the configuration parameter it is about, under the rule and the stage that raised it. For example <tenantColumn>film_idd</tenantColumn> matching no column of the graph''s catalogs is a TENANT_COLUMN_UNMATCHED row at tenantColumn, and a build with no <sessionState> block a SESSION_STATE_MISSING row at sessionState; a configuration with nothing wrong has no row.';
 COMMENT ON COLUMN graphitron_configuration_defect.graph_name IS 'the graph whose configuration it is';
-COMMENT ON COLUMN graphitron_configuration_defect.parameter IS 'the configuration parameter the defect is about, as the plugin''s reference names it: tenantColumn, disabledRules (the <lint> block''s), sessionState, or an element of the <outbox> block, outboxTarget (its target, reported at the block itself), outboxPayload (its <payload>), outboxBeginPayload (its <begin><payload>) or outboxBeginFields (its <begin><fields>); with the graph, the code and the stage, the key';
+COMMENT ON COLUMN graphitron_configuration_defect.parameter IS 'the configuration parameter the defect is about, as the plugin''s reference names it: tenantColumn, disabledRules (the <lint> block''s), sessionState, jooqPackage, or an element of the <outbox> block, outboxTarget (its target, reported at the block itself), outboxPayload (its <payload>), outboxBeginPayload (its <begin><payload>) or outboxBeginFields (its <begin><fields>); with the graph, the code and the stage, the key';
 COMMENT ON COLUMN graphitron_configuration_defect.code IS 'which defect, a graphitron_defect_type key';
-COMMENT ON COLUMN graphitron_configuration_defect.stage IS 'the stage that raised it, tenant-columns for the tenant column''s, configuration for the lint block''s, the session''s and <begin><fields>, and outbox for the <outbox> block''s faults under EVERY_MUTATION, held to meta_stage through the foreign key into graphitron_defect';
-COMMENT ON COLUMN graphitron_configuration_defect.place IS 'the place graphitron_defect states, the parameter as an author finds it in a build file, nested as the build file nests it: <tenantColumn>, <lint><disabledRules>, <sessionState>, <outbox>, <outbox><payload>, <outbox><begin><payload> or <outbox><begin><fields>. Generated, so nothing writes it';
+COMMENT ON COLUMN graphitron_configuration_defect.stage IS 'the stage that raised it, tenant-columns for the tenant column''s, configuration for the lint block''s, the session''s, the jOOQ package''s and <begin><fields>, and outbox for the <outbox> block''s faults under EVERY_MUTATION, held to meta_stage through the foreign key into graphitron_defect';
+COMMENT ON COLUMN graphitron_configuration_defect.place IS 'the place graphitron_defect states, the parameter as an author finds it in a build file, nested as the build file nests it: <tenantColumn>, <lint><disabledRules>, <sessionState>, <jooqPackage>, <outbox>, <outbox><payload>, <outbox><begin><payload> or <outbox><begin><fields>. Generated, so nothing writes it';
 COMMENT ON COLUMN graphitron_configuration_defect.kind IS 'always CONFIGURATION, the subtype of graphitron_defect this relation is, pinned so the foreign key holds the row to a defect of that kind. Generated, so nothing writes it';
 
 -- The warnings a graph's <lint> block silences by their code, decided once: the entry defects'
@@ -16975,6 +16975,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('outbox', 'node-key-columns'),
   ('outbox', 'nodes'),
   ('outbox', 'occurrence-bindings'),
+  ('configuration', 'table-types'),
   ('path-claims', 'directive-applications'),
   ('path-claims', 'field-targets'),
   ('path-claims', 'tenant-columns'),
@@ -18702,6 +18703,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'The <lint><disabledRules> block names an id that is neither a lint rule nor a defect code, so it silences nothing: correct the id or remove it.'),
   ('DISABLED_RULE_NAMES_ERROR', 'error', 'GRAPHITRON', 'GRAPHITRON_DISABLED_RULE_NAMES_ERROR',
    'The <lint><disabledRules> block names an error''s code, and an error stops the build whatever the configuration says: remove the id and fix what the error reports.'),
+  ('JOOQ_CATALOG_UNREAD', 'error', 'GRAPHITRON', 'GRAPHITRON_JOOQ_CATALOG_UNREAD',
+   'The configured <jooqPackage> names no jOOQ catalog on the project''s classpath, so no @table resolves: correct the package, or add the module holding the generated catalog as a dependency.'),
   ('SESSION_STATE_MISSING', 'warning', 'GRAPHITRON', 'GRAPHITRON_SESSION_STATE_MISSING',
    'The build declares no <sessionState>, so the generated API sets no per-request database identity and the database cannot enforce per-caller row access unless the connection source sets one.'),
   ('ASSERT_TYPE_ELEMENT_NOT_GENERATED', 'error', 'GRAPHITRON', 'GRAPHITRON_ASSERT_TYPE_ELEMENT_NOT_GENERATED',

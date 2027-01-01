@@ -864,8 +864,11 @@ class DevMojoTest {
             type Film @table(name: "film") { title: String }
             type Query { film: Film }
             """);
-        var ctx = jooqContextFor(basedir, schema).withClasspathRoots(
-            List.of(no.sikt.graphitron.model.config.ClasspathEntry.project(catalogClasses(basedir.resolve("classes")))));
+        // The copy is what both rounds read classes from; the catalog itself is read from the entry
+        // the loader finds its DefaultCatalog in, the test classpath's own, so that entry is named too.
+        var ctx = jooqContextFor(basedir, schema).withClasspathRoots(List.of(
+            no.sikt.graphitron.model.config.ClasspathEntry.project(catalogClasses(basedir.resolve("classes"))),
+            no.sikt.graphitron.model.config.ClasspathEntry.project(catalogLocation())));
 
         try (var store = FactStores.inMemory()) {
             var mojo = new DevMojo();
@@ -916,8 +919,7 @@ class DevMojoTest {
      * classes, nested {@code $...Path} classes among them, without the rest of the jar they ship in.
      */
     private static Path catalogClasses(Path target) throws Exception {
-        var location = Path.of(no.sikt.graphitron.rewrite.test.jooq.DefaultCatalog.class
-            .getProtectionDomain().getCodeSource().getLocation().toURI());
+        var location = catalogLocation();
         var catalog = "no/sikt/graphitron/rewrite/test/jooq";
         if (Files.isDirectory(location)) {
             copyTree(location.resolve(catalog), target.resolve(catalog));
@@ -927,6 +929,12 @@ class DevMojoTest {
             }
         }
         return target;
+    }
+
+    /** The classpath entry the test catalog ships in: its jar, or its classes directory. */
+    private static Path catalogLocation() throws Exception {
+        return Path.of(no.sikt.graphitron.rewrite.test.jooq.DefaultCatalog.class
+            .getProtectionDomain().getCodeSource().getLocation().toURI());
     }
 
     private static void copyTree(Path from, Path to) throws java.io.IOException {

@@ -9,7 +9,7 @@ extend schema @withConfiguration(
   supergraph: "catalogue",
   tenantColumn: "film_id",
   outputPackage: "com.example.generated",
-  outputJooqPackage: "com.example.jooq",
+  outputJooqPackage: "no.sikt.graphitron.rewrite.test.jooq",
   outputDirectory: "/build/generated",
   outputResourcesDirectory: "/build/resources",
   lintExcludedTypes: ["Legacy*", "*Internal"],
@@ -25,8 +25,8 @@ extend schema @expectEquals(relation: "store_graph_supergraph", rows: """
   """)
 
 extend schema @expectEquals(relation: "store_graph_output", rows: """
-  output_package,        jooq_package,     output_directory, resources_directory
-  com.example.generated, com.example.jooq, /build/generated, /build/resources
+  output_package,        jooq_package,                         output_directory, resources_directory
+  com.example.generated, no.sikt.graphitron.rewrite.test.jooq, /build/generated, /build/resources
   """)
 
 extend schema @expectEquals(relation: "store_graph_tenant_column", rows: """
@@ -50,7 +50,7 @@ extend schema @expectEquals(relation: "store_graph_session_handle", rows: """
   com.example.Identity
   """)
 
-# Nothing here is wrong: the tenant column names one integer column on each table carrying it, a
-# session is supplied and nothing is disabled, so the configuration has no defect. The
+# Nothing here is wrong: the tenant column names one integer column on each table carrying it, the
+# jOOQ package names the catalog the graph holds, a session is supplied and nothing is disabled, so the configuration has no defect. The
 # configuration-defect documents are this one misconfigured.
 extend schema @assertEmpty(relation: "graphitron_configuration_defect")

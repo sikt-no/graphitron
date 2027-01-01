@@ -1,0 +1,15 @@
+# The near miss of jooq-catalog-unread: the same schema against the configured catalog the graph
+# holds draws no defect at the package.
+
+extend schema @withConfiguration(
+  outputPackage: "com.example.generated",
+  outputJooqPackage: "no.sikt.graphitron.rewrite.test.jooq",
+  outputDirectory: "/build/generated",
+  outputResourcesDirectory: "/build/resources"
+)
+
+type Film @table(name: "film") { title: String }
+
+type Query { film: Film }
+
+extend schema @assertEmpty(relation: "graphitron_configuration_defect", where: "code = 'JOOQ_CATALOG_UNREAD'")
