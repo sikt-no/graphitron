@@ -2537,6 +2537,32 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       are refused for the first time. The walk's comparison of a GraphQL enum's values with a Java
       enum's constants is deleted, `WireCoercionError.EnumConstantDivergence` and `EnumValidation.Mismatch` with it, and
       a child `@routine`'s enum parameter, which the walk deferred, generates.
+      Tenants, R876 C's, censused at `bee752574e`, each site tried on a small schema through the
+      store, ruled by Alf on 2027-01-01: done but for what is named below. `TENANT_ROUTES_NOTHING`
+      is widened to a `@tenantFanOut` in a build with no tenant column and on a read of a global
+      table's rows; `TENANT_FAN_OUT_TENANT_FIXED` refuses a fanned read whose own required value
+      names its tenant; `@defaultTenant` is no longer declared. A read of a tenant's table and a
+      global one under a tenant's row, which the walk refused as cross-scope, and a marker on an
+      interface's field generate, each shown by an execution test. The walk's unread declined
+      readings, its tenant-column conflict and its marker table are deleted. Left: a marker under a
+      fanned or tenant-bound ancestor, the node below; a marker on a field of a nesting type or a
+      class- or record-backed parent, which the store accepts but `FrameEmitter` cannot scatter
+      ("a scattered child is loaded by its parent's row"), the walk refusing it until the emitter
+      does; a `$session` condition on or under a fanned field, deferred
+      (`validateSessionConditionsUnderFanOut`) until the fan-out emitter reads the store; and the
+      unrouted and optional-only rejections of the fold, covered by `UNROUTED_ROOT_READ`,
+      `UNROUTED_CHILD` and `TENANT_SLOTS_OPTIONAL_ONLY` but interleaved with the arms its tests
+      pin, which go with the fold.
+    * **A fan-out under a fixed tenant is refused by the store** `open`, held by no session. A
+      `@tenantFanOut` below a field that already fixes the tenant (a required argument naming it, a
+      routed `_entities` entry, another fanned field, a root bound on any one of the paths reaching
+      the type) fans out over nothing, and `TENANT_FAN_OUT_TENANT_FIXED` is to say so, as it says
+      it for a read's own required value (Alf, 2027-01-01: "B. ok"). It is not an occurrence's
+      fact: `Film.inventories` is one occurrence however `Film` is reached. What is missing is a
+      stored fact at type grain, the types reached below a field that fans out or fixes the
+      tenant, written upstream of the rule that reads it rather than folded inside it. Until it is
+      stated the walk keeps `TenantBindingIndex`'s any-path folds (`anyFannedAncestor`,
+      `anyBoundAncestor`) and their two refusals.
     * **The walk's dead refusals are deleted** `done`, held by R876 C (Alf, 2026-12-29: "C kan ta de
       døde avvisningene"), which deleted 37 of the walk's 44 duplicated refusals in `e9178027ec` and
       `91ebcbcb46` and keeps seven with grounds. Weakest grounds first:
