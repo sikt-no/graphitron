@@ -1143,17 +1143,30 @@ consider an sql query a private thing and each emitter should have its own").
     and every `emitEvery` call in the generator's tests found the two sets equal. Landed as
     `refactor`: `ProjectionQuery.live` answers the units whose type holds a row, read by the
     generator, `PlanCompileGraph` (which no longer renders), `TestSchemaHelper` and
-    `ProjectionRenderTestSupport`; `ProjectionQuery.reaches`, `NODE_DISPATCH`, `ENTITY_DISPATCH`, the
+    `ProjectionRenderTestSupport` (since gone); `ProjectionQuery.reaches`, `NODE_DISPATCH`, `ENTITY_DISPATCH`, the
     fixed point and the four copies of its intersection are gone, net -155. Liveness is pinned as
     `graphitron_result_table` rows in `scenarios/result-node-dispatch` and
     `scenarios/type-schema-reach-entity`. The node's last clause, a live unit that cannot be emitted
-    refused at `validate`, is not done: its one reason an accepted schema reaches is
-    `CHILD_PRODUCER_COLUMNS`, which waits on whether the store takes or refuses that shape.
-  * **The projection render tests are counted by the inline-capture gate** `open` (R1228 session's,
-    filed 2026-12-31, the architect's). `ProjectionRenderTestSupport.renderProjections` captures
-    inline SDL through `TestSchemaHelper.withStoreOver` for some 15 walk-era pipeline tests, counted
-    once by `InlineCaptures`. Either the wrapper joins `InlineCaptures.ARMS` or the subjects move onto
-    fact documents; the ceiling is not raised.
+    refused at `validate`, followed on 2027-01-01: Alf ruled "We refuse without pk", R1274's session
+    had already landed the refusal as `KEY_TABLE_WITHOUT_PRIMARY_KEY`, and `Reason.CHILD_PRODUCER_COLUMNS`
+    became an invariant throw naming that defect, reached by no accepted scenario.
+  * **The projection render tests read the fact documents** `done` (R1228 session's, filed
+    2026-12-31 as "The projection render tests are counted by the inline-capture gate", the
+    architect's; Alf, 2027-01-01: "Let's move tests to fact docs."; landed 2027-01-01).
+    `ProjectionRenderTestSupport.renderProjections` captured inline SDL for 17 sites behind some 25
+    walk-era pipeline tests, asserting rendered source with string `contains`, which the testing page
+    bans. Triaged per the fact-documents procedure, a separate agent reviewing coverage: the parent
+    key columns of split, lookup, pivot and discriminated children are `graphitron_occurrence_source_key_column`
+    claims (`inline-list-lookup-key`, `pivot-read`, `discriminated-child-connection`, new
+    `discriminated-child-key`); a column down two key hops, a list filter input, a converted `[ID!]`
+    argument and a node id beside an override `@condition` are claims in `projection-unit`,
+    `inline-read-narrowing` and `column-conversion`; new `node-id-key-column-beside-field` with an
+    execution case that the packed column is projected once; `ProjectionQueryUnitTest` reads which
+    types get a unit; the rest were deleted as duplicates, each citing its cover
+    (`ProjectionEmitterExecutionTest`, the example's `GeneratedSourcesLintTest` and
+    `MultiSchemaQueryTest`). `TablePipelineTest`, `CorrelationKeyArmPipelineTest`,
+    `DunderFreeEmissionPipelineTest`, `ProjectionRenderTestSupport`, the three-argument
+    `withStoreOver` and the arm assertion helpers are gone; the inline-capture ceiling is 58, from 60.
   * **The participant reference reads its owner from the store** `open` (R1228 session's, filed
     2026-12-31). `ParticipantColumnReferenceField` carries `aliasOwner` and `aliasScope`; when its
     fetcher reads the arm's owner from the store (`ProjectionQuery.aliasOwnerName`), the two
@@ -1949,7 +1962,9 @@ consider an sql query a private thing and each emitter should have its own").
       delete the three together with their documents as the exclusion relation empties; the voucher
       example is reached only beside `VOUCHER_GUARD_WITHOUT_ACCEPT` and `VOUCHER_ACCEPT_UNGUARDED`.
       Whether any valid schema still reaches `ProjectionEmitter`'s `CHILD_PRODUCER_COLUMNS` for a
-      source with no primary key is for the census too; its javadoc names that cause. The census (2027-01-01, every fact
+      source with no primary key is for the census too; its javadoc names that cause. Answered
+      (2027-01-01): none does, and the reason is now an invariant throw naming
+      `KEY_TABLE_WITHOUT_PRIMARY_KEY`. The census (2027-01-01, every fact
       document's store read at once, and the example) finds no handed record and no source over
       several tables among the `KEY` rows: a child of an interface or union over several tables is
       read per participant, one table each, and none reaches `KEY`. Every `KEY` row in the corpus is
