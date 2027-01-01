@@ -18992,6 +18992,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A @tenantFanOut marks a field returning an interface or a union, whose participants are not read once per tenant the request may see yet. Fan out a field returning an object type with a table.'),
   ('TENANT_FAN_OUT_NOT_A_LIST', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_FAN_OUT_NOT_A_LIST',
    'A @tenantFanOut marks a field returning one object: the marker joins the rows of every tenant the request may see into one list, so the field must return a list. Return a list, or remove the marker.'),
+  ('TENANT_FAN_OUT_TENANT_FIXED', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_FAN_OUT_TENANT_FIXED',
+   'A @tenantFanOut marks a read one of whose own arguments or input fields names its tenant in every request, as a required value or a required list of them: the read runs on the tenants the value names and never on the rest, so it fans out over nothing. Remove the marker, or make the value optional, which narrows the fan-out when it is given.'),
   ('SESSION_PROJECTION_PATH_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_SESSION_PROJECTION_PATH_UNSUPPORTED',
    'A table-bound type whose fields read the session through a @condition is selected by a node fetcher, the entity dispatch or the fetch of a multi-table or discriminated interface or union, and the generated read of a type whose projection reads the session does not hand it the connection yet on this path: reach the type through a field returning it, or read the session-reading field by a query of its own.'),
   ('TENANT_SITE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_SITE_UNSUPPORTED',

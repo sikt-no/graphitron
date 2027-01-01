@@ -1038,14 +1038,10 @@ public record TenantBindingIndex(
                 case Reading.Guaranteed guaranteed -> guaranteed.slots();
                 case Reading.Conditional conditional -> conditional.slots();
             };
-            var required = slots.stream().filter(TenantBinding.BoundSlot::required).toList();
-            if (!required.isEmpty()) {
-                return rejectFanOut(coordinate, List.of(BuildContext.DIR_TENANT_FAN_OUT),
-                    "'" + coordinate + "' already binds the tenant column through the non-null "
-                        + required.stream().map(TenantBinding.BoundSlot::slotName).distinct()
-                            .collect(java.util.stream.Collectors.joining(", "))
-                        + ": the tenant is already divined, and fanning would contradict it."
-                        + " Remove the directive or the binding argument.");
+            if (slots.stream().anyMatch(TenantBinding.BoundSlot::required)) {
+                throw new IllegalStateException("'" + coordinate + "' fans out a read its own required"
+                    + " values name the tenant of, which the store refuses as TENANT_FAN_OUT_TENANT_FIXED"
+                    + " before the walk reads it");
             }
             if (anyFannedAncestor(coord.getTypeName())) {
                 return rejectFanOut(coordinate, List.of(BuildContext.DIR_TENANT_FAN_OUT),

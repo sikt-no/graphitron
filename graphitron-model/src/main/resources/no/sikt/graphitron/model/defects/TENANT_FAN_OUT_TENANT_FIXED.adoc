@@ -1,0 +1,5 @@
+Reported at the `@tenantFanOut` on a read, at the root or under an object, one of whose own arguments or input fields names its tenant in every request: a required value bound to the tenant column, or a required list of them. The detail names that argument or input field.
+
+xref:directives/tenantFanOut.adoc[`@tenantFanOut`] reads every tenant the request may see. A value every request must give already says which tenants the read runs on, so the marker would fan out over nothing.
+
+*Instead.* Remove the marker to read the tenant the value names, or make the value optional: given, it narrows the fan-out to the tenants it names; left out, the read fans out over every tenant the request may see.

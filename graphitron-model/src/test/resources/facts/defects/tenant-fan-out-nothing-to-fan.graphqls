@@ -1,9 +1,15 @@
 # @tenantFanOut where the read has nothing to fan out over, under the tenant column film_id. A read of
 # a table no tenant column scopes is answered from the default source whatever tenant asks, so
 # Query.languagesEverywhere and Customer.rentalsEverywhere are refused as routing nothing, naming the
-# global table.
+# global table. A read one of whose own values names its tenant in every request runs on the tenants
+# that value names and never on the rest: Query.filmsOfOne (a required filmId), Query.filmsOfSome (a
+# required list of them), Query.filmsOfInput (a required filmId in a required input) and
+# Language.filmsOfOne (a fanned child's own required filmId) are refused as having their tenant fixed,
+# naming the value.
 #
-# The near miss draws nothing: Language.films reads a tenant's rows from a global parent.
+# The near misses draw neither: Query.filmsNarrowed takes an optional filmId, and
+# Query.filmsOfOptionalInput a required filmId in an input that may be left out, each narrowing the
+# fan-out when given; Language.films reads a tenant's rows from a global parent.
 
 extend schema @withConfiguration(tenantColumn: "film_id")
 
@@ -18,24 +24,41 @@ type Customer @table(name: "customer") {
 type Language @table(name: "language") {
   name: String
   films: [Film] @reference(path: [{key: "film_language_id_fkey"}]) @tenantFanOut
+  filmsOfOne(filmId: Int! @field(name: "film_id")): [Film]
+    @reference(path: [{key: "film_language_id_fkey"}]) @tenantFanOut
 }
+
+input FilmIdFilter { filmId: Int! @field(name: "film_id") }
 
 type Query {
   languages: [Language!]!
   customers: [Customer!]!
   languagesEverywhere: [Language!]! @tenantFanOut
+  filmsOfOne(filmId: Int! @field(name: "film_id")): [Film] @tenantFanOut
+  filmsOfSome(filmIds: [Int!]! @field(name: "film_id")): [Film] @tenantFanOut
+  filmsNarrowed(filmId: Int @field(name: "film_id")): [Film] @tenantFanOut
+  filmsOfInput(filter: FilmIdFilter!): [Film] @tenantFanOut
+  filmsOfOptionalInput(filter: FilmIdFilter): [Film] @tenantFanOut
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
-    where: "code IN ('TENANT_ROUTES_NOTHING')", rows: """
-  code,                  coordinate
-  TENANT_ROUTES_NOTHING, Query.languagesEverywhere
-  TENANT_ROUTES_NOTHING, Customer.rentalsEverywhere
+    where: "code IN ('TENANT_ROUTES_NOTHING', 'TENANT_FAN_OUT_TENANT_FIXED')", rows: """
+  code,                        coordinate
+  TENANT_ROUTES_NOTHING,       Query.languagesEverywhere
+  TENANT_ROUTES_NOTHING,       Customer.rentalsEverywhere
+  TENANT_FAN_OUT_TENANT_FIXED, Query.filmsOfOne
+  TENANT_FAN_OUT_TENANT_FIXED, Query.filmsOfSome
+  TENANT_FAN_OUT_TENANT_FIXED, Query.filmsOfInput
+  TENANT_FAN_OUT_TENANT_FIXED, Language.filmsOfOne
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail",
-    where: "code IN ('TENANT_ROUTES_NOTHING')", rows: """
-  code,                  detail
-  TENANT_ROUTES_NOTHING, language
-  TENANT_ROUTES_NOTHING, rental
+    where: "code IN ('TENANT_ROUTES_NOTHING', 'TENANT_FAN_OUT_TENANT_FIXED')", rows: """
+  code,                        detail
+  TENANT_ROUTES_NOTHING,       language
+  TENANT_ROUTES_NOTHING,       rental
+  TENANT_FAN_OUT_TENANT_FIXED, Query.filmsOfOne(filmId:)
+  TENANT_FAN_OUT_TENANT_FIXED, Query.filmsOfSome(filmIds:)
+  TENANT_FAN_OUT_TENANT_FIXED, FilmIdFilter.filmId
+  TENANT_FAN_OUT_TENANT_FIXED, Language.filmsOfOne(filmId:)
   """)

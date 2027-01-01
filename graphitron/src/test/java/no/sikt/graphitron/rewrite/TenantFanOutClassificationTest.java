@@ -199,19 +199,6 @@ class TenantFanOutClassificationTest {
     }
 
     @Test
-    void markerOnFieldAlreadyBindingTheTenantColumnRejects() {
-        var schema = build("""
-            type Film @table(name: "film") { title: String }
-            type Query {
-                films(filmId: Int! @field(name: "film_id")): [Film!]! @tenantFanOut
-            }
-            """);
-
-        assertFanOutRejection(schema, "Query.films",
-            "the tenant is already divined", "tenantFanOut");
-    }
-
-    @Test
     void markerUnderTenantBoundAncestorRejects() {
         var schema = build("""
             type Film @table(name: "film") {
