@@ -2,7 +2,7 @@
 -- graphitron_entry_defect.
 -- The occurrence-participants stage's own defects: a @service whose participants are told apart other
 -- than by one column of one shared table, and participants told apart by their tables whose tables the
--- combined read cannot key alike, at the field. The detail names the participant. Two participants on
+-- combined read cannot key alike, or one of which has no table, at the field. The detail names the participant. Two participants on
 -- one table nothing tells apart are the table-types stage's PARTICIPANTS_SHARE_A_TABLE, at the union or
 -- interface; Node, the one container it does not refuse, is read only by node fetchers.
 -- A participant of a @service's target that a discriminator does not tell apart on the shared table,
@@ -23,6 +23,37 @@ SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
                 WHERE dp.graph_name = p.graph_name AND dp.coordinate = p.coordinate
                   AND dp.recognized_by = 'DISCRIMINATOR')
+UNION ALL
+-- A member with no @table of a union or an interface whose other members' rows the field reads from
+-- their tables, at the field, naming the member: no row is ever it, so the field never answers it. Not
+-- at a node fetcher, where Node is every node's contract, nor at a @service, which answers a member by
+-- the record it returns. A member of @error is an error and never a row, judged where a field lists
+-- errors; one writing a @table that names none is the table's to refuse, and one of an interface
+-- writing @discriminate TABLE_INTERFACE_PARTICIPANT_UNBOUND's. An interface implementing the one returned
+-- is no type a row has.
+SELECT DISTINCT o.graph_name, d.source_name, d.source_line, d.source_column,
+       'PARTICIPANT_WITHOUT_TABLE', m.member_type_name, 'occurrence-participants'
+  FROM graphitron_occurrence o
+  JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+  JOIN graphitron_field_target ft
+    ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
+  JOIN graphitron_type_member m ON m.graph_name = ft.graph_name AND m.container_name = ft.target_type_name
+  JOIN graphitron_type mt ON mt.graph_name = m.graph_name AND mt.type_name = m.member_type_name AND mt.kind = 'OBJECT'
+  JOIN graphql_ast_field_definition_entry d
+    ON d.graph_name = f.graph_name AND d.type_name = f.type_name AND d.name = f.field_name
+  LEFT JOIN graphitron_producer pr
+    ON pr.graph_name = f.graph_name AND pr.type_name = f.type_name AND pr.field_name = f.field_name
+ WHERE o.graph_name = ?1 AND o.kind = 'FIELD'
+   AND EXISTS (SELECT 1 FROM graphitron_occurrence_participant p
+                WHERE p.graph_name = o.graph_name AND p.coordinate = o.coordinate)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application a
+                    WHERE a.graph_name = m.graph_name AND a.coordinate = m.member_type_name
+                      AND a.directive_name IN ('table', 'error'))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application a
+                    WHERE a.graph_name = m.graph_name AND a.coordinate = m.container_name
+                      AND a.directive_name = 'discriminate')
+   AND NOT (pr.kind = 'LOOKUP' AND f.named_type = 'Node')
+   AND (pr.kind IS NULL OR pr.kind <> 'SERVICE')
 UNION ALL
 -- A participant told apart by its table, on a table with no primary key: the combined read keys each
 -- participant's rows by their table's primary key, ordering and handing each row to its type by it,

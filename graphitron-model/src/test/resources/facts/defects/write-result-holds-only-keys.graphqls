@@ -62,3 +62,48 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   code,                         coordinate
   WRITE_RESULT_HOLDS_ONLY_KEYS, Holder.note
   """)
+
+# A payload a @service hands back as an object of a class and an update returns too. Its label is read
+# off that object under the @service and off nothing under the update, so it is refused, while film is
+# the object's member in one place and the written row re-read by its key in the other.
+type FilmKeySummary { label: String film: Film }
+
+extend type Query {
+  summaries: [FilmKeySummary!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmKeySummaryService", method: "summaries"})
+}
+
+extend type Mutation {
+  updateFilmSummary(title: String): FilmKeySummary @mutation(typeName: UPDATE, table: "film")
+}
+
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,                         coordinate
+  WRITE_RESULT_HOLDS_ONLY_KEYS, FilmKeySummary.label
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
+  code,                         coordinate
+  WRITE_RESULT_HOLDS_ONLY_KEYS, FilmKeySummary.film
+  """)
+
+# The same of a type that is a row nested under one a statement selects as well: Film.echo, an update's
+# result and a @service's object. Its description is read off each of them but the update's.
+type FilmEcho { description: String }
+
+extend type Film { echo: FilmEcho }
+
+extend type Query {
+  echo(filmId: Int): FilmEchoHolder
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmBlurbHolderService", method: "byId"})
+}
+type FilmEchoHolder { blurb: FilmEcho }
+
+extend type Mutation {
+  updateFilmEcho(title: String): FilmEcho @mutation(typeName: UPDATE, table: "film")
+}
+
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,                         coordinate
+  WRITE_RESULT_HOLDS_ONLY_KEYS, FilmEcho.description
+  """)

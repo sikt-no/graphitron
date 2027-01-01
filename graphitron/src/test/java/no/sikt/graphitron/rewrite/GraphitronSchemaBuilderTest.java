@@ -2005,21 +2005,6 @@ class GraphitronSchemaBuilderTest {
             @Override public Set<Class<?>> variants() { return Set.of(InterfaceType.class); }
         },
 
-        // A field returning a union is the store's whole. This enum keeps the union-with-nesting
-        // rejection case below.
-
-        UNION_WITH_NESTING_MEMBER(
-            "union with a nesting-type member (no @table) → union classified as UnclassifiedType",
-            """
-            type Film @table(name: "film") { title: String }
-            type DatePeriod { fraDato: String @field(name: "DATO_FRA") }
-            union MediaOrPeriod = Film | DatePeriod
-            type Query { film: Film mp: MediaOrPeriod }
-            """,
-            schema -> assertThat(schema.type("MediaOrPeriod")).isInstanceOf(UnclassifiedType.class)) {
-            @Override public Set<Class<?>> variants() { return Set.of(); }
-        },
-
         TABLE_INTERFACE_TYPE(
             "@table+@discriminate interface → TableInterfaceType with discriminator and participants",
             """

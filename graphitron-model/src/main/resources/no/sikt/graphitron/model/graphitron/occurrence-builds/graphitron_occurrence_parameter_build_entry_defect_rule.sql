@@ -1,7 +1,7 @@
 -- Parameter build defect rule: the rows the occurrence-builds stage writes into
--- graphitron_entry_defect. For example a @service or a @condition parameter taking an input object as
+-- graphitron_entry_defect. For example a @service, a @condition or a getter's parameter taking an input object as
 -- the map graphql-java delivers gives one INPUT_AS_MAP row at the argument.
--- A parameter of a @service's or a @condition's call, or a member of a class either builds, taking an
+-- A parameter of a @service's, a @condition's or a getter's call, or a member of a class either builds, taking an
 -- input object as the map graphql-java delivers, as Object, or as a list or set of either: what
 -- arrives is judged by graphitron_occurrence_value_slot, whose element class is the place's with its
 -- container peeled off, and a map has no members to check against the input object, so the place
@@ -25,7 +25,7 @@ SELECT el.graph_name,
     ON it.graph_name = vs.graph_name AND it.coordinate = vs.coordinate AND it.type_kind = 'INPUT_OBJECT'
   JOIN graphitron_occurrence o ON o.graph_name = vs.graph_name AND o.coordinate = vs.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
- WHERE vs.graph_name = ?1 AND vs.kind = 'PARAMETER' AND vs.stated_by IN ('SERVICE', 'CONDITION')
+ WHERE vs.graph_name = ?1 AND vs.kind = 'PARAMETER' AND vs.stated_by IN ('SERVICE', 'CONDITION', 'GETTER')
    AND vs.element_class IN ('java.util.Map', 'java.lang.Object')
  GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
 UNION ALL

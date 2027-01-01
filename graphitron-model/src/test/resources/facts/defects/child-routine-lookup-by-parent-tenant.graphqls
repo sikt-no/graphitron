@@ -1,0 +1,29 @@
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+# A child @routine that takes a @lookupKey under a tenant's row, with neither @splitQuery nor
+# @tenantFanOut written. Film's rows are a tenant's, so a child of theirs runs on the connection the
+# parent's row names with nothing written for it, and it is ROUTINE_LOOKUP_DEFERRED as
+# child-routine-lookup-per-tenant's are: of a list of keys and of one. The near miss, Film.related, has
+# no @lookupKey and draws nothing. Query.films names the tenant its films are of.
+
+type Film @table(name: "film") {
+  title: String
+  byKeys(minLength: Int!, filmId: [Int!]! @lookupKey @field(name: "film_id")): [Film]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.film_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+  byKey(minLength: Int!, filmId: Int! @lookupKey @field(name: "film_id")): Film
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.film_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+  related(minLength: Int!): [Film!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.film_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+    @defaultOrder(primaryKey: true)
+}
+
+type Query { films(filmId: Int! @field(name: "film_id")): [Film!]! @defaultOrder(primaryKey: true) }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                    coordinate
+  ROUTINE_LOOKUP_DEFERRED, Film.byKeys
+  ROUTINE_LOOKUP_DEFERRED, Film.byKey
+  """)

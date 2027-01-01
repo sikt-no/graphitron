@@ -28,7 +28,7 @@ class OutboxPipelineTest {
         type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
         input FilmInput { title: String! @field(name: "title") }
         input FilmKey { filmId: Int! @field(name: "film_id") }
-        type Query { dummy: String }
+        type Query { films: [Film] }
         type Mutation {
             createFilm(in: FilmInput!): Film
                 @mutation(typeName: INSERT)
@@ -106,7 +106,7 @@ class OutboxPipelineTest {
         var sdl = """
             type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
             input FilmInput { title: String! @field(name: "title") }
-            type Query { dummy: String }
+            type Query { films: [Film] }
             type Mutation {
                 createFilm(in: FilmInput!): Film
                     @mutation(typeName: INSERT)

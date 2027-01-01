@@ -1,0 +1,60 @@
+# A field reading a union or an interface from tables with a member with no @table, which no row is:
+# PARTICIPANT_WITHOUT_TABLE at the field, the detail naming the member, for a union and an interface
+# alike, at the root, Query.any and Query.dated, and below it, City.near. Query.one, one value over one
+# table and a plain type, is refused the same.
+# The near misses draw nothing of it: Query.handed, whose rows a @service returns, each answered by the
+# record it is; Query.node, which answers by the id's type id; Query.titled, whose interface another
+# interface implements; Stored, which no field returns; and Query.failing, whose member is an @error,
+# ERRORS_FIELD_MIXED_MEMBERS's to refuse.
+
+interface Node { id: ID! }
+interface Dated { lastUpdate: String }
+interface Titled { title: String }
+interface Subtitled implements Titled { title: String }
+interface Stored { title: String }
+
+type Film implements Node & Dated & Titled & Stored @table(name: "film") @node {
+  id: ID!
+  title: String
+  lastUpdate: String @field(name: "last_update")
+}
+type Actor implements Dated @table(name: "actor") { lastUpdate: String @field(name: "last_update") }
+type Address @table(name: "address") { district: String }
+type Country @table(name: "country") { name: String @field(name: "country") }
+type City @table(name: "city") { near: [Near!]! }
+
+type Note implements Dated { lastUpdate: String }
+type Shelf implements Stored { title: String }
+type Draft implements Node { id: ID! }
+type Mistake @error(handlers: [{handler: DATABASE}]) { path: [String!]! message: String! }
+
+union Any = Film | Actor | Note
+union Near = Address | Country | Note
+union One = Film | Note
+union Failing = Film | Actor | Mistake
+union Handed = Film | Note
+
+type Query {
+  node(id: ID!): Node
+  any: [Any!]!
+  dated: [Dated!]!
+  one(filmId: Int! @field(name: "film_id") @lookupKey): One
+  cities: [City!]!
+  titled: [Titled!]!
+  failing: [Failing!]!
+  handed(ids: [Int!]!): [Handed]
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'PARTICIPANT_WITHOUT_TABLE'", rows: """
+  code,                      coordinate
+  PARTICIPANT_WITHOUT_TABLE, City.near
+  PARTICIPANT_WITHOUT_TABLE, Query.any
+  PARTICIPANT_WITHOUT_TABLE, Query.dated
+  PARTICIPANT_WITHOUT_TABLE, Query.one
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'PARTICIPANT_WITHOUT_TABLE'", rows: """
+  code,                      detail
+  PARTICIPANT_WITHOUT_TABLE, Note
+  """)

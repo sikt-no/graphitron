@@ -42,17 +42,23 @@ SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
    AND (EXISTS (SELECT 1 FROM graphitron_reader rd
                  WHERE rd.graph_name = f.graph_name AND rd.type_name = f.type_name
                    AND rd.field_name = f.field_name AND rd.reads = 'ACCESSOR')
-        OR p.kind = 'ROUTINE'
+        -- A type that is a row in one place and an object of a class in another has no one reader.
+        OR (p.kind = 'ROUTINE'
+            OR EXISTS (SELECT 1 FROM graphitron_result rs
+                        WHERE rs.graph_name = f.graph_name AND rs.type_name = f.type_name AND rs.shape = 'ROW')
+               AND EXISTS (SELECT 1 FROM graphitron_result_class rc
+                            WHERE rc.graph_name = f.graph_name AND rc.type_name = f.type_name))
            AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type rr
                             WHERE rr.graph_name = f.graph_name AND rr.type_name = f.named_type)
            AND NOT EXISTS (SELECT 1 FROM graphitron_producer fp
                             WHERE fp.graph_name = f.graph_name AND fp.type_name = f.type_name
                               AND fp.field_name = f.field_name))
    AND (f.named_type <> 'ID'
-        -- A class a @service hands the same type back as is no routine's result.
+        -- Where a @service hands the same type back as a class, the field re-reading the written rows
+        -- is read off the class there, and by the keys here.
         AND (p.kind = 'ROUTINE'
-             OR NOT EXISTS (SELECT 1 FROM graphitron_result_class rc
-                             WHERE rc.graph_name = ft.graph_name AND rc.type_name = ft.target_type_name))
+             OR NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type rr
+                             WHERE rr.graph_name = f.graph_name AND rr.type_name = f.named_type))
         OR f.named_type = 'ID'
            AND EXISTS (SELECT 1 FROM graphql_directive_application fd
                         WHERE fd.graph_name = f.graph_name AND fd.coordinate = f.coordinate

@@ -14,8 +14,8 @@ import java.util.function.Predicate;
  * {@link ServiceEmission#rendersWrite renders an insert, an update or a delete through} gets one, whatever the classified model made of it,
  * an {@link GraphitronField.UnclassifiedField} included: the store judged it, and the classified
  * model's refusal there is dropped. A {@link GraphitronField.StoreOwnedField} the store does not own
- * gets none, since nothing in the schema leads to it; one the store states a fetcher for all the
- * same is a generator bug ({@link ServiceEmission#requireOwnedWhereFetched}). Every other classified
+ * gets none, since nothing in the schema leads to its type; one a request can ask for all the same
+ * is a generator bug ({@link ServiceEmission#requireOwnedWhereReached}). Every other classified
  * field keeps its classified fetcher, and an unclassified one gets none.
  *
  * <p>The fetchers classes, their registrations and the nesting reach all ask
@@ -31,17 +31,17 @@ public final class FetcherOwnership {
         no.sikt.graphitron.emit.HeldReadQuery.Rows.none());
 
     private final Predicate<String> owns;
-    private final Consumer<String> requireOwnedWhereFetched;
+    private final Consumer<String> requireOwnedWhereReached;
     private final java.util.Map<String, java.util.List<String>> wholeTypes;
     private final java.util.Map<String, java.util.List<String>> storeFields;
     private final no.sikt.graphitron.emit.HeldReadQuery.Rows heldReads;
 
-    private FetcherOwnership(Predicate<String> owns, Consumer<String> requireOwnedWhereFetched,
+    private FetcherOwnership(Predicate<String> owns, Consumer<String> requireOwnedWhereReached,
                              java.util.Map<String, java.util.List<String>> wholeTypes,
                              java.util.Map<String, java.util.List<String>> storeFields,
                              no.sikt.graphitron.emit.HeldReadQuery.Rows heldReads) {
         this.owns = Objects.requireNonNull(owns, "owns");
-        this.requireOwnedWhereFetched = Objects.requireNonNull(requireOwnedWhereFetched, "requireOwnedWhereFetched");
+        this.requireOwnedWhereReached = Objects.requireNonNull(requireOwnedWhereReached, "requireOwnedWhereReached");
         this.wholeTypes = java.util.Map.copyOf(wholeTypes);
         this.storeFields = java.util.Map.copyOf(storeFields);
         this.heldReads = Objects.requireNonNull(heldReads, "heldReads");
@@ -49,7 +49,7 @@ public final class FetcherOwnership {
 
     /**
      * What {@code services} owns, with the fields a query root routine read renders through, and which
-     * fields its store states a fetcher for.
+     * fields a request can ask for.
      */
     public static FetcherOwnership of(ServiceEmission services) {
         return of(services, no.sikt.graphitron.emit.ConstructEmission.none(),
@@ -106,7 +106,7 @@ public final class FetcherOwnership {
         return new FetcherOwnership(c -> services.owns(c) || services.rendersRoutineRead(c)
                 || services.rendersWrite(c) || constructs.owns(c) || constructs.objectConstructs().containsKey(c)
                 || coordinates.contains(c) || participantRoots.contains(c),
-            services::requireOwnedWhereFetched, constructs.typeFields(), storeFields, heldReads);
+            services::requireOwnedWhereReached, constructs.typeFields(), storeFields, heldReads);
     }
 
     /**
@@ -153,7 +153,7 @@ public final class FetcherOwnership {
             return true;
         }
         if (field instanceof GraphitronField.StoreOwnedField) {
-            requireOwnedWhereFetched.accept(field.qualifiedName());
+            requireOwnedWhereReached.accept(field.qualifiedName());
             return false;
         }
         return !(field instanceof GraphitronField.UnclassifiedField);

@@ -1,6 +1,7 @@
 # An input object taken as the map graphql-java delivers, as Object, or as a list or set of maps, is
 # INPUT_AS_MAP at the argument or input field, wherever it binds: a @service parameter, a @condition
-# parameter on a field, a @condition on an input field, and a member of a class a @condition builds.
+# parameter on a field, a @condition on an input field, the getter a field with arguments is read by,
+# Keyed.filtered, and a member of a class a @condition builds.
 # A map has no members to check the input object against, so the place takes a record or a bean.
 # The near misses: the same input objects taken as a bean at a @service and as records at a
 # @condition, the input field's own condition taking a record, and a scalar list taken as Object,
@@ -30,9 +31,13 @@ input InnerByRecord {
 
 type Payload { ok: String }
 
+type Keyed { filtered(filter: TitleFilter!): String }
+
 type Film @table(name: "film") { title: String @field(name: "title") }
 
 type Query {
+  keyed: Keyed
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.GetterArgumentsService", method: "keyedBlurbs"})
   asMap(in: ReviewDetails!): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ServiceInputAsMapFixtures", method: "byMap"})
   asObject(in: ReviewDetails!): String
@@ -71,6 +76,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'INPUT_AS_MAP'", rows: """
   coordinate,                code
   InnerByMap.inner,          INPUT_AS_MAP
+  Keyed.filtered(filter:),   INPUT_AS_MAP
   Query.asMap(in:),          INPUT_AS_MAP
   Query.asMaps(in:),         INPUT_AS_MAP
   Query.asObject(in:),       INPUT_AS_MAP

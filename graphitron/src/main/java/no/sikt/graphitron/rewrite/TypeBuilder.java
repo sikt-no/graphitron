@@ -711,19 +711,11 @@ class TypeBuilder {
 
     /**
      * Classifies each interface implementor / union member into a {@link ParticipantRef}: a
-     * {@code @table}-bound member becomes {@link ParticipantRef.TableBound}; a non-table member
-     * becomes {@link ParticipantRef.Unbound} when the context admits non-table members
-     * ({@code allowNonTableMembers}, a plain interface), else it is an error.
+     * {@code @table}-bound member becomes {@link ParticipantRef.TableBound}; any other member
+     * becomes {@link ParticipantRef.Unbound}. Whether one may stand there follows from the field
+     * returning the type, and the store refuses it at that field where its rows are read from
+     * tables ({@code PARTICIPANT_WITHOUT_TABLE}).
      *
-     * <p><b>Interim:</b> {@code ParticipantRef.Unbound} is overloaded here for two distinct
-     * things, {@code @error} members (e.g. an {@code @error}-only union) and directiveless
-     * implementors of a plain interface, and the participant role is derived from the member
-     * type's standalone classification rather than from the field that returns the polymorphic
-     * type.
-     *
-     * @param allowNonTableMembers whether non-table members are admitted as {@link ParticipantRef.Unbound}
-     *     (true for a plain {@link InterfaceType}; false for unions and {@code TableInterfaceType},
-     *     where a non-table member is an error).
      * @param interfaceTable the {@code TableInterfaceType}'s own table when building participants
      *     for a single-table interface. Used to detect each participant's cross-table fields
      *     (those whose {@code @reference} terminates on a different table than the interface
@@ -732,10 +724,8 @@ class TypeBuilder {
      *     plain {@link InterfaceType} and {@link UnionType} contexts, which do not project
      *     cross-table fields through this path.
      */
-    private ParticipantListResult buildParticipantList(List<String> typeNames, boolean allowNonTableMembers,
-                                                       TableRef interfaceTable) {
+    private List<ParticipantRef> buildParticipantList(List<String> typeNames, TableRef interfaceTable) {
         var result = new ArrayList<ParticipantRef>();
-        var errors = new ArrayList<String>();
         for (var typeName : typeNames) {
             var gt = participantClassification(typeName);
             if (gt instanceof TableBackedType tbt && !(gt instanceof TableInterfaceType)) {
@@ -750,30 +740,15 @@ class TypeBuilder {
                     ? extractCrossTableFields(typeName, interfaceTable)
                     : List.of();
                 result.add(new ParticipantRef.TableBound(typeName, tbt.table(), discriminatorValue, crossTableFields));
-            } else if (gt == null && allowNonTableMembers) {
-                // Directiveless implementor of a plain interface (see the Interim note).
-                result.add(new ParticipantRef.Unbound(typeName));
-            } else if (gt != null && !(gt instanceof UnclassifiedType)) {
-                // A classified non-table member, e.g. an @error type in an @error-only union
-                // (see the Interim note). A discriminated interface has no such population:
-                // every participant shares (or joins to) the discriminated base, so a classified
-                // non-table implementor is an authoring error there, not an Unbound participant
-                // the emitters would silently skip.
-                if (interfaceTable != null) {
-                    errors.add("implementing type '" + typeName + "' of a single-table"
-                        + " discriminated interface is not table-bound; every participant must"
-                        + " carry @table (the shared base, or a joined detail table)");
-                } else {
-                    result.add(new ParticipantRef.Unbound(typeName));
-                }
+            } else if (interfaceTable != null) {
+                throw new IllegalStateException("type '" + typeName + "' takes part in a single-table"
+                    + " discriminated interface and has no table, which the store refuses as"
+                    + " TABLE_INTERFACE_PARTICIPANT_UNBOUND before the walk reads it");
             } else {
-                errors.add("implementing type '" + typeName + "' is not table-bound (missing @table directive)");
+                result.add(new ParticipantRef.Unbound(typeName));
             }
         }
-        if (!errors.isEmpty()) {
-            return new ParticipantListResult(null, String.join("; ", errors));
-        }
-        return new ParticipantListResult(List.copyOf(result), null);
+        return List.copyOf(result);
     }
 
     /**
@@ -941,21 +916,13 @@ class TypeBuilder {
             // Classify a plain interface with its participants at its own visit.
             // participantClassification is registry-free, so the participant list is a pure
             // function of SDL + the reflection fixed point.
-            var participants = buildParticipantList(implementorNames(name), true, null);
-            if (participants.error() != null) {
-                return new UnclassifiedType(name, location, Rejection.structural(participants.error()));
-            }
-            return new InterfaceType(name, location, participants.list());
+            return new InterfaceType(name, location, buildParticipantList(implementorNames(name), null));
         }
         if (namedType instanceof GraphQLUnionType union) {
             // Union members are classified into participants at the union's own visit; see the
             // interface arm above.
             var memberNames = union.getTypes().stream().map(t -> t.getName()).toList();
-            var participants = buildParticipantList(memberNames, false, null);
-            if (participants.error() != null) {
-                return new UnclassifiedType(name, location, Rejection.structural(participants.error()));
-            }
-            return new UnionType(name, location, participants.list());
+            return new UnionType(name, location, buildParticipantList(memberNames, null));
         }
         return null;
     }
@@ -1388,12 +1355,8 @@ class TypeBuilder {
             new ColumnRef(col.sqlName(), col.javaName(), col.columnClass(), col.databaseType());
         // The single-table interface passes its own table so each participant's cross-table
         // fields are detected against it.
-        var participants = buildParticipantList(implementorNames(name), false, tableOpt.get());
-        if (participants.error() != null) {
-            throw new IllegalStateException("interface '" + name + "': " + participants.error()
-                + ", which the store refuses as TABLE_INTERFACE_PARTICIPANT_UNBOUND before the walk reads it");
-        }
-        return new TableInterfaceType(name, location, discriminatorColumn, tableOpt.get(), participants.list());
+        var participants = buildParticipantList(implementorNames(name), tableOpt.get());
+        return new TableInterfaceType(name, location, discriminatorColumn, tableOpt.get(), participants);
     }
 
     private GraphitronType buildErrorType(GraphQLObjectType objType) {
@@ -1775,5 +1738,4 @@ class TypeBuilder {
 
     // ===== Result container =====
 
-    private record ParticipantListResult(List<ParticipantRef> list, String error) {}
 }

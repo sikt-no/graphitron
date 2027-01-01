@@ -3,6 +3,9 @@
 # and an input object. The records are the keys, so a request's keys have no position to answer. The
 # same argument without @lookupKey, on filtered, is a filter and draws nothing, and so does Film.actors,
 # a lookup off a table's row.
+# Handed.films and Found.films are the same of a payload re-reading the records a @service or a @routine
+# hands back, each of them a place of the list. Row.actors is no such field: one record is handed, and
+# the keys look up the actors of that one film.
 
 type Actor @table(name: "actor") { actorId: Int @field(name: "actor_id") }
 
@@ -25,8 +28,21 @@ type CreateFilmsPayload {
   filmsByInput(keys: [FilmKey!] @lookupKey): [Film]! @field(name: "films")
 }
 
+type Handed { films(filmId: [Int!] @lookupKey @field(name: "film_id")): [Film]! }
+type Found { films(keys: [FilmKey!] @lookupKey): [Film] }
+type Row {
+  actors(actorId: [Int!] @lookupKey @field(name: "actor_id")): [Actor]!
+    @reference(path: [{table: "film_actor"}, {table: "actor"}])
+}
+
 type Query {
   films: [Film!]!
+  handed(ids: [Int!]!): Handed
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+  row(id: Int!): Row
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
+  found(actorId: Int!, minLength: Int!): Found
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
   summaries: [FilmKeySummary!]!
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmKeySummaryService", method: "summaries"})
   created: [CreateFilmsPayload!]!
@@ -38,6 +54,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   LOOKUP_KEY_UNDER_OBJECT, FilmKeySummary.film(filmId:)
   LOOKUP_KEY_UNDER_OBJECT, CreateFilmsPayload.films(filmId:)
   LOOKUP_KEY_UNDER_OBJECT, CreateFilmsPayload.filmsByInput(keys:)
+  LOOKUP_KEY_UNDER_OBJECT, Found.films(keys:)
+  LOOKUP_KEY_UNDER_OBJECT, Handed.films(filmId:)
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('LOOKUP_KEY_UNDER_OBJECT')",

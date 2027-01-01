@@ -3,7 +3,9 @@
 -- @nodeId(typeName:) written, and the records are another table's than the node's: an id is encoded
 -- from the node table's own record, so the keys read off another table's would name rows of the wrong
 -- type. At a root, too, one record for a list of ids or many for one id: each id is encoded from one
--- record the call hands back. Read off the payload's data field and the @nodeId as written, which an earlier stage states
+-- record the call hands back. A jOOQ record of no table, org.jooq.Record itself among them, says nothing
+-- of whose row it is, and the id is encoded from the value it holds under the field's name, one payload
+-- per record. Read off the payload's data field and the @nodeId as written, which an earlier stage states
 -- than the node id this stage would otherwise wait for. The detail is the declared result type.
 SELECT DISTINCT p.graph_name,
        el.source_name,
@@ -39,6 +41,16 @@ SELECT DISTINCT p.graph_name,
            AND EXISTS (SELECT 1 FROM graphitron_occurrence_producer_cardinality pc
                         WHERE pc.graph_name = p.graph_name AND pc.coordinate = p.coordinate
                           AND df.is_list <> (pc.cardinality = 'MANY')))
+   AND NOT ((EXISTS (SELECT 1 FROM code_jooq_class j WHERE j.class_name = m.result_element_class)
+             OR EXISTS (SELECT 1 FROM code_tuple_class tc WHERE tc.class_name = m.result_element_class)
+             OR EXISTS (SELECT 1 FROM code_classpath_class k
+                         WHERE k.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1)
+                           AND k.class_name = m.result_element_class AND k.is_jooq_record = TRUE)
+                AND NOT EXISTS (SELECT 1 FROM sql_table rt WHERE rt.record_class_fqn = m.result_element_class))
+            AND (f.is_list
+                 OR NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_cardinality pc
+                                 WHERE pc.graph_name = p.graph_name AND pc.coordinate = p.coordinate
+                                   AND pc.cardinality = 'MANY')))
    AND NOT EXISTS (SELECT 1 FROM graphitron_producer_outcome po
                     WHERE po.graph_name = f.graph_name AND po.type_name = f.type_name
                       AND po.field_name = f.field_name)

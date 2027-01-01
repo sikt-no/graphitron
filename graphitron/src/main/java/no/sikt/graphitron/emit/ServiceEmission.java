@@ -22,7 +22,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_FETCHER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_HELD_READ;
@@ -31,6 +30,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_MUTATION_WRI
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_SERVICE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_SCHEMA_REACH;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ROOT_OPERATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_VOUCHED_FOR;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_DIRECTIVE_APPLICATION_ENTRY;
@@ -100,7 +101,7 @@ public final class ServiceEmission {
     /** The fields the store states a service producer occurrence of, by their declared coordinate. */
     private final Set<String> owned;
     /** The fields the store states a fetcher for, by their declared coordinate. */
-    private final Set<String> fetched;
+    private final Set<String> reached;
     /**
      * The fields of a query root {@code @routine} read and of the payload it returns, by their declared
      * coordinate: the store renders them whole, by other emitters than this one; see {@link #rendersRoutineRead}.
@@ -152,7 +153,7 @@ public final class ServiceEmission {
     /** The types whose projection reads the session, which a lift hands the statement's connection. */
     private final Set<String> sessionProjections;
 
-    private ServiceEmission(boolean stored, Set<String> owned, Set<String> fetched,
+    private ServiceEmission(boolean stored, Set<String> owned, Set<String> reached,
                             Set<String> routineReads, RoutinePayloadQuery.Rows routinePayloads,
                             InsertQuery.Rows inserts, Set<String> insertFields, DeleteQuery.Rows deletes,
                             UpdateQuery.Rows updates, Set<String> silenced,
@@ -166,7 +167,7 @@ public final class ServiceEmission {
                             Set<String> unkeyed, Set<String> sessionProjections) {
         this.stored = stored;
         this.owned = owned;
-        this.fetched = fetched;
+        this.reached = reached;
         this.routineReads = routineReads;
         this.routinePayloads = routinePayloads;
         this.inserts = inserts;
@@ -237,7 +238,7 @@ public final class ServiceEmission {
         return new ServiceEmission(
             true,
             owned,
-            fetched(store),
+            reached(store),
             routineReads,
             routinePayloads,
             inserts,
@@ -379,13 +380,20 @@ public final class ServiceEmission {
             .fetchSet(o.ELEMENT_COORDINATE);
     }
 
-    /** The fields the store states a fetcher for, by their declared coordinate. */
-    private static Set<String> fetched(StoreHandle store) {
-        var fe = GRAPHITRON_FETCHER;
-        var coordinate = fe.TYPE_NAME.concat(".").concat(fe.FIELD_NAME);
-        return Set.copyOf(store.dsl().select(coordinate).from(fe)
-            .where(fe.GRAPH_NAME.eq(store.graphName()))
-            .fetch(coordinate));
+    /**
+     * The fields a request can ask for, by their declared coordinate: each of an object type the
+     * published schema leads to. Nothing answers one that is no query's and no fetcher's but
+     * graphql-java's default fetcher, which finds nothing of that name and answers null.
+     */
+    private static Set<String> reached(StoreHandle store) {
+        var f = GRAPHITRON_FIELD;
+        var t = GRAPHITRON_TYPE;
+        var r = GRAPHITRON_TYPE_SCHEMA_REACH;
+        return store.dsl().select(f.COORDINATE).from(r)
+            .join(t).on(t.GRAPH_NAME.eq(r.GRAPH_NAME), t.TYPE_NAME.eq(r.TYPE_NAME), t.KIND.eq("OBJECT"))
+            .join(f).on(f.GRAPH_NAME.eq(r.GRAPH_NAME), f.TYPE_NAME.eq(r.TYPE_NAME))
+            .where(r.GRAPH_NAME.eq(store.graphName()))
+            .fetchSet(f.COORDINATE);
     }
 
     /**
@@ -566,15 +574,15 @@ public final class ServiceEmission {
     }
 
     /**
-     * Refuses a {@code @service} field the store does not own, though it states a fetcher for it:
-     * with a store read, every service a fetcher is stated for is owned, so nothing would emit the
-     * fetcher the store asks for. Passes for {@link #none()}, which states no fetcher.
+     * Stops the build at a field left to the store that it neither emits nor refused, though a
+     * request can ask for it: dropped, it would answer null with no error. Passes for
+     * {@link #none()}, which reads no store.
      */
-    public void requireOwnedWhereFetched(String fieldCoordinate) {
-        if (stored && fetched.contains(fieldCoordinate)) {
-            throw new IllegalStateException("Graphitron generator bug: @service " + fieldCoordinate
-                + " has a fetcher, but the store states no service producer occurrence of it, so it is not"
-                + " emitted from the store");
+    public void requireOwnedWhereReached(String fieldCoordinate) {
+        if (stored && reached.contains(fieldCoordinate)) {
+            throw new IllegalStateException("Graphitron generator bug: " + fieldCoordinate
+                + " is the store's to emit, and the store states no read, load or producer of it and"
+                + " refused nothing there, so a request for it would answer null");
         }
     }
 

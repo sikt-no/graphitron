@@ -5,12 +5,13 @@
 -- field.
 --
 -- The batched lookup answering one value per parent is not generated yet, whatever puts the field in a
--- query of its own: a record a @service, an @externalField or an object's member handed over, which no
--- statement of graphitron's selected, or a voucher the field is guarded by. Under a row its parent's
+-- query of its own: a record a @service or an @externalField handed over, which no statement of
+-- graphitron's selected, or a voucher the field is guarded by. Under a row its parent's
 -- query selects the value is read inline. A written @splitQuery is the field-targets stage's, records a
--- member hands over LOOKUP_KEY_UNDER_OBJECT's, a return over participants LOOKUP_KEY_ON_UNBOUND_TYPE's or
+-- member hands over, or several a producer does, LOOKUP_KEY_UNDER_OBJECT's, a return over participants LOOKUP_KEY_ON_UNBOUND_TYPE's or
 -- LOOKUP_DISCRIMINATED_UNSUPPORTED's, a lookup over a routine's rows ROUTINE_LOOKUP_DEFERRED's, one read
--- once per tenant TENANT_FAN_OUT_ON_LOOKUP's and one on a write's payload WRITE_DATA_FIELD_DIRECTIVE's.
+-- once per tenant TENANT_FAN_OUT_ON_LOOKUP's, one on a write's payload WRITE_DATA_FIELD_DIRECTIVE's and one
+-- on a routine's LOOKUP_KEY_UNDER_OBJECT's or MANY_KEYS_INTO_ONE's, a routine's rows being many.
 -- At the field, once however many places it is reached at, the detail the type returned.
 SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
        'LOOKUP_SINGLE_SPLIT_UNSUPPORTED' AS code, f.named_type AS detail, 'occurrence-lookup-keys' AS stage
@@ -31,6 +32,6 @@ SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
                       AND w.kind IN ('INSERT', 'UPDATE', 'DELETE', 'ROUTINE'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_key k
                     WHERE k.graph_name = p.graph_name AND k.coordinate = p.coordinate
-                      AND k.read = 'ACCESSOR' AND k.key_of = 'TARGET')
+                      AND (k.read = 'ACCESSOR' OR k.arity = 'MANY'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant x
                     WHERE x.graph_name = p.graph_name AND x.coordinate = p.coordinate)

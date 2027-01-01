@@ -3,7 +3,8 @@
 # columns' types. No column says what such a value is, so the field's type does: an enum answers its own
 # names alone, a scalar a generated enum may stand under its database literal, and any other value is as
 # it is. An object nested in the record is the record again, whose fields are read by name in turn, a node
-# id encoding the value its name holds. Near misses: a record of a table, whose column is read as one, and
+# id encoding the value its name holds, and so does one right under the service, on FilmReference and
+# TypedReference. Near misses: a record of a table, whose column is read as one, and
 # an object of a class that is no record, whose member is.
 
 interface Node { id: ID! }
@@ -21,6 +22,8 @@ type UntypedFilmRef {
   name: String @field(name: "title")
   film: ID @nodeId(typeName: "Film") @field(name: "film_id")
 }
+type FilmReference { film: ID @nodeId(typeName: "Film") @field(name: "film_id") }
+type TypedReference { film: ID @nodeId(typeName: "Film") @field(name: "film_id") }
 type TypedFilm { title: String, number: Int @field(name: "film_id") }
 type FilmRow { title: String }
 type FilmObject { description: String }
@@ -30,6 +33,10 @@ type Query {
   node(id: ID!): Node
   untyped(filmId: Int!): UntypedFilm
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UntypedFilmService", method: "byId"})
+  reference(filmId: Int!): FilmReference
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UntypedFilmService", method: "byId"})
+  typedReference(filmId: Int!): TypedReference
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UntypedFilmService", method: "idAndTitle"})
   typed(filmId: Int!): TypedFilm
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UntypedFilmService", method: "idAndTitle"})
   rows(ids: [Int!]!): [FilmRow!]!
@@ -42,9 +49,11 @@ extend schema @expectEquals(relation: "graphitron_occurrence_held_read", rows: "
   coordinate,                     answered_by, name_answers
   Query.holder.blurb,             MEMBER,
   Query.holder.blurb.description, MEMBER,
+  Query.reference.film,           NAME,        VALUE
   Query.rows.title,               COLUMN,
   Query.typed.number,             NAME,        VALUE
   Query.typed.title,              NAME,        DATABASE_LITERAL
+  Query.typedReference.film,      NAME,        VALUE
   Query.untyped.number,           NAME,        VALUE
   Query.untyped.rating,           NAME,        KNOWN_NAME
   Query.untyped.ref,              OBJECT,

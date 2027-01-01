@@ -1,0 +1,5 @@
+Reported at the field returning the interface or union, once for each member with no `@table`.
+
+A field returning an interface or a union reads each member's rows from the table the member is bound to. A member with no xref:directives/table.adoc[`@table`] is no table's row, so the field never answers it, and a client selecting on it gets nothing. An xref:directives/error.adoc[`@error`] type is an error and no row, so it is not reported here. Neither is a field a xref:directives/service.adoc[`@service`] produces, nor a query field returning `Node`. A type no field reads from tables may have any members.
+
+*Next step.* Give the type its `@table`, or leave it out of the interface or union. See xref:../how-to/polymorphic-types.adoc[How-to: Polymorphic types].

@@ -187,9 +187,10 @@ SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
                 WHERE x.graph_name = p.graph_name AND x.coordinate = p.coordinate
                   AND x.recognized_by = 'DISCRIMINATOR')
 UNION ALL
--- A @lookupKey argument on a field reading the records a member of its parent's object hands over, at
--- the application: the records are looked up by their own primary keys, so the request's keys have no
--- position to answer. The detail is the field's table.
+-- A @lookupKey argument on a field read by the records its parent hands over, those of a member of its
+-- object or several a producer handed back, at the application: the records decide the positions, so the
+-- request's keys have none to answer. Under a write it is WRITE_DATA_FIELD_DIRECTIVE's. The detail is
+-- the table of the records.
 SELECT DISTINCT k.graph_name, da.source_name, da.source_line, da.source_column,
        'LOOKUP_KEY_UNDER_OBJECT', k.key_table, 'occurrence-lookup-keys'
   FROM graphitron_occurrence_source_key k
@@ -198,7 +199,12 @@ SELECT DISTINCT k.graph_name, da.source_name, da.source_line, da.source_column,
   JOIN graphql_directive_application da
     ON da.graph_name = a.graph_name AND da.coordinate = a.element_coordinate
    AND da.directive_name = 'lookupKey'
- WHERE k.graph_name = ?1 AND k.read = 'ACCESSOR' AND k.key_of = 'TARGET'
+ WHERE k.graph_name = ?1 AND (k.read = 'ACCESSOR' OR k.arity = 'MANY')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence o
+                     JOIN graphitron_occurrence_producer w
+                       ON w.graph_name = o.graph_name AND w.coordinate = o.parent_coordinate
+                      AND w.kind IN ('INSERT', 'UPDATE', 'DELETE')
+                    WHERE o.graph_name = k.graph_name AND o.coordinate = k.coordinate)
 UNION ALL
 -- A lookup, at the root or below it, whose keys and answer disagree on being many, at the field: a
 -- lookup answers one place per key it is given, so a list of keys answers a list and one key one value.

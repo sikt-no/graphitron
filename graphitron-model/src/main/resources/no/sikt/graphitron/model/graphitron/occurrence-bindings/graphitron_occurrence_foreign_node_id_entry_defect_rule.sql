@@ -2,9 +2,9 @@
 -- keyColumns:, judged at the field's occurrences, whose source occurrence-depths has decided. The
 -- declaration's own defects are binding-claims'; neither arm here judges an argument, an input field
 -- or a field beside @reference, which that stage refuses.
--- A foreign typeId: on an output field an occurrence of which reads no table row: the key columns are
--- read from the row the field's occurrence reads, and an object a service hands back, or no source
--- at all, has none. A nesting field's occurrence reads its parent's row, so a foreign @nodeId on a
+-- A foreign typeId: on an output field an occurrence of which reads no row graphitron selected: the key
+-- columns are read from that row, and what a service hands back, a jOOQ record of a table among it, or
+-- no source at all, has none. A nesting field's occurrence reads its parent's row, so a foreign @nodeId on a
 -- nesting type under a @table parent is admitted, and so is one on a type a @construct builds, whose
 -- key slots the construct fills under a table row and a service's object alike. Reported at the
 -- @nodeId, once however many occurrences read no row.
@@ -22,7 +22,8 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
                     WHERE r.graph_name = cl.graph_name AND r.coordinate = cl.coordinate
                       AND r.directive_name = 'reference')
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_table st
-                    WHERE st.graph_name = o.graph_name AND st.coordinate = o.coordinate)
+                    WHERE st.graph_name = o.graph_name AND st.coordinate = o.coordinate
+                      AND st.basis = 'SELECTED')
    AND NOT EXISTS (SELECT 1 FROM graphitron_field df
                      JOIN graphitron_constructed_type ct
                        ON ct.graph_name = df.graph_name AND ct.type_name = df.type_name
