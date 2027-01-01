@@ -176,29 +176,6 @@ class TenantFanOutClassificationTest {
     // ===== The rejection ladder =====
 
     @Test
-    void markerOnAFieldOfANestingParentRejects_v1SupportsRootsAndTableParents() {
-        // A nesting type's members never reach the fold as classified OutputField coordinates,
-        // so the marker sweep (the completeness backstop) is what turns this into a rejection:
-        // a silently ignored fan-out ask would be incomplete data presented as complete.
-        var schema = build("""
-            type Film @table(name: "film") {
-                title: String
-                meta: FilmMeta
-            }
-            type FilmMeta {
-                inventories: [Inventory!] @reference(path: [{key: "inventory_film_id_fkey"}]) @tenantFanOut
-            }
-            type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
-            type Query {
-                films(filmId: Int! @field(name: "film_id")): [Film!]!
-            }
-            """);
-
-        assertFanOutRejection(schema, "FilmMeta.inventories",
-            "never reached the fan-out classification", "tenantFanOut");
-    }
-
-    @Test
     void markerUnderTenantBoundAncestorRejects() {
         var schema = build("""
             type Film @table(name: "film") {

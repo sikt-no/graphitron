@@ -580,19 +580,34 @@ public record TenantBindingIndex(
             forEachFanOutMarker(sdl, coordinate -> {
                 // A field of an interface says what its implementors' fields say, each of which
                 // reaches the ladder on its own.
-                if (sdl.getType(coordinate.substring(0, coordinate.indexOf('.'))) instanceof GraphQLInterfaceType) {
+                String typeName = coordinate.substring(0, coordinate.indexOf('.'));
+                if (sdl.getType(typeName) instanceof GraphQLInterfaceType) {
+                    return;
+                }
+                // A field of an object type with no table the store defers as
+                // TENANT_FAN_OUT_UNDER_OBJECT before the walk reads it.
+                if (underObject(typeName)) {
                     return;
                 }
                 if (!fanOutVerdicts.contains(coordinate)) {
                     rejections.add(markerRejection(List.of(BuildContext.DIR_TENANT_FAN_OUT), coordinate,
                         "'" + coordinate + "' declares @tenantFanOut, but the coordinate never"
                             + " reached the fan-out classification: either the field failed"
-                            + " classification on its own (see its error), or its parent is a"
-                            + " class-, record-, or nesting-backed type, where the fanned"
-                            + " fetcher boundary is deferred in v1. Move the field to a root or"
-                            + " @table-backed parent, or remove the directive."));
+                            + " classification on its own (see its error), or it is no field"
+                            + " graphitron reads with a statement of its own. Move the marker to a"
+                            + " field that reads a table's rows, or remove the directive."));
                 }
             });
+        }
+
+        /**
+         * Whether {@code typeName} is an object type with no {@code @table} that is no root: a
+         * nesting type riding its host's row, or a type a class or record backs.
+         */
+        private boolean underObject(String typeName) {
+            return sdl.getType(typeName) instanceof GraphQLObjectType object
+                && !object.hasAppliedDirective(BuildContext.DIR_TABLE)
+                && !roots.contains(typeName);
         }
 
         // ===== Per-field arm assignment =====
@@ -603,12 +618,12 @@ public record TenantBindingIndex(
             String coordinate = coord.getTypeName() + "." + coord.getFieldName();
             // A tenancy marker routes through its own ladder ahead of everything below, so a
             // marked field always gets a marker-specific verdict or rejection, never the generic
-            // noTenantBinding message. The ladder serves flat sites only: a nesting type's field
-            // is deferred for the marker, so a nested site carrying it gets no arm and records no
-            // verdict, and the unreached-marker sweep rejects it.
+            // noTenantBinding message.
             boolean fanMarked = fanMarked(coord);
-            if (site.nested() && fanMarked) {
-                return new Verdict.Rejected(List.of());
+            if (fanMarked && underObject(coord.getTypeName())) {
+                throw new IllegalStateException("'" + coordinate + "' fans out a field of an object type"
+                    + " with no table, which the store defers as TENANT_FAN_OUT_UNDER_OBJECT before the"
+                    + " walk reads it");
             }
             if (fanMarked) {
                 fanOutVerdicts.add(coordinate);
@@ -939,20 +954,15 @@ public record TenantBindingIndex(
                 return rejectFanOut(coordinate, List.of(BuildContext.DIR_TENANT_FAN_OUT),
                     "'" + coordinate + "' is not a list, which @tenantFanOut joins every tenant's rows into.");
             }
-            // The v1 emission surface: root fields, and children of table-backed parents (where
-            // the marker forces the same fetcher boundary @splitQuery does). A class-, record-,
-            // or nesting-backed parent's children resolve through emission arms the fanned
-            // fetcher does not intercept, so the marker there must reject loudly rather than
-            // be silently ignored.
+            // Root fields and children of table-backed parents only (where the marker forces the
+            // same fetcher boundary @splitQuery does). A marked field of any other parent the
+            // store defers as TENANT_FAN_OUT_UNDER_OBJECT, and armOf throws on it before this
+            // ladder runs; an unmarked one asked whether it would take the marker would not.
             GraphitronType parentType = types.get(coord.getTypeName());
             if (!roots.contains(coord.getTypeName())
                     && !(parentType instanceof GraphitronType.TableType)
                     && !(parentType instanceof GraphitronType.NodeType)) {
-                return rejectFanOut(coordinate, List.of(BuildContext.DIR_TENANT_FAN_OUT),
-                    "'" + coordinate + "' fans out a field of a parent that is not a root or"
-                        + " @table-backed type: v1 supports @tenantFanOut on root fields and on"
-                        + " fields of @table parents; class-, record-, and nesting-backed parents"
-                        + " are deferred.");
+                return new Verdict.Rejected(List.of());
             }
             // Reach here is single-table by construction: the polymorphic rung above rejected
             // every participant-set shape and the non-list/pivot rungs the attribute shapes, so

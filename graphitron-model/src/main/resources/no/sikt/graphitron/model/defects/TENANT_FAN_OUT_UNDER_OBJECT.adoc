@@ -1,0 +1,5 @@
+Reported at the `@tenantFanOut` on a field of an object type that has no `@table` and is no root: a type nested in its host's row, or one a class or record backs, such as the result of an `@externalField` or a `@service`.
+
+xref:directives/tenantFanOut.adoc[`@tenantFanOut`] reads every tenant the request may see, each with a statement of its own. A field of such a type is read off its parent's row, and a read run once on each tenant is not generated under a parent row yet. This is a deferral, not a rule of the language.
+
+*Instead.* Declare the field on a type with its own `@table`, reached from the same parent, or fan out a root field and read the rest from the rows it returns.

@@ -1,0 +1,38 @@
+# @tenantFanOut on a field of an object type with no @table, under the tenant column film_id: such a
+# field is read off its parent's row, and a read run once on each tenant is not generated under one
+# yet. LanguageCatalog nests in its language's row and LanguageRef is the record an @externalField
+# lifts off it; the marker on each one's films is deferred, at the marker and by that code alone:
+# neither read is also refused as a child nothing routes.
+#
+# The near misses draw nothing: Language.films fans out under a @table parent, and the marker on
+# FannedFilms.films, an interface's field, says what its implementor's own marker says.
+
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+type Film @table(name: "film") { title: String }
+
+interface FannedFilms { films: [Film] @tenantFanOut }
+
+type Language implements FannedFilms @table(name: "language") {
+  name: String
+  films: [Film] @reference(path: [{key: "film_language_id_fkey"}]) @tenantFanOut
+  catalog: LanguageCatalog
+  ref: LanguageRef @externalField(reference: {
+    className: "no.sikt.graphitron.rewrite.test.extensions.LanguageExtensions", method: "languageRef"})
+}
+
+type LanguageCatalog {
+  films: [Film] @reference(path: [{key: "film_language_id_fkey"}]) @tenantFanOut
+}
+
+type LanguageRef {
+  films: [Film] @reference(path: [{key: "film_language_id_fkey"}]) @tenantFanOut
+}
+
+type Query { languages: [Language!]! }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'TENANT%' OR code LIKE 'UNROUTED%'", rows: """
+  code,                        coordinate
+  TENANT_FAN_OUT_UNDER_OBJECT, LanguageCatalog.films
+  TENANT_FAN_OUT_UNDER_OBJECT, LanguageRef.films
+  """)

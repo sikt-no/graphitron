@@ -18990,6 +18990,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A @tenantFanOut marks a connection: every tenant the request may see is read by a statement of its own on its own database, and a page across them needs one order over every tenant''s rows, a cursor placed in each and an answer for a tenant that fails, which is not generated. Return a plain list.'),
   ('TENANT_FAN_OUT_ON_POLYMORPHIC', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_ON_POLYMORPHIC',
    'A @tenantFanOut marks a field returning an interface or a union, whose participants are not read once per tenant the request may see yet. Fan out a field returning an object type with a table.'),
+  ('TENANT_FAN_OUT_UNDER_OBJECT', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_UNDER_OBJECT',
+   'A @tenantFanOut marks a field of an object type with no @table, a type nested in its host''s row or one a class or record backs: such a field is read off its parent''s row, and reading it once on each tenant the request may see is not generated yet. Move the field to a type with its own @table, or fan out a root field.'),
   ('TENANT_FAN_OUT_NOT_A_LIST', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_FAN_OUT_NOT_A_LIST',
    'A @tenantFanOut marks a field returning one object: the marker joins the rows of every tenant the request may see into one list, so the field must return a list. Return a list, or remove the marker.'),
   ('TENANT_FAN_OUT_TENANT_FIXED', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_FAN_OUT_TENANT_FIXED',

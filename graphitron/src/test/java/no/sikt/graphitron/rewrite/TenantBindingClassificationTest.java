@@ -1529,20 +1529,6 @@ class TenantBindingClassificationTest {
         assertThat(schema.tenantBindings().rejections()).isEmpty();
     }
 
-    @Test
-    void aNestedChildCarryingTenantFanOutKeepsItsUnreachedMarkerRejection() {
-        var schema = filmStock("""
-
-                inventories: [Inventory!]! @tenantFanOut @splitQuery
-                    @reference(path: [{key: "inventory_film_id_fkey"}])""", "");
-
-        assertThat(schema.tenantBindingOf("FilmStock", "inventories")).isNull();
-        assertThat(schema.tenantBindings().rejections())
-            .anyMatch(e -> e.rejection() instanceof Rejection.InvalidSchema.DirectiveConflict conflict
-                && conflict.message().contains("'FilmStock.inventories'")
-                && conflict.message().contains("never reached the fan-out classification"));
-    }
-
     /**
      * {@code EndorsementAbout} has no {@code @table} and shares the global endorsement row, whose
      * foreign key {@code endorsed_film} lands on the tenant column. {@code %s} is

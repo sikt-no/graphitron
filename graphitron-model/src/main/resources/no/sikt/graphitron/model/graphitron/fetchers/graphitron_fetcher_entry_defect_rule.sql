@@ -32,6 +32,10 @@ UNION ALL
 -- lookup answers one row per key, and read once per tenant it answers up to one per tenant per key.
 -- Keyed on the argument rather than the LOOKUP producer, which a table-bound child of a record-backed
 -- parent is too.
+-- And one on a field of an object type with no @table that is no root, a nesting type riding its host's
+-- row or a type a class or record backs, TENANT_FAN_OUT_UNDER_OBJECT: such a field is read off its
+-- parent's row, and a read run once per tenant is not generated under one yet, a deferral. A field of an
+-- interface with no table says what its implementors' fields say, each judged on its own.
 -- Then what the marker cannot fan out whatever answers the field, in this order, one code a marker:
 -- a connection, TENANT_FAN_OUT_ON_CONNECTION, since paging across tenants, each read by a statement of
 -- its own on its own database, needs one order over every tenant's rows, a cursor placed in each and
@@ -55,6 +59,13 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
                           WHERE a.graph_name = f.graph_name AND a.type_name = f.type_name
                             AND a.field_name = f.field_name)
             THEN 'TENANT_FAN_OUT_ON_LOOKUP'
+            WHEN EXISTS (SELECT 1 FROM graphitron_type dt
+                          WHERE dt.graph_name = f.graph_name AND dt.type_name = f.type_name AND dt.kind = 'OBJECT'
+                            AND NOT EXISTS (SELECT 1 FROM graphql_root_operation ro
+                                             WHERE ro.graph_name = dt.graph_name AND ro.type_name = dt.type_name)
+                            AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type ts
+                                             WHERE ts.graph_name = dt.graph_name AND ts.type_name = dt.type_name))
+            THEN 'TENANT_FAN_OUT_UNDER_OBJECT'
             WHEN ft.wrapper_type_name IS NOT NULL THEN 'TENANT_FAN_OUT_ON_CONNECTION'
             WHEN tt.kind IN ('INTERFACE', 'UNION') THEN 'TENANT_FAN_OUT_ON_POLYMORPHIC'
             ELSE 'TENANT_FAN_OUT_NOT_A_LIST' END AS code,
@@ -78,6 +89,12 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
                       AND k.directive_name = 'lookupKey'
                     WHERE a.graph_name = f.graph_name AND a.type_name = f.type_name
                       AND a.field_name = f.field_name)
+        OR EXISTS (SELECT 1 FROM graphitron_type dt
+                 WHERE dt.graph_name = f.graph_name AND dt.type_name = f.type_name AND dt.kind = 'OBJECT'
+                   AND NOT EXISTS (SELECT 1 FROM graphql_root_operation ro
+                           WHERE ro.graph_name = dt.graph_name AND ro.type_name = dt.type_name)
+                   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type ts
+                           WHERE ts.graph_name = dt.graph_name AND ts.type_name = dt.type_name))
         OR ft.wrapper_type_name IS NOT NULL
         OR tt.kind IN ('INTERFACE', 'UNION')
         OR NOT f.is_list))
