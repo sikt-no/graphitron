@@ -5,7 +5,7 @@ status: Spec
 bucket: dx
 priority: 2
 theme: tooling
-depends-on: [graph-name-shared-by-two-executions]
+depends-on: []
 created: 2026-12-19
 last-updated: 2026-12-20
 ---
@@ -45,6 +45,8 @@ Alf, 2026-12-20, on the spike below:
 - "The failures are related to missing jOOQ packages. The bug has been reported upstream." (filed as R1285) "Let's conclude that the spike has already proven worthwhile."
 - "We must support both multiple maven projects with one subgraph each and a single reactor with multiple subgraphs."
 - "You seem to forget that we own all parts of graphitron." Turning a plugin `<configuration>` block into a `SubjectConfig` moves out of the Maven plugin's binding classes to where the plugin and this tool both call it; no second decoding is written.
+
+Alf, 2027-01-01, on R1198: the order turns around. The sakila example's executions are named apart here, R1198 refuses a shared name through this item's decoder, and depends on it.
 
 Alf, 2027-01-01, on the three questions the revision after review round 2 left open:
 
@@ -96,6 +98,8 @@ A throwaway spike (2026-12-19) did the whole of this goal crudely: a JBang scrip
 
 **R1310's server is not switched here.** Its `capture` tool keeps running Maven, and the plugin it runs decodes through the one decoder, so it reads a graph's configuration exactly as the tool does. Calling `graphitron-capture` in the server's own JVM is R1283's, with what it retires (`MavenCapturer`, the lending and copying in `ServedStore`, `graphitron.capture.store` and `CaptureMojo`'s refusal of unseen configuration): the copy guards the agent's store against a killed process and a daemon that goes on writing, and giving that up is a decision about the server's store, not about capture.
 
+**The sakila example names its graphs.** Each of `graphitron-sakila-example`'s thirteen executions but `rewrite-generate` gets a `<graphName>` of its own, so the thirteen graphs are thirteen partitions in one store rather than one replacing the next. No test found on 2027-01-01 reads those names, and the generated code does not carry them. R1198 then refuses a module whose executions claim one name, through this item's decoder.
+
 **Naming the set.** The command takes one or more project roots, each a directory with a `pom.xml`, and optionally modules named within them; it captures every graphitron-configured execution it finds. It does not search a directory for projects.
 
 **The store and the report.** The store is a file under a directory the command names (default `./graphitron-capture-store`), so it outlives the run and is read with `store.query`, the MCP tools or the store console. The run prints one line per graph (its name, the module and execution, the pinned plugin version, what was captured, the time) and, at the end, defect counts per graph and code, read from the store.
@@ -107,7 +111,7 @@ A throwaway spike (2026-12-19) did the whole of this goal crudely: a JBang scrip
 - **The `<jooqPackage>` that loads no catalog,** and **the `<schemaInputs>` that matches nothing,** each a defect document with its near miss, the graph captured whole in both.
 - **Containment,** in `graphitron-model`: a run capturing three graphs into one open store whose second throws leaves the store open, the second's failure row present and naming its gatherer, the first and third read normally, and a read of the second refused as unfinished; and under `REFUSE`, a graph whose name another directory holds is refused with no row written and the run goes on.
 - **A graph's classpath,** in `graphitron-maven-plugin`'s invoker tier: a class listed only under the plugin's dependencies is not resolved by the graph (its reference draws the ordinary unresolved-reference defect), and resolves once the entry is a module dependency.
-- **The tool end to end,** in `graphitron-capture`, over the in-tree reactor: the sakila example's graphs (one reactor, several graphs, which R1198 lets share a module) plus a second root, captured into one store, each graph's configuration equal to what the plugin's own build decodes.
+- **The tool end to end,** in `graphitron-capture`, over the in-tree reactor: the sakila example's graphs (one reactor, several graphs, each execution but one naming its graph) plus a second root, captured into one store, each graph's configuration equal to what the plugin's own build decodes.
 
 ## Open questions
 
@@ -131,7 +135,7 @@ Taken over 2027-01-01 by another session, which consulted the `principles-archit
 - R1228's "The generator writes nothing to the store" (In Progress item, node blocked): until it lands, the walk's refusals reach the store only through the dev loop, so this item's store shows defects and not refusals; not a prerequisite.
 - R876's "A graph's `code_` and `sql_` answers are a function of its own sources, whatever else the store holds" (In Progress item, node open): a store holding many graphs can give a graph a wrong backing depending on capture order until it lands.
 - R973 "A first capture into an empty store writes no classpath facts" (Backlog).
-- R1198 "Two plugin executions sharing a graph name are refused, or captured apart, instead of colliding on a duplicate key" (Backlog), a prerequisite (`depends-on`): a reactor configuring several graphs in one module, as the sakila example does, collides in one store as soon as two of them leave `<graphName>` unset.
+- R1198 "Two executions of one module claiming one graph name are refused at <graphName>, instead of replacing each other in a shared store" (Spec): builds on this item's decoder and `depends-on` it. What this item needed from it, the sakila example's executions named apart, is done here (Alf, 2027-01-01).
 - R1285 "A capture without a resolving catalog expands every @table type as nested, and the occurrences grow exponentially" (Done): the bug behind the spike's three unfinished fs-plattform graphs; a graph whose catalog does not load is captured whole.
 - R1286 "Compare what the running graphitron captures for a consumer with what its pinned version said" (Backlog): the comparison this item leaves out.
 - R1287 "A capture that runs out of memory leaves its store open for the graphs after it" (Backlog): what containment here does not cover; `Progress.interrupted` already records such a capture when the store is opened again.
