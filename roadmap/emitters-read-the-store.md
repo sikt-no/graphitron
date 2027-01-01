@@ -1928,10 +1928,15 @@ consider an sql query a private thing and each emitter should have its own").
       delete the three together with their documents as the exclusion relation empties; the voucher
       example is reached only beside `VOUCHER_GUARD_WITHOUT_ACCEPT` and `VOUCHER_ACCEPT_UNGUARDED`.
       Whether any valid schema still reaches `ProjectionEmitter`'s `CHILD_PRODUCER_COLUMNS` for a
-      source with no primary key is for the census too; its javadoc names that cause. A handed
-      record whose path finds no start and a source over several tables are censused first, each
-      checked for a `@tenantFanOut` refusal under its own code, since `TENANT_FAN_OUT_NOT_LOADED` is
-      gone.
+      source with no primary key is for the census too; its javadoc names that cause. The census (2027-01-01, every fact
+      document's store read at once, and the example) finds no handed record and no source over
+      several tables among the `KEY` rows: a child of an interface or union over several tables is
+      read per participant, one table each, and none reaches `KEY`. Every `KEY` row in the corpus is
+      refused at its own field (`NO_KEY_FROM_PARENT`, `ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED`,
+      `PIVOT_SLOT_DIRECTIVE`), save in the deliberately broken `defects/entry-family-bare`. One gap:
+      a child over participants a discriminator tells apart, under an object whose class has no
+      member for the key, is held back as `KEY` with no refusal, inline and split, since
+      `NO_KEY_FROM_PARENT` matches only participants on tables of their own.
     * **The walk's joined-table route is deleted.** `open` (audit 2026-12-30: its blockers are done; still live are `JoinedTableReprojection`, `JoinedTableBound`, `resolveJoinedTableParticipant` and the joined branches of `DiscriminatedTableFragments`), on every node above and on "A child
       read inline is emitted from the store", which flips split and inline single children together
       (R1274's ruling AJ). R1274's landings 8 and 9. The re-read after a DML write is a child load
