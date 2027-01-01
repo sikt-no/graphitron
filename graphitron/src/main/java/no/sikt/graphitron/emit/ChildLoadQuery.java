@@ -226,19 +226,17 @@ public final class ChildLoadQuery {
     }
 
     /**
-     * The graph's child loads by occurrence, and the child reads the store does not load, by
-     * occurrence, with every reason that holds. A field read at several occurrences names a load
-     * for each, its fetcher choosing one by the execution path ({@link OccurrenceDispatch}).
+     * The graph's child loads by occurrence. A field read at several occurrences names a load for each,
+     * its fetcher choosing one by the execution path ({@link OccurrenceDispatch}).
      */
-    public record Loads(Map<String, Load> byOccurrence, Map<String, java.util.Set<ReadAdmission.Exclusion>> excluded) {
+    public record Loads(Map<String, Load> byOccurrence) {
         public Loads {
             byOccurrence = Map.copyOf(byOccurrence);
-            excluded = Map.copyOf(excluded);
         }
 
         /** No child load: a run with no store. */
         public static Loads none() {
-            return new Loads(Map.of(), Map.of());
+            return new Loads(Map.of());
         }
 
         /**
@@ -305,40 +303,19 @@ public final class ChildLoadQuery {
         return hops;
     }
 
-    /** Every child load the store states, and every child read it does not. */
+    /**
+     * Every child load the store states. Each child read the store states is loaded: one it could not
+     * load is refused before generation, so no accepted graph holds one back.
+     */
     public static Loads read(StoreHandle store) {
-        var verdicts = ReadAdmission.read(store);
-        var excluded = new LinkedHashMap<String, java.util.Set<ReadAdmission.Exclusion>>();
         var admitted = new java.util.TreeSet<String>();
         var overParticipants = new java.util.HashSet<String>();
-        verdicts.values().stream().filter(v -> !v.root()).forEach(v -> {
-            if (v.admitted() && v.discriminated()) overParticipants.add(v.coordinate());
-            if (v.admitted()) admitted.add(v.coordinate());
-            else excluded.put(v.coordinate(), v.exclusions());
+        ReadAdmission.read(store).values().stream().filter(v -> !v.root()).forEach(v -> {
+            if (v.discriminated()) overParticipants.add(v.coordinate());
+            admitted.add(v.coordinate());
         });
-        // Only the store's load reads a child over participants, on tables of their own or told apart by a
-        // discriminator, so one it holds back would answer nothing, and the store refuses each such read
-        // before generation: the key it
-        // cannot read off the parent as NO_KEY_FROM_PARENT; a routine's or a service's rows of several
-        // types as POLYMORPHIC_RETURN_UNSUPPORTED and SERVICE_CHILD_POLYMORPHIC_UNSUPPORTED; a @pivot
-        // returning a union or an interface as PIVOT_PROJECTION_NOT_OBJECT; and a routing by the parent
-        // row's tenant has no first key of the field to fan out by, a key on the parent refused as
-        // PARTICIPANT_KEY_ON_PARENT_IN_A_LIST_UNSUPPORTED and a read across scopes as
-        // TENANT_READ_ACROSS_SCOPES.
-        if (!excluded.isEmpty()) {
-            var x = GRAPHITRON_OCCURRENCE_PARTICIPANT;
-            var heldOverParticipants = new java.util.TreeSet<>(store.dsl().selectDistinct(x.COORDINATE).from(x)
-                .where(x.GRAPH_NAME.eq(store.graphName()), x.COORDINATE.in(excluded.keySet()))
-                .fetch(x.COORDINATE));
-            if (!heldOverParticipants.isEmpty()) {
-                throw new IllegalStateException("Graphitron generator bug (child over participants): the store holds back "
-                    + heldOverParticipants + ", reads over participants only its load reads, where it refuses every"
-                    + " one it does not load: NO_KEY_FROM_PARENT, POLYMORPHIC_RETURN_UNSUPPORTED,"
-                    + " SERVICE_CHILD_POLYMORPHIC_UNSUPPORTED, PIVOT_PROJECTION_NOT_OBJECT and TENANT_READ_ACROSS_SCOPES");
-            }
-        }
         if (admitted.isEmpty()) {
-            return new Loads(Map.of(), excluded);
+            return new Loads(Map.of());
         }
         var discriminated = DiscriminatedPageQuery.read(store);
         var frames = new LinkedHashMap<String, FrameQuery.Row>();
@@ -358,7 +335,7 @@ public final class ChildLoadQuery {
             throw new IllegalStateException("Graphitron generator bug (child load): the store admits " + missing
                 + " and states no connection or list of a table type it is read off; the queries have drifted");
         }
-        return new Loads(out, excluded);
+        return new Loads(out);
     }
 
     /**

@@ -54,8 +54,6 @@ extend schema @expectEquals(relation: "graphitron_occurrence_read", where: "coor
   Film.titlesRequired
   """)
 
-extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion")
-
 extend schema @expectEquals(relation: "graphitron_occurrence_lift_table",
     where: "coordinate IN ('Film.titles', 'Film.titlesRequired')", rows: """
   coordinate,          landing_type, table_name

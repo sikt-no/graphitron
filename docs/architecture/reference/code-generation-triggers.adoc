@@ -78,9 +78,9 @@ choosing among them. The generated fetcher walks the execution path up from the 
 first step whose type and remaining path spell an occurrence the store states; that step is the
 chain's start, the nearest table-bound type or a root. Each occurrence keeps everything it states of
 its own, a load batched on its own parents' keys or a frame calling its own service, and the
-dispatching fetcher only picks which runs (`OccurrenceDispatch`). A read the store loads at some
-occurrences of a field and holds back at others has no fetcher serving all of them, and is refused
-(`CHILD_READ_PARTLY_LOADED`).
+dispatching fetcher only picks which runs (`OccurrenceDispatch`). The store loads every occurrence:
+one it could not load is refused at the field, so no accepted graph has an occurrence the fetcher
+could not serve.
 
 A developer who knows GraphQL's error `path` can read a chain as one: an occurrence is the response
 path from the chain's start with its list indices left out, `["films", 0, "details", "length"]`

@@ -24,7 +24,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRI
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_READ_SCOPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_READ;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_READ_EXCLUSION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_NODE_ID_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TENANT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
@@ -126,7 +125,7 @@ public final class ConnectionQuery {
      * edges by, one outcome per occurrence: each {@code @service} producer's, each insert's, update's and delete's, and each query root
      * {@code @routine} read's, the routine its read scope states, whose tenant only its {@code @tenant}
      * names; each root read over participants on tables of their own, which the store reads whole and
-     * routes by the tables it reads as any root read; and each routed child connection the store's child load takes (a read no exclusion names, {@link ReadAdmission}), whose keyed page runs on the key its
+     * routes by the tables it reads as any root read; and each routed child connection the store's child load takes (a read {@link ReadAdmission} states), whose keyed page runs on the key its
      * parent's row or voucher names. The fold leaves those fields' routing to the store and reads what
      * each hands its subtree off this.
      */
@@ -136,7 +135,6 @@ public final class ConnectionQuery {
         var o = GRAPHITRON_OCCURRENCE;
         var rsc = GRAPHITRON_OCCURRENCE_READ_SCOPE;
         var r = GRAPHITRON_OCCURRENCE_READ;
-        var e = GRAPHITRON_OCCURRENCE_READ_EXCLUSION;
         var pt = GRAPHITRON_OCCURRENCE_PARTICIPANT;
         return Map.copyOf(store.dsl().selectDistinct(o.ELEMENT_COORDINATE, c.OUTCOME)
             .from(c)
@@ -148,8 +146,7 @@ public final class ConnectionQuery {
                 .or(p.KIND.eq("SELECT").and(p.START.eq("ROOT")).and(exists(selectOne().from(pt)
                     .where(pt.GRAPH_NAME.eq(p.GRAPH_NAME), pt.COORDINATE.eq(p.COORDINATE), pt.RECOGNIZED_BY.eq("TABLE")))))
                 .or(c.OUTCOME.eq("ROUTED").and(p.START.eq("CHILD"))
-                    .and(exists(selectOne().from(r).where(r.GRAPH_NAME.eq(c.GRAPH_NAME), r.COORDINATE.eq(c.COORDINATE))))
-                    .and(notExists(selectOne().from(e).where(e.GRAPH_NAME.eq(c.GRAPH_NAME), e.COORDINATE.eq(c.COORDINATE))))))
+                    .and(exists(selectOne().from(r).where(r.GRAPH_NAME.eq(c.GRAPH_NAME), r.COORDINATE.eq(c.COORDINATE))))))
             .fetch()
             .stream()
             .collect(Collectors.groupingBy(rec -> rec.value1(),

@@ -31,6 +31,4 @@ extend schema @expectEquals(relation: "graphitron_occurrence_read", rows: """
   Store.customersByKey
   """)
 
-extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion")
-
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

@@ -1936,14 +1936,15 @@ consider an sql query a private thing and each emitter should have its own").
       `PIVOT_SLOT_DIRECTIVE`), save in the deliberately broken `defects/entry-family-bare`. The one gap the census found, a child over participants a discriminator tells apart under an
       object whose class has no member for the key, is closed: `NO_KEY_FROM_PARENT`'s read-admission
       arm now matches every participant (`defects/no-key-from-parent-discriminated`), and the
-      generator's safety net throws on any held-back read over participants. Next, per the
-      architect: no accepted graph now holds a read back, so the generator throws on any exclusion,
-      the backstop arms `CHILD_READ_PARTLY_LOADED` and `VOUCHER_GUARD_TARGET_UNSUPPORTED` and their
-      codes go as second findings that tell the author nothing new, and
-      `graphitron_occurrence_read_exclusion` goes with its readers (`ReadAdmission`,
-      `ConnectionQuery`, `ChildLoadQuery`) and the walk's load of held-back reads. Whether
-      `NO_KEY_FROM_PARENT`'s participant arm moves to the depth stage's selection arm, which reads
-      the source key's absence directly, is checked then. The walk's `FieldBuilder` refusal of a
+      generator's safety net throws on any held-back read over participants. No accepted graph
+      now holds a read back, so `graphitron_occurrence_read_exclusion` is gone with its readers
+      (`ReadAdmission.Exclusion`, `ConnectionQuery`, `ChildLoadQuery`'s `Loads.excluded`), and the
+      backstop arms go as second findings that tell the author nothing new: `CHILD_READ_PARTLY_LOADED`
+      with its code, and `VOUCHER_GUARD_TARGET_UNSUPPORTED`'s read-admission arm (the code stays, the
+      fetchers stage's refusal of a marker on a union, a plain interface or a `@service`).
+      `NO_KEY_FROM_PARENT`'s participant arm reads the source key's absence directly. Still to go:
+      the walk's load of child reads the store does not load, a commit of its own after the
+      sidekick's deletion of the walk's read of what the parent holds. The walk's `FieldBuilder` refusal of a
       free-form DTO parent goes with the walk.
     * **The walk's joined-table route is deleted.** `open` (audit 2026-12-30: its blockers are done; still live are `JoinedTableReprojection`, `JoinedTableBound`, `resolveJoinedTableParticipant` and the joined branches of `DiscriminatedTableFragments`), on every node above and on "A child
       read inline is emitted from the store", which flips split and inline single children together

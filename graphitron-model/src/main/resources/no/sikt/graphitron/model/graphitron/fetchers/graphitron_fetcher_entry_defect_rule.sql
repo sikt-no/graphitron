@@ -213,8 +213,8 @@ UNION ALL
 -- returning a union or an interface, whose participants run statements of their own, or one a @service
 -- of its own answers, whose call the voucher does not reach. A connection over an interface a
 -- discriminator tells apart on a table of its own is read by the store's keyed page and its lookups,
--- every statement on the connection the voucher keys, so it is not refused here; one the page does not
--- take is refused by the occurrence-routes stage, where the facts deciding that are written. Reported
+-- every statement on the connection the voucher keys, so it is not refused here; one it cannot load is
+-- refused as a read, NO_KEY_FROM_PARENT or KEY_TABLE_WITHOUT_PRIMARY_KEY, and its marker draws nothing. Reported
 -- at the marker, whatever else the vouchers stage refuses there.
 SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_GUARD_TARGET_UNSUPPORTED',
        g.coordinate, 'fetchers'

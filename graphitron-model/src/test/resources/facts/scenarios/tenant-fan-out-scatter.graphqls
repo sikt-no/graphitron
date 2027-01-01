@@ -69,10 +69,6 @@ extend schema @expectEquals(relation: "graphitron_occurrence_tenant_slot",
   Language.filmsNarrowable, COLUMN, Language.filmsNarrowable(filmId:),       FALSE
   """)
 
-# Neither fanned child is held back from the store's child load: each is loaded once per tenant.
-extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion",
-    where: "coordinate IN ('Language.films', 'Language.filmsNarrowable')")
-
 # A scatter names no tenant part of its own to come empty: it never runs on a key it was not given.
 extend schema @assertEmpty(relation: "graphitron_occurrence_connection_part",
     where: "coordinate IN ('Query.filmsEverywhere', 'Language.films', 'Language.filmsNarrowable')")

@@ -605,12 +605,6 @@ class EmissionCensusTest {
                 "Query.nestedOccupantCarrier.firstOccupant", "Query.occupantsBatch.occupants",
                 "Query.occupantsNonNullWithErrors.occupants", "Query.occupantsRecordWithErrors.occupant",
                 "Query.occupantsWithErrors.firstOccupant", "Query.occupantsWithErrors.occupants", "Store.contact");
-        var excluded = new TreeMap<String, List<String>>();
-        childLoads.excluded().forEach((coordinate, reasons) -> reasons.forEach(reason ->
-            excluded.computeIfAbsent(reason.name(), k -> new ArrayList<>()).add(coordinate)));
-        excluded.values().forEach(java.util.Collections::sort);
-        // Every child read of the example is loaded: none is held back by a stored exclusion.
-        assertThat(excluded).isEmpty();
     }
 
     /**

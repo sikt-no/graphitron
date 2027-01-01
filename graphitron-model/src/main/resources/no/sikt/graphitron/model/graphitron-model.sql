@@ -14142,21 +14142,8 @@ CREATE TABLE graphitron_occurrence_read (
 );
 COMMENT ON TABLE graphitron_occurrence_read IS 'A producer reading rows that the store decides whether it loads: one row per select or lookup over participants a discriminator tells apart, at a root or under an object, per other child select, and per child lookup taking keys off its parent''s value. For example Query.allContent, a page over a discriminated interface, Film.actorsConnection, a child connection over actors, and Mutation.serviceFilmsByIds.films, re-reading the film records a service handed over.';
 COMMENT ON COLUMN graphitron_occurrence_read.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_read.coordinate IS 'the producer''s occurrence; with the graph, the key. The store loads it where no graphitron_occurrence_read_exclusion row names it';
+COMMENT ON COLUMN graphitron_occurrence_read.coordinate IS 'the producer''s occurrence; with the graph, the key';
 
-CREATE TABLE graphitron_occurrence_read_exclusion (
-  graph_name VARCHAR   NOT NULL,
-  coordinate VARCHAR   NOT NULL,
-  exclusion  VARCHAR   NOT NULL,
-  PRIMARY KEY (graph_name, coordinate, exclusion),
-  FOREIGN KEY (graph_name, coordinate)
-    REFERENCES graphitron_occurrence_read (graph_name, coordinate) ON DELETE CASCADE,
-  CHECK (exclusion IN ('KEY'))
-);
-COMMENT ON TABLE graphitron_occurrence_read_exclusion IS 'Why the store does not load a read it decides on: one row per read and exclusion that holds. For example a child read with no key read off its parent''s value is KEY.';
-COMMENT ON COLUMN graphitron_occurrence_read_exclusion.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_read_exclusion.coordinate IS 'the read''s producer, a graphitron_occurrence_read key; with the exclusion, the key';
-COMMENT ON COLUMN graphitron_occurrence_read_exclusion.exclusion IS 'KEY, no key read off the parent''s value';
 
 CREATE TABLE graphitron_occurrence_condition (
   graph_name       VARCHAR   NOT NULL,
@@ -16488,7 +16475,6 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-routes', 'graphitron_occurrence_connection'),
   ('occurrence-routes', 'graphitron_occurrence_connection_part'),
   ('occurrence-read-admissions', 'graphitron_occurrence_read'),
-  ('occurrence-read-admissions', 'graphitron_occurrence_read_exclusion'),
   ('occurrence-read-admissions', 'graphitron_entry_defect'),
   ('occurrence-read-admissions', 'graphitron_defect'),
   ('occurrence-read-admissions', 'graphitron_defect_detail'),
@@ -18061,9 +18047,6 @@ INSERT INTO meta_grain VALUES
   ('graph-occurrence-call',
    'one call one occurrence makes, in one graph',
    'graph_name, coordinate, call', 'sdl'),
-  ('graph-occurrence-read-exclusion',
-   'one reason one producer''s read of rows is not loaded by the store, in one graph',
-   'graph_name, coordinate, exclusion', 'sdl'),
   ('graph-occurrence-key-position',
    'one position in the key of one occurrence''s source key, in one graph',
    'graph_name, coordinate, key_position', 'sdl'),
@@ -19148,8 +19131,6 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    '@requiresVoucher is on a non-null field, and a marked field answers null where no voucher arrives: make the field nullable.'),
   ('VOUCHER_GUARD_NOT_SPLITTABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_GUARD_NOT_SPLITTABLE',
    '@requiresVoucher is on a field that reads no table''s rows of its own, a scalar read off the entity''s own row say, and a marked field is read in a query of its own on the connection the voucher keys, while the entity''s row is read on the caller''s own: mark the type to read its row with the voucher, or a field that reads a table''s rows.'),
-  ('CHILD_READ_PARTLY_LOADED', 'error', 'UNSUPPORTED', 'GRAPHITRON_CHILD_READ_PARTLY_LOADED',
-   'A list or connection on a type with no table of its own is reached from several tables and read at an occurrence per table, and the store loads it at some of them and not at others, for a reason the occurrence held back has alone, such as no primary key on its table to key a batch by: the field has one fetcher, which loads every occurrence of it or none. Give the table held back a key the batch can be keyed by, or reach the type from tables alike.'),
   ('VOUCHER_GUARD_TARGET_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_VOUCHER_GUARD_TARGET_UNSUPPORTED',
    '@requiresVoucher is on a field graphitron does not yet read on the connection the voucher keys, one returning a union or an interface, whose participants run statements of their own, or one a @service answers, whose call the voucher does not reach: mark the type to read its row and every field outside its key with the voucher, or mark a field returning a table-bound object type.'),
   ('VOUCHER_GUARD_ONLY_KEY_FIELDS', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_GUARD_ONLY_KEY_FIELDS',
@@ -19552,10 +19533,6 @@ INSERT INTO meta_relation VALUES
    'A producer reading rows that the store decides whether it loads: one row per select or lookup over participants a discriminator tells apart, at a root or under an object, per other child select, and per child lookup taking keys off its parent''s value.',
    'For example Query.allContent, a page over a discriminated interface, Film.actorsConnection, a child connection over actors, and Mutation.serviceFilmsByIds.films, re-reading the film records a service handed over.',
    'The reads whose loading the store decides, stated once so every site deciding one reads the same rows: the root read, the keyed child page, the launchers stepping aside for both, the projection flip and the voucher refusal. A read is loaded where no exclusion names it. Written by occurrence-read-admissions.'),
-  ('graphitron_occurrence_read_exclusion', 'graph-occurrence-read-exclusion', 'graphitron',
-   'Why the store does not load a read it decides on: one row per read and exclusion that holds.',
-   'For example a child read with no key read off its parent''s value is KEY.',
-   'One row per exclusion that holds rather than the first by some order, so each is a fact of its own and a landing that takes a shape deletes its arm and nothing else. A subtype of graphitron_occurrence_read, so only a read the store decides on is excluded. Written with it.'),
   ('graphitron_occurrence_source_key_column', 'graph-occurrence-key-position', 'graphitron',
    'Where a source key''s value is read: one row per source key and position in its key, whichever way it is read.',
    'For example Film.actorsConnection reads film_id off the parent''s film row, and CreateFilmsPayload.films film_id off each film record its films() member returns.',

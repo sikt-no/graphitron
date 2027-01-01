@@ -35,4 +35,3 @@ extend schema @expectEquals(relation: "graphitron_occurrence_read",
   RoleAssignment.peers
   """)
 
-extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion")

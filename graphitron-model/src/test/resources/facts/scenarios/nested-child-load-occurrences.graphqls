@@ -1,13 +1,12 @@
 # A field of a type with no table of its own, reached from several table-bound types, is read at one
 # occurrence per type it is reached from, each starting at that type's table with a key, a hop and a
-# page of its own. The store loads every occurrence of such a field or none: its fetcher is wired once,
-# and chooses the occurrence a fetch serves by reading the execution path back into a coordinate. One
-# it would load at some occurrences and not others is defects/child-read-partly-loaded.
+# page of its own. The store loads every occurrence of such a field: its fetcher is wired once, and
+# chooses the occurrence a fetch serves by reading the execution path back into a coordinate.
 #
 # Residence.addresses is read at Customer.residence.addresses and Staff.residence.addresses: one step
 # to address, joined by the condition homeAddress, whose overload each departing table takes. A hop
 # with a condition starts at the key's own table, so each occurrence's batch is keyed by its own
-# parent's primary key, customer_pkey or staff_pkey. Neither is held back, so both are loaded.
+# parent's primary key, customer_pkey or staff_pkey, so both are loaded.
 #
 type Address @table(name: "address") { addressId: Int @field(name: "address_id") }
 type Customer @table(name: "customer") { residence: Residence }
@@ -27,8 +26,6 @@ extend schema @expectEquals(relation: "graphitron_occurrence_read", where: "coor
   Customer.residence.addresses
   Staff.residence.addresses
   """)
-
-extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion")
 
 extend schema @expectEquals(relation: "graphitron_occurrence_source_key", where: "coordinate LIKE '%.residence.addresses'", rows: """
   coordinate,                   read,    arity, key_table, key_constraint, key_of

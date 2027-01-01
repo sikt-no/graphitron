@@ -160,4 +160,3 @@ extend schema @expectEquals(relation: "graphitron_occurrence_read", where: "coor
   Mutation.retitleFilmWithLanguage.film
   Mutation.retitleFilmWithLanguage.language
   """)
-extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion", where: "coordinate LIKE 'Mutation.%.%'")

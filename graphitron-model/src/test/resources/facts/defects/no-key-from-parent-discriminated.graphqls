@@ -25,12 +25,6 @@ type InventoryHost @table(name: "inventory") {
 
 type Query { hosts: [InventoryHost!]! }
 
-extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", rows: """
-  coordinate,                                exclusion
-  InventoryHost.filmCardData.contents,       KEY
-  InventoryHost.filmCardData.contentsSplit,  KEY
-  """)
-
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   code,               coordinate
   NO_KEY_FROM_PARENT, CardContents.contents

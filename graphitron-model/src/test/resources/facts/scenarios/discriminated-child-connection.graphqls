@@ -237,4 +237,3 @@ extend schema @expectEquals(relation: "graphitron_occurrence_binding_table", whe
 
 # The child load takes every read here, the faceted connection included, and EventRow.stream, the same hop
 # as EventRow.streams read as one record: no read exclusion names one.
-extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion", where: "coordinate LIKE 'Stream.%' OR coordinate LIKE 'EventRow.%' OR coordinate LIKE 'Film.%'")

@@ -112,4 +112,3 @@ extend schema @expectEquals(relation: "graphitron_occurrence_tenant_slot", where
   """)
 
 # So the store loads every one of them.
-extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion")
