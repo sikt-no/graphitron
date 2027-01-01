@@ -1,5 +1,5 @@
 Reported at the `argMapping` string, the detail saying where the parse stopped.
 
-An `argMapping` is a comma-separated list of entries, each a parameter name, a colon, and the path or sigil it is bound to. A string that does not parse binds nothing, so every parameter would fall back to being bound by name, as though no mapping were written, and what you meant would be dropped.
+An `argMapping` is a comma-separated list of entries, each a parameter name, a colon, and the path or sigil it is bound to. An entry with nothing before its colon, such as `: $session`, names no parameter and does not parse either, whatever stands on its right. A string that does not parse binds nothing, so every parameter would fall back to being bound by name, as though no mapping were written, and what you meant would be dropped.
 
 *Next step.* Write each entry as `parameter: path`, separated by commas. See xref:directives/service.adoc#arg-mapping[`argMapping`].

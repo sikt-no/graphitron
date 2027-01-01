@@ -1,7 +1,8 @@
 # An argMapping that does not parse writes no entries, so without a word every parameter would be
-# bound by name as though nothing were written: a trailing name with no colon under a @service, and
-# a key with no colon under a @condition. Each is refused at its string, the detail what the parse
-# said. The same mappings written whole draw nothing.
+# bound by name as though nothing were written: a trailing name with no colon under a @service, a
+# key with no colon under a @condition, and an entry with nothing before its colon, which names no
+# parameter whatever stands on its right. Each is refused at its string, the detail what the parse
+# said, and draws no other argMapping code. The same mappings written whole draw nothing.
 
 type Film @table(name: "film") { title: String }
 
@@ -12,6 +13,12 @@ type Query {
   film(id: Int!): Film
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService",
       method: "filmById", argMapping: "id: id"})
+  filmEmptyLeft(id: Int!): Film
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService",
+      method: "filmById", argMapping: " : $session"})
+  filmSession(id: Int!): Film
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService",
+      method: "filmById", argMapping: "id: $session"})
   filmsNoColon(filmId: Int): [Film!]! @condition(condition: {
       className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
       method: "filmIdKeyEquals", argMapping: "filmId oops"}, override: true)
@@ -24,6 +31,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
     rows: """
   code,                   coordinate
   ARGMAPPING_UNPARSEABLE, Query.filmTrailing
+  ARGMAPPING_UNPARSEABLE, Query.filmEmptyLeft
   ARGMAPPING_UNPARSEABLE, Query.filmsNoColon
   """)
 
@@ -32,11 +40,14 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   code,                   detail
   ARGMAPPING_UNPARSEABLE, expected ':' after entry key 'oops' but got <EOF>
   ARGMAPPING_UNPARSEABLE, expected ':' after entry key 'filmId' but got NAME(oops)
+  ARGMAPPING_UNPARSEABLE, the entry ': $session' names nothing before its colon
   """)
 
-# The strings that parse write their entries; the two that do not write none.
+# The strings that parse write their entries, a sigil with a parameter before its colon among
+# them; the three that do not write none.
 extend schema @expectEquals(relation: "graphitron_ast_argmapping_pair_entry", rows: """
   target_name, bound_to
   id,          id
+  id,          $session
   filmId,      filmId
   """)

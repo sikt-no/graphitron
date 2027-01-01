@@ -535,7 +535,7 @@ public final class ArgMappingSigil {
      * entries, which is identity for every parameter.
      *
      * @throws no.sikt.graphitron.model.selection.GraphQLSelectionParseException where the residual
-     *         does not parse
+     *         does not parse, or an entry writes nothing before its colon
      */
     public static List<Entry> entries(String raw) {
         if (raw == null || raw.isBlank()) {
@@ -551,6 +551,12 @@ public final class ArgMappingSigil {
             // A sigil on either side is not a GraphQL name, and a text is no name at all, so the entry
             // is lifted as written; a text that is not one well-formed literal does not parse.
             String lhs = colon < 0 ? "" : piece.substring(0, colon).strip();
+            // Nothing before the colon names nothing to bind, whatever the right side is; a path
+            // there already fails the residual's parse, a lifted sigil or text fails here.
+            if (colon >= 0 && lhs.isEmpty()) {
+                throw new GraphQLSelectionParseException(
+                    "the entry '" + piece.strip() + "' names nothing before its colon");
+            }
             if (colon >= 0 && rhs.startsWith(LITERAL_QUOTE)) {
                 literalValue(rhs);
             }
