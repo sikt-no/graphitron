@@ -440,12 +440,11 @@ public final class TestSchemaHelper {
                     graph.handle(), no.sikt.graphitron.rewrite.FetcherOwnership.of(services,
                         no.sikt.graphitron.emit.ConstructEmission.none(),
                         no.sikt.graphitron.emit.ChildLoadQuery.Loads.none(), heldReads));
-                // The projection units the run writes, as the generator decides them.
+                // The projection units the run writes, rendered as the generator renders them, so one it
+                // cannot render fails here as the run does.
                 var constructs = no.sikt.graphitron.emit.ConstructEmission.read(graph.handle());
-                var stated = no.sikt.graphitron.emit.ProjectionQuery.read(graph.handle());
-                var written = new java.util.LinkedHashMap<>(stated);
-                written.keySet().retainAll(no.sikt.graphitron.emit.ProjectionEmitter.emitEvery(stated,
-                    no.sikt.graphitron.emit.ProjectionQuery.reaches(graph.handle()), ctx.outputPackage()).keySet());
+                var written = no.sikt.graphitron.emit.ProjectionQuery.live(graph.handle());
+                no.sikt.graphitron.emit.ProjectionEmitter.emitEvery(written, ctx.outputPackage());
                 return new StoreBacked(plan, no.sikt.graphitron.emit.RoutineWriteQuery.framed(graph.handle()),
                     no.sikt.graphitron.emit.ErrorChannelRelation.read(graph.handle()),
                     no.sikt.graphitron.emit.OutboxQuery.read(graph.handle()),

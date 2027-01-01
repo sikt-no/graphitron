@@ -646,16 +646,10 @@ public final class PlanCompileGraph {
 
         private Map<String, no.sikt.graphitron.emit.ProjectionQuery.Unit> projectionUnits;
 
-        /** Every projection unit the run writes, by type, read once ({@link no.sikt.graphitron.emit.ProjectionEmitter#emitEvery}). */
+        /** Every projection unit the run writes, by type, read once ({@link no.sikt.graphitron.emit.ProjectionQuery#live}). */
         private Map<String, no.sikt.graphitron.emit.ProjectionQuery.Unit> projectionUnits() {
             if (projectionUnits == null) {
-                var stated = no.sikt.graphitron.emit.ProjectionQuery.read(store);
-                var helper = require(GlobalUnitKind.CONNECTION_HELPER).packageName();
-                var written = no.sikt.graphitron.emit.ProjectionEmitter.emitEvery(stated,
-                    no.sikt.graphitron.emit.ProjectionQuery.reaches(store),
-                    helper.substring(0, helper.length() - GeneratedUnits.SUB_UTIL.length() - 1)).keySet();
-                projectionUnits = new java.util.LinkedHashMap<>(stated);
-                projectionUnits.keySet().retainAll(written);
+                projectionUnits = no.sikt.graphitron.emit.ProjectionQuery.live(store);
             }
             return projectionUnits;
         }

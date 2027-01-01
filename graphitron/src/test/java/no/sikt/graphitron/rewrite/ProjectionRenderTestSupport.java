@@ -9,7 +9,7 @@ import java.util.List;
 
 /**
  * Test-side shorthand for the projection units a run writes for a schema: a store captured over
- * {@code sdl} against the test catalog, its units read ({@link ProjectionQuery#read}) and emitted as the generator emits them
+ * {@code sdl} against the test catalog, its units read ({@link ProjectionQuery#live}) and emitted as the generator emits them
  * ({@link ProjectionEmitter#emitEvery}).
  */
 public final class ProjectionRenderTestSupport {
@@ -19,7 +19,6 @@ public final class ProjectionRenderTestSupport {
     /** Every projection unit a run over {@code sdl} writes into {@code outputPackage}. */
     public static List<TypeSpec> renderProjections(String sdl, String outputPackage) {
         return TestSchemaHelper.withStoreOver(sdl, TestConfiguration.testContext(),
-            store -> List.copyOf(ProjectionEmitter.emitEvery(
-            ProjectionQuery.read(store), ProjectionQuery.reaches(store), outputPackage).values()));
+            store -> List.copyOf(ProjectionEmitter.emitEvery(ProjectionQuery.live(store), outputPackage).values()));
     }
 }

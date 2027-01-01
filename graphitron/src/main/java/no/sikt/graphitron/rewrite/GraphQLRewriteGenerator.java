@@ -682,13 +682,10 @@ public class GraphQLRewriteGenerator {
         var errorMappings = no.sikt.graphitron.emit.ErrorMappingsQuery.read(store);
         var outboxes = no.sikt.graphitron.emit.OutboxQuery.read(store);
         var sessionIdentity = no.sikt.graphitron.emit.SessionIdentityRows.read(store);
-        // Every table-bound type's projection unit, read off the store once for the units, their nesting
+        // The projection units the run writes, read off the store once for the units, their nesting
         // fields' fetchers and the fetchers classes and registrations those fetchers sit in, one per field.
-        var stated = no.sikt.graphitron.emit.ProjectionQuery.read(store);
-        var storeUnits = no.sikt.graphitron.emit.ProjectionEmitter.emitEvery(stated,
-            no.sikt.graphitron.emit.ProjectionQuery.reaches(store), outputPackage);
-        var projectionUnits = new java.util.LinkedHashMap<>(stated);
-        projectionUnits.keySet().retainAll(storeUnits.keySet());
+        var projectionUnits = no.sikt.graphitron.emit.ProjectionQuery.live(store);
+        var storeUnits = no.sikt.graphitron.emit.ProjectionEmitter.emitEvery(projectionUnits, outputPackage);
         var nestingFetchers = no.sikt.graphitron.emit.NestingFetchers.of(projectionUnits, constructs);
         // The fields of the @error types the plan commits a fetchers class for, for the classes and the
         // schema class's registrations alike.

@@ -51,7 +51,7 @@ class ProjectionNestedConstructTest {
     private static final List<String> STUB = List.of("details", "language", "stub");
 
     private record Read(Map<String, ProjectionQuery.Unit> units, Map<String, RootQuery.Result> roots,
-                        Map<String, List<String>> reaches, ConstructEmission constructs) {}
+                        ConstructEmission constructs) {}
 
     private static Read read;
     private static EmittedCodeHarness harness;
@@ -65,8 +65,7 @@ class ProjectionNestedConstructTest {
     @BeforeAll
     static void emit() throws Exception {
         read = FACTS.read("scenarios/construct-nested", graph -> new Read(ProjectionQuery.read(graph.handle()),
-            RootQuery.read(graph.handle()), ProjectionQuery.reaches(graph.handle()),
-            ConstructEmission.read(graph.handle())));
+            RootQuery.read(graph.handle()), ConstructEmission.read(graph.handle())));
         var result = ProjectionEmitter.emitAll(read.units(), PACKAGE).get("Film");
         if (!(result instanceof ProjectionEmitter.Result.Emitted emitted)) {
             throw new IllegalStateException("Film is not emitted: " + result);

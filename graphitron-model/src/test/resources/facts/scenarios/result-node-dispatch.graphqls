@@ -37,6 +37,14 @@ extend schema @expectEquals(relation: "graphitron_result", where: "type_name IN 
   Language,  ROW,   0
   """)
 
+# The row each holds is its table's, at the seed; the generator writes the projection of each type
+# holding one, so Language's is written and Customer's is not.
+extend schema @expectEquals(relation: "graphitron_result_table", where: "type_name IN ('Film', 'Language', 'Customer')", rows: """
+  type_name, table_name, depth
+  Film,      film,       0
+  Language,  language,   0
+  """)
+
 extend schema @expectEquals(relation: "graphitron_occurrence_reader", where: "coordinate LIKE 'Language.%' OR coordinate LIKE 'Customer.%'", rows: """
   coordinate,    reads
   Language.id,   COLUMN

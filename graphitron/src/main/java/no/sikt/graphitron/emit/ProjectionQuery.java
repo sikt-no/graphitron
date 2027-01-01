@@ -14,12 +14,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.Objects;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTITY_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENUM_VALUE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FETCHER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_SERVED_BY_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ABSENCE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_METHOD;
@@ -55,7 +53,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_READER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_PRIMARY_KEY;
@@ -71,7 +68,6 @@ import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.min;
 import static org.jooq.impl.DSL.when;
 import static org.jooq.impl.DSL.multiset;
-import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.not;
 import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.row;
@@ -325,6 +321,20 @@ public final class ProjectionQuery {
         return tables;
     }
 
+    /**
+     * The units a run writes, by type name: those of {@link #read} whose type holds a row of its
+     * table ({@code graphitron_result_table}), which a producer, the entity or node dispatch, or a
+     * field read off such a row hands it. A type nothing hands a row has no caller, the store stating
+     * no read of its fields, and its unit is left out.
+     */
+    public static Map<String, Unit> live(StoreHandle store) {
+        var rt = GRAPHITRON_RESULT_TABLE;
+        var units = new LinkedHashMap<>(read(store));
+        units.keySet().retainAll(store.dsl().selectDistinct(rt.TYPE_NAME).from(rt)
+            .where(rt.GRAPH_NAME.eq(store.graphName())).fetch(rt.TYPE_NAME));
+        return java.util.Collections.unmodifiableMap(units);
+    }
+
     /** The graph's units, by type name: each table-bound type's, then each routine's result's ({@link #resultTables}). */
     public static Map<String, Unit> read(StoreHandle store) {
         var tt = GRAPHITRON_TABLETYPE;
@@ -564,76 +574,6 @@ public final class ProjectionQuery {
                 .forEach(path -> paths.add(field.name() + "." + path));
         }
         return paths;
-    }
-
-    /** What {@link #reaches} names the entity dispatch by, which selects a federated entity's rows by its key. */
-    public static final String ENTITY_DISPATCH = "_entities";
-
-    /**
-     * What {@link #reaches} names the node dispatch by, which selects a node's rows by the id
-     * {@code Query.node} and {@code Query.nodes} decode ({@link QueryNodeEmitter}).
-     */
-    public static final String NODE_DISPATCH = "_node";
-
-    /**
-     * What hands each unit's type's rows to its {@code $project}, by the type: every occurrence
-     * of a field returning the type, itself or as a member of a union or interface the field returns,
-     * by its coordinate, a connection's node level by the connection's, whose read hands it its rows
-     * ({@code graphitron_field_position}), for a type federation resolves by a key, {@link #ENTITY_DISPATCH}, and
-     * for a node served by its id ({@code graphitron_node_served_by_id}), {@link #NODE_DISPATCH}. A type
-     * nothing reaches has no entry.
-     */
-    public static Map<String, List<String>> reaches(StoreHandle store) {
-        var tableTypes = new LinkedHashSet<>(store.dsl().select(GRAPHITRON_TABLETYPE.TYPE_NAME).from(GRAPHITRON_TABLETYPE)
-            .where(GRAPHITRON_TABLETYPE.GRAPH_NAME.eq(store.graphName())).fetch(GRAPHITRON_TABLETYPE.TYPE_NAME));
-        tableTypes.addAll(resultTables(store).keySet());
-        // Each type the containers admitting it, an interface implementing another admitting its members too.
-        var containers = new LinkedHashMap<String, Set<String>>();
-        var tm = GRAPHITRON_TYPE_MEMBER;
-        store.dsl().select(tm.MEMBER_TYPE_NAME, tm.CONTAINER_NAME).from(tm)
-            .where(tm.GRAPH_NAME.eq(store.graphName()))
-            .forEach(r -> containers.computeIfAbsent(r.value1(), k -> new LinkedHashSet<>()).add(r.value2()));
-        var reachedAs = new LinkedHashMap<String, Set<String>>();
-        for (String type : tableTypes) {
-            var seen = new LinkedHashSet<String>();
-            var pending = new java.util.ArrayDeque<String>(List.of(type));
-            while (!pending.isEmpty()) {
-                String next = pending.poll();
-                if (seen.add(next)) pending.addAll(containers.getOrDefault(next, Set.of()));
-            }
-            seen.forEach(as -> reachedAs.computeIfAbsent(as, k -> new LinkedHashSet<>()).add(type));
-        }
-        var o = GRAPHITRON_OCCURRENCE;
-        var f = GRAPHITRON_FIELD;
-        var ft = GRAPHITRON_FIELD_TARGET;
-        var reaches = new java.util.TreeMap<String, List<String>>();
-        // A connection's node level is handed its rows by the read of the connection: a nodes field
-        // hangs under the connection, an edge's node under the edges field under it.
-        var fp = GRAPHITRON_FIELD_POSITION;
-        var edges = GRAPHITRON_OCCURRENCE.as("edges");
-        var reader = when(fp.POSITION.eq("NODES"), o.PARENT_COORDINATE)
-            .when(fp.POSITION.eq("NODE"), edges.PARENT_COORDINATE)
-            .otherwise(o.COORDINATE).as("reader");
-        store.dsl().selectDistinct(reader, ft.TARGET_TYPE_NAME)
-            .from(o)
-            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
-            .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME), ft.FIELD_NAME.eq(f.FIELD_NAME))
-            .leftJoin(fp).on(fp.GRAPH_NAME.eq(f.GRAPH_NAME), fp.TYPE_NAME.eq(f.TYPE_NAME), fp.FIELD_NAME.eq(f.FIELD_NAME),
-                fp.POSITION.in("NODE", "NODES"))
-            .leftJoin(edges).on(edges.GRAPH_NAME.eq(o.GRAPH_NAME), edges.COORDINATE.eq(o.PARENT_COORDINATE))
-            .where(o.GRAPH_NAME.eq(store.graphName()), o.KIND.eq("FIELD"))
-            .orderBy(field(name("reader")))
-            .forEach(r -> reachedAs.getOrDefault(r.value2(), Set.of())
-                .forEach(type -> reaches.computeIfAbsent(type, k -> new ArrayList<>()).add(r.value1())));
-        var ek = GRAPHITRON_ENTITY_KEY;
-        store.dsl().selectDistinct(ek.TYPE_NAME).from(ek)
-            .where(ek.GRAPH_NAME.eq(store.graphName()), ek.RESOLVABLE.isTrue())
-            .forEach(r -> reaches.computeIfAbsent(r.value1(), k -> new ArrayList<>()).add(ENTITY_DISPATCH));
-        var sn = GRAPHITRON_NODE_SERVED_BY_ID;
-        store.dsl().select(sn.TYPE_NAME).from(sn)
-            .where(sn.GRAPH_NAME.eq(store.graphName()))
-            .forEach(r -> reaches.computeIfAbsent(r.value1(), k -> new ArrayList<>()).add(NODE_DISPATCH));
-        return reaches;
     }
 
     /** The arms of {@code facts}, siblings in declaration order, each with its nested arms beneath. */

@@ -21,8 +21,9 @@ import java.util.Objects;
 
 /**
  * Renders a table-bound type's projection unit, its {@code $project}, from the facts
- * {@link ProjectionQuery} reads, or names why it cannot yet. The generator writes every table-bound
- * type's unit ({@link #emitEvery}), with its nesting fields' fetchers ({@link NestingFetchers}).
+ * {@link ProjectionQuery} reads, or names why it cannot yet. The generator writes the unit of every
+ * type holding a row a run reads ({@link #emitEvery}), with its nesting fields' fetchers
+ * ({@link NestingFetchers}).
  *
  * <p>A unit is emitted whole or not at all. Its fields are the type's own and, inline beneath a
  * nesting field, the nesting type's, each nesting level a method of the unit's class rather than a
@@ -236,47 +237,19 @@ public final class ProjectionEmitter {
     }
 
     /**
-     * Each of {@code units} emitted into {@code outputPackage}, by type, as {@link #emitAll} emits it,
-     * {@code reaches} what hands each type's rows to its {@code $project} ({@link ProjectionQuery#reaches}).
-     * A unit not rendered fails the run here, naming each occurrence and why, rather than leaving its
-     * callers calling a class not written; but one nothing live reaches has no caller, the store
-     * stating no read of its fields, and is left out. A type is live where a field of a type with no
-     * unit reaches it (a root operation, a nesting or record type), the entity dispatch does, or a live
-     * unit reaches or calls it: a type reached only from units nothing live reaches, such as a cycle of
-     * types no root seeds, is not.
+     * Each of {@code units}, the units a run writes ({@link ProjectionQuery#live}), emitted into
+     * {@code outputPackage}, by type, as {@link #emitAll} emits it. A unit not rendered fails the run
+     * here, naming each occurrence and why, rather than leaving its callers calling a class not written.
      */
-    public static Map<String, TypeSpec> emitEvery(Map<String, ProjectionQuery.Unit> units,
-                                                  Map<String, List<String>> reaches, String outputPackage) {
+    public static Map<String, TypeSpec> emitEvery(Map<String, ProjectionQuery.Unit> units, String outputPackage) {
         var results = emitAll(units, outputPackage);
-        var live = new java.util.HashSet<String>();
-        boolean grew = true;
-        while (grew) {
-            grew = false;
-            for (var unit : units.values()) {
-                String type = unit.type();
-                if (!live.contains(type) && reaches.getOrDefault(type, List.of()).stream().anyMatch(coordinate -> {
-                        int dot = coordinate.indexOf('.');
-                        String parent = dot < 0 ? coordinate : coordinate.substring(0, dot);
-                        return !units.containsKey(parent) || live.contains(parent);
-                    })) {
-                    live.add(type);
-                    grew = true;
-                }
-                if (live.contains(type)) {
-                    grew |= live.addAll(callees(unit));
-                }
-            }
-        }
         var emitted = new java.util.TreeMap<String, TypeSpec>();
         var refused = new ArrayList<String>();
         results.forEach((type, result) -> {
             switch (result) {
                 case Result.Emitted e -> emitted.put(type, e.unit());
-                case Result.NotYet n -> {
-                    if (live.contains(type)) {
-                        n.refusals().forEach(r -> refused.add(r.coordinate() + " (" + r.reason() + ")"));
-                    }
-                }
+                case Result.NotYet n ->
+                    n.refusals().forEach(r -> refused.add(r.coordinate() + " (" + r.reason() + ")"));
             }
         });
         if (!refused.isEmpty()) {

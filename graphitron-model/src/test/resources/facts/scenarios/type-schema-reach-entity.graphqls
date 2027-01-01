@@ -38,6 +38,15 @@ extend schema @expectEquals(relation: "graphitron_type_schema_reach", rows: """
   Query
   """)
 
+# A router entering City by its key hands it city's row, and the node fetcher hands Address its row,
+# each a seed; CityHidden is handed nothing, so the generator writes no projection of it.
+extend schema @expectEquals(relation: "graphitron_result_table", rows: """
+  type_name, table_name, depth
+  Address,   address,    0
+  City,      city,       0
+  Film,      film,       0
+  """)
+
 extend schema @assertContains(relation: "graphitron_fetcher", rows: """
   type_name, field_name,    side
   City,      cityUppercase, PRODUCER

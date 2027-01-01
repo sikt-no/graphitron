@@ -14,20 +14,18 @@ import static org.assertj.core.api.Assertions.assertThat;
  * unit whose every occurrence reads what the store states, which {@link ProjectionEmitter} renders.
  */
 @PipelineTier
-class ProjectionQueryReachTest {
+class ProjectionQueryUnitTest {
 
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     @Test
-    @DisplayName("a node no field returns is reached by the node dispatch, and its unit reads its row")
+    @DisplayName("a node no field returns is live through the node dispatch, a table nothing reaches is not, and the live unit reads its row")
     void aNodeReachedOnlyByTheNodeDispatchIsStated() {
         FACTS.read("scenarios/result-node-dispatch", graph -> {
-            var reaches = ProjectionQuery.reaches(graph.handle());
-            assertThat(reaches.get("Language")).containsExactly(ProjectionQuery.NODE_DISPATCH);
-            assertThat(reaches.get("Film")).containsExactly("Query.films", ProjectionQuery.NODE_DISPATCH);
-            assertThat(reaches).doesNotContainKey("Customer");
-            var units = ProjectionQuery.read(graph.handle());
+            assertThat(ProjectionQuery.read(graph.handle())).containsKey("Customer");
+            var units = ProjectionQuery.live(graph.handle());
+            assertThat(units).containsKeys("Language", "Film").doesNotContainKey("Customer");
             assertThat(units.get("Language").arms())
                 .extracting(ProjectionQuery.Arm::field, ProjectionQuery.Arm::reads)
                 .containsExactly(org.assertj.core.groups.Tuple.tuple("id", "COLUMN"),
