@@ -1,0 +1,5 @@
+Reported at each entry after the first that names the parameter, the detail the parameter.
+
+An `argMapping` binds each parameter once. Two entries naming one, `id: input.id, id: filmId`, each say what fills it, and nothing says which the author meant. Two `$context` entries for one parameter are xref:directives/service.adoc#constraints[`CONTEXT_KEY_DUPLICATE`]'s, which reports each, and a payload key named twice in an `@outbox` mapping is `OUTBOX_KEY_CONFLICT`'s.
+
+*Next step.* Keep one entry for the parameter. See xref:directives/service.adoc#arg-mapping[`argMapping`].

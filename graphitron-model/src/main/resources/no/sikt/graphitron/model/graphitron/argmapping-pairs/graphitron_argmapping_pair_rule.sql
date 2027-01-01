@@ -3,7 +3,8 @@
 -- An entry whose sigil is written in a shape its grammar does not take names nothing and is no
 -- pair: $parentKeys takes no name after it, $session one at most, $source (but at @construct, where
 -- it reads the row) and $scope exactly one, $result and $error any number, and none an empty name.
--- A $context entry is judged by its own rule. The entry with no pair is SIGIL_MALFORMED's.
+-- A $context entry is judged by its own rule. The entry with no pair is the defect's: repeated
+-- where an earlier entry names its target, malformed otherwise.
 SELECT s.graph_name,
        s.coordinate,
        s.directive_name,

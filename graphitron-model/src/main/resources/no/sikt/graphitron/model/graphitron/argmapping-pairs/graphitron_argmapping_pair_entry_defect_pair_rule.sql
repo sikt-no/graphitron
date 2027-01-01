@@ -252,7 +252,34 @@ SELECT e.graph_name,
                       AND b.source_line = e.source_line AND b.source_column = e.source_column
                       AND b.target_kind = e.target_kind AND b.target_name = e.target_name
                       AND b.position < e.position)
-
+UNION ALL
+-- An entry naming a parameter an earlier entry of the same mapping names: graphitron_argmapping_pair
+-- keeps the first, and nothing says the author meant it rather than this one. Two $context pairs
+-- written well are CONTEXT_KEY_DUPLICATE's, which reports each, and a payload key named twice in an
+-- @outbox's mapping is OUTBOX_KEY_CONFLICT's. The detail is the parameter.
+SELECT e.graph_name,
+       e.source_name,
+       e.source_line,
+       e.source_column,
+       e.position,
+       'ARGMAPPING_PARAMETER_REPEATED' AS code,
+       'argmapping-pairs' AS stage,
+       e.target_name AS detail
+  FROM graphitron_ast_argmapping_pair_entry e
+ WHERE e.graph_name = ?1 AND e.target_kind = 'NAME'
+   AND EXISTS (SELECT 1 FROM graphitron_argmapping_site s
+                WHERE s.graph_name = e.graph_name AND s.source_name = e.source_name
+                  AND s.source_line = e.source_line AND s.source_column = e.source_column
+                  AND s.directive_name <> 'outbox')
+   AND EXISTS (SELECT 1 FROM graphitron_ast_argmapping_pair_entry b
+                WHERE b.graph_name = e.graph_name AND b.source_name = e.source_name
+                  AND b.source_line = e.source_line AND b.source_column = e.source_column
+                  AND b.target_kind = e.target_kind AND b.target_name = e.target_name
+                  AND b.position < e.position
+                  AND NOT (LEFT(e.bound_to, 9) = '$context.' AND CHAR_LENGTH(e.bound_to) > 9
+                           AND POSITION('.' IN SUBSTRING(e.bound_to, 10)) = 0
+                           AND LEFT(b.bound_to, 9) = '$context.' AND CHAR_LENGTH(b.bound_to) > 9
+                           AND POSITION('.' IN SUBSTRING(b.bound_to, 10)) = 0))
 UNION ALL
 -- A @construct's slot filled from a sigil that means something there, $session, $scope or $result as
 -- graphitron_argmapping_admission states, but that the generated construct does not read yet: it reads

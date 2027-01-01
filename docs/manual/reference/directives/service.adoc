@@ -193,6 +193,8 @@ xref:service.adoc[`@service`], xref:condition.adoc[`@condition`] and
 xref:routine.adoc[`@routine`]. Only the left-hand side differs, because each directive binds a
 different kind of target. Entries are separated by commas; a string that does not parse, an entry
 missing its colon say, is refused as `ARGMAPPING_UNPARSEABLE` rather than read as no mapping.
+Each parameter is named on the left of one entry: a second entry naming it, `id: input.id, id:
+filmId`, is refused as `ARGMAPPING_PARAMETER_REPEATED`, since nothing says which of the two fills it.
 A sigil on the right is written in its own shape, wherever it is written: `$parentKeys` alone,
 `$session` alone or with one member, `$source.<column>` and `$scope.<member>` with exactly one name,
 `$result` and `$error` alone or with a path, and no name empty. Another shape, `$parentKeys.x`,

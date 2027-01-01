@@ -1,0 +1,74 @@
+# An argMapping naming one parameter on the left of two entries is ARGMAPPING_PARAMETER_REPEATED at
+# the second, the detail the parameter: nothing says which of the two fills it. So it is between two
+# paths under a @condition, a path and a sigil, two sigils, and two paths under a @service.
+# graphitron_argmapping_pair keeps the first. A first entry written as a malformed sigil is no pair
+# and is SIGIL_MALFORMED, and the second naming its parameter is still the repeat: neither is a pair.
+#
+# The near misses: two $context pairs for one parameter are CONTEXT_KEY_DUPLICATE's, at each, and draw
+# no second refusal, as a payload key named twice in an @outbox mapping is OUTBOX_KEY_CONFLICT's
+# (defects/outbox-defects); a mapping naming each parameter once draws nothing.
+
+type Film @table(name: "film") { title: String }
+
+type Query {
+  twoPaths(filmId: Int, other: Int): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmIdKeyEquals", argMapping: "filmId: filmId, filmId: other"})
+  pathAndSigil(filmId: Int): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmIdKeyEquals", argMapping: "filmId: filmId, filmId: $session"})
+  twoSigils(filmId: Int): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmIdKeyEquals", argMapping: "filmId: $session, filmId: $session"})
+  service(filmId: Int): Film @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById",
+      argMapping: "id: filmId, id: filmId"})
+  twoContextPairs(filmId: Int): Film @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById",
+      argMapping: "id: $context.a, id: $context.b"})
+  malformedFirst(filmId: Int): Film @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById",
+      argMapping: "id: $session.a.b, id: filmId"})
+  once(filmId: Int): Film @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById",
+      argMapping: "id: filmId"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'ARGMAPPING_PARAMETER_REPEATED'",
+    rows: """
+  code,                          coordinate
+  ARGMAPPING_PARAMETER_REPEATED, Query.twoPaths
+  ARGMAPPING_PARAMETER_REPEATED, Query.pathAndSigil
+  ARGMAPPING_PARAMETER_REPEATED, Query.twoSigils
+  ARGMAPPING_PARAMETER_REPEATED, Query.service
+  ARGMAPPING_PARAMETER_REPEATED, Query.malformedFirst
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'ARGMAPPING_PARAMETER_REPEATED'",
+    rows: """
+  part, code,                          detail
+  1,    ARGMAPPING_PARAMETER_REPEATED, filmId
+  1,    ARGMAPPING_PARAMETER_REPEATED, filmId
+  1,    ARGMAPPING_PARAMETER_REPEATED, filmId
+  1,    ARGMAPPING_PARAMETER_REPEATED, id
+  1,    ARGMAPPING_PARAMETER_REPEATED, id
+  """)
+
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,                  coordinate
+  CONTEXT_KEY_DUPLICATE, Query.twoContextPairs
+  SIGIL_MALFORMED,       Query.malformedFirst
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
+  code,                          coordinate
+  ARGMAPPING_PARAMETER_REPEATED, Query.twoContextPairs
+  ARGMAPPING_PARAMETER_REPEATED, Query.once
+  """)
+
+extend schema @expectEquals(relation: "graphitron_argmapping_pair", where: "coordinate IN ('Query.twoPaths', 'Query.pathAndSigil', 'Query.malformedFirst')",
+    rows: """
+  coordinate,         target_name, bound_to
+  Query.twoPaths,     filmId,      filmId
+  Query.pathAndSigil, filmId,      filmId
+  """)
