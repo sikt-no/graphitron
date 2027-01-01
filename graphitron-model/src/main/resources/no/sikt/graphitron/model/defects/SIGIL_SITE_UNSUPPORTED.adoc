@@ -1,0 +1,13 @@
+Reported at the `argMapping`, the detail naming each entry's sigil as written.
+
+A sigil names a value the runtime holds, and each means something only where that value exists. `$source.<column>` is a column of the row a `@routine` is applied to. `$parentKeys` is the keys of the parents in the batch a `@condition` is folded into. `$result`, `$error` and `$scope` describe an `@outbox` message's field and its outcome. `$session` reaches the session handle at `@service`, `@condition` and `@outbox`, and `$context.<key>` a request context value at any call. Written under another directive the sigil names nothing, and a `$` word that is none of these, `$tenant` on the right of an entry among them, names nothing anywhere. A child `@service` takes its batch's keys by the shape of its parameter rather than by `$parentKeys`.
+
+[source,graphql]
+----
+type Film @table(name: "film") {
+  shape: String @service(service: {className: "com.example.FilmService", method: "byFilm",
+      argMapping: "films: $parentKeys"})
+}
+----
+
+*Next step.* Bind the name to an argument path, or to a sigil the directive reads: `$parentKeys` in the `@condition` `argMapping` of a `@splitQuery` field or a child connection, `$source` in a child `@routine`'s. See the xref:directives/condition.adoc#parameter-binding[`@condition` parameter binding] and xref:directives/routine.adoc[`@routine`].

@@ -1,0 +1,94 @@
+# A sigil written where its directive gives it no meaning is SIGIL_SITE_UNSUPPORTED at the mapping,
+# its detail the sigil as written. $parentKeys is a @condition's: under a @service, whose child takes
+# its batch's keys by its parameter's shape, and under a @construct it names nothing. $source is a
+# @routine's, $result an @outbox's, $session no path step's, and a $ word no directive knows, $tenant
+# on the right of an entry among them, is no directive's.
+#
+# The near misses draw nothing: $parentKeys in a @condition's mapping, $session in a @construct's,
+# which means something there and is deferred as CONSTRUCT_SIGIL_UNSUPPORTED, and $source in an
+# @externalField's mapping, which takes no mapping and is ARGMAPPING_NOT_TAKEN alone, with no
+# ARGMAPPING_PARAMETER_UNKNOWN beside it.
+
+type Film @table(name: "film") {
+  title: String
+  shape: String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.CallShapeService", method: "byFilm",
+      argMapping: "films: $parentKeys"})
+  sourced: String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.CallShapeService", method: "byFilm",
+      argMapping: "films: $source.film_id"})
+  unknownSigil: String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.CallShapeService", method: "byFilm",
+      argMapping: "films: $foo"})
+  tenantOnTheRight: String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.CallShapeService", method: "byFilm",
+      argMapping: "films: $tenant"})
+  languageStub: LanguageStub @construct(argMapping: "language_id: $parentKeys")
+  sessionStub: LanguageStub @construct(argMapping: "language_id: $session")
+  externalSourced: String @externalField(reference: {
+      className: "no.sikt.graphitron.rewrite.test.extensions.RawLifters", method: "typedTitle",
+      argMapping: "nope: $source.title"})
+}
+
+type LanguageStub { languageId: Int @field(name: "language_id") }
+
+type Language @table(name: "language") {
+  name: String
+  films: [Film!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "filmsOfBatch", argMapping: "parents: $parentKeys"})
+  filmsByResult: [Film!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "filmsOfBatch", argMapping: "parents: $result"})
+}
+
+type Address @table(name: "address") { address: String }
+
+type Customer @table(name: "customer") {
+  addressBySession: Address
+    @reference(path: [{table: "address", condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ConditionMethodRouteFixtures",
+        method: "agreeingOnBoth", argMapping: "extra: $session"}}])
+}
+
+type Query {
+  films: [Film!]!
+  languages: [Language!]!
+  customers: [Customer!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'SIGIL_SITE_UNSUPPORTED'", rows: """
+  code,                   coordinate
+  SIGIL_SITE_UNSUPPORTED, Film.shape
+  SIGIL_SITE_UNSUPPORTED, Film.sourced
+  SIGIL_SITE_UNSUPPORTED, Film.unknownSigil
+  SIGIL_SITE_UNSUPPORTED, Film.tenantOnTheRight
+  SIGIL_SITE_UNSUPPORTED, Film.languageStub
+  SIGIL_SITE_UNSUPPORTED, Language.filmsByResult
+  SIGIL_SITE_UNSUPPORTED, Customer.addressBySession
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'SIGIL_SITE_UNSUPPORTED'",
+    rows: """
+  part, code,                   detail
+  0,    SIGIL_SITE_UNSUPPORTED, $parentKeys
+  0,    SIGIL_SITE_UNSUPPORTED, $source.film_id
+  0,    SIGIL_SITE_UNSUPPORTED, $foo
+  0,    SIGIL_SITE_UNSUPPORTED, $tenant
+  0,    SIGIL_SITE_UNSUPPORTED, $parentKeys
+  0,    SIGIL_SITE_UNSUPPORTED, $result
+  0,    SIGIL_SITE_UNSUPPORTED, $session
+  """)
+
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,                        coordinate
+  CONSTRUCT_SIGIL_UNSUPPORTED, Film.sessionStub
+  ARGMAPPING_NOT_TAKEN,        Film.externalSourced
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
+  code,                          coordinate
+  SIGIL_SITE_UNSUPPORTED,        Language.films
+  SIGIL_SITE_UNSUPPORTED,        Film.sessionStub
+  SIGIL_SITE_UNSUPPORTED,        Film.externalSourced
+  ARGMAPPING_PARAMETER_UNKNOWN,  Film.externalSourced
+  """)

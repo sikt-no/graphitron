@@ -142,10 +142,9 @@ UNION ALL
 (
 -- A $context pair written well, at a site whose generated code does not read it yet. A context
 -- value means something wherever a method or routine is called, so this is a deferral rather than
--- an author error. A @service's call, root or child, reads the parameter's fill, which
--- graphitron_call_context_key states for the pair, so every @service site admits it; @condition,
--- @routine, @outbox, a reference step's condition and @record still refuse it. The detail is the
--- pair's right side as written.
+-- an author error: graphitron_argmapping_admission states which sites give it a meaning and which of
+-- those do not generate it yet. A @service's call, root or child, reads the parameter's fill, which
+-- graphitron_call_context_key states for the pair. The detail is the pair's right side as written.
 SELECT p.graph_name,
        p.source_name,
        p.source_line,
@@ -155,12 +154,14 @@ SELECT p.graph_name,
        'argmapping-pairs' AS stage,
        p.bound_to AS detail
   FROM graphitron_ast_argmapping_pair_entry p
+  JOIN graphitron_argmapping_site s
+    ON s.graph_name = p.graph_name AND s.source_name = p.source_name
+   AND s.source_line = p.source_line AND s.source_column = p.source_column
+  JOIN graphitron_argmapping_admission a
+    ON a.directive_name = s.directive_name AND a.kind = s.kind AND a.context = 'CONTEXT'
  WHERE p.graph_name = ?1 AND (p.target_kind = 'NAME' AND LEFT(p.bound_to, 9) = '$context.'
    AND CHAR_LENGTH(p.bound_to) > 9 AND POSITION('.' IN SUBSTRING(p.bound_to, 10)) = 0
-   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_site s
-                    WHERE s.graph_name = p.graph_name AND s.source_name = p.source_name
-                      AND s.source_line = p.source_line AND s.source_column = p.source_column
-                      AND s.directive_name = 'service' AND s.owner = 'service'))
+   AND a.generated = FALSE)
 UNION ALL
 -- A text anywhere but a @construct on a field of an @error type: only there does a text fill
 -- something, the slot of a constant the error type carries. The error type is read off the
@@ -181,22 +182,30 @@ SELECT p.graph_name,
                          WHERE e.graph_name = p.graph_name AND e.directive_name = 'error'
                            AND e.coordinate = LEFT(p.coordinate, LOCATE('.', p.coordinate) - 1)))
 UNION ALL
--- $parentKeys under any directive but @condition: no other site has a batch it could mean. The
--- detail is the pair's right side as written.
+-- A sigil written where the site gives it no meaning: graphitron_argmapping_admission has no row
+-- for its context at the site's kind, one that takes a mapping. $source is a routine's, $parentKeys a
+-- condition's, $result, $error and $scope an outbox's, and a sigil no site knows, $tenant on the right
+-- among them, is no site's. A text is not a sigil and has its own rule. The detail is the pair's
+-- right side as written.
 SELECT p.graph_name,
        p.source_name,
        p.source_line,
        p.source_column,
        p.position,
-       'PARENT_KEYS_SITE_UNSUPPORTED' AS code,
+       'SIGIL_SITE_UNSUPPORTED' AS code,
        'argmapping-pairs' AS stage,
        p.bound_to AS detail
-  FROM graphitron_ast_argmapping_pair_entry p
- WHERE p.graph_name = ?1 AND (p.target_kind = 'NAME' AND p.bound_to = '$parentKeys'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_site s
-                    WHERE s.graph_name = p.graph_name AND s.source_name = p.source_name
-                      AND s.source_line = p.source_line AND s.source_column = p.source_column
-                      AND s.directive_name = 'condition' AND s.owner = 'condition'))
+  FROM graphitron_argmapping_pair p
+  JOIN graphitron_argmapping_site s
+    ON s.graph_name = p.graph_name AND s.coordinate = p.coordinate AND s.directive_name = p.directive_name
+   AND s.ordinal = p.ordinal AND s.owner = p.owner
+  JOIN graphitron_argmapping_site_kind k
+    ON k.directive_name = s.directive_name AND k.kind = s.kind
+ WHERE p.graph_name = ?1 AND (p.context_origin = 'WRITTEN' AND p.context <> 'LITERAL'
+   AND k.takes_mapping = TRUE
+   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_admission a
+                    WHERE a.directive_name = s.directive_name AND a.kind = s.kind
+                      AND a.context = p.context))
 )
 )
 UNION ALL
@@ -218,8 +227,10 @@ SELECT p.graph_name,
    AND (p.target_kind <> 'NAME' OR CHAR_LENGTH(p.bound_to) = 9
         OR POSITION('.' IN SUBSTRING(p.bound_to, 10)) > 0))
 UNION ALL
--- A @construct's slot filled from $session, $scope or $result: coherent, but the generated construct
--- reads only the parent's row yet. The detail is the pair's right side as written.
+-- A @construct's slot filled from a sigil that means something there, $session, $scope or $result as
+-- graphitron_argmapping_admission states, but that the generated construct does not read yet: it reads
+-- only the parent's row. $context, deferred the same way, is CONTEXT_SITE_UNSUPPORTED's. The detail
+-- is the pair's right side as written.
 SELECT p.graph_name,
        p.source_name,
        p.source_line,
@@ -229,7 +240,10 @@ SELECT p.graph_name,
        'argmapping-pairs' AS stage,
        p.bound_to AS detail
   FROM graphitron_argmapping_pair p
- WHERE p.graph_name = ?1 AND (p.directive_name = 'construct' AND p.context IN ('SESSION', 'SCOPE', 'RESULT'))
+ WHERE p.graph_name = ?1 AND (p.directive_name = 'construct' AND p.context <> 'CONTEXT'
+   AND EXISTS (SELECT 1 FROM graphitron_argmapping_admission a
+                WHERE a.directive_name = 'construct' AND a.kind = 'ROOT' AND a.context = p.context
+                  AND a.generated = FALSE))
 )
 UNION ALL
 (
@@ -254,7 +268,8 @@ UNION ALL
 -- mapping's code reference, which shares the site's key, resolved to. Silent where the reference
 -- resolved to no single method, or the method was compiled without parameter names, which
 -- PARAMETER_NAMES_MISSING and the reference's own defects report; a root @routine's names are judged
--- with the routine's call at occurrence-producers, and @outbox's where its names are. The detail is the name written.
+-- with the routine's call at occurrence-producers, and @outbox's where its names are; silent too at a
+-- site taking no mapping. The detail is the name written.
 SELECT p.graph_name,
        p.source_name,
        p.source_line,
@@ -272,6 +287,10 @@ SELECT p.graph_name,
    AND reference.directive_name = site.directive_name AND reference.ordinal = site.ordinal
    AND reference.owner = site.owner
  WHERE p.graph_name = ?1 AND (p.target_kind = 'NAME'
+   -- A mapping at a site taking none is ARGMAPPING_NOT_TAKEN's, whole.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_site_kind k
+                    WHERE k.directive_name = site.directive_name AND k.kind = site.kind
+                      AND k.takes_mapping = FALSE)
    AND NOT EXISTS (SELECT 1 FROM code_method_parameter cp
                     WHERE cp.source_name = reference.source_name
                       AND cp.class_name = reference.class_name

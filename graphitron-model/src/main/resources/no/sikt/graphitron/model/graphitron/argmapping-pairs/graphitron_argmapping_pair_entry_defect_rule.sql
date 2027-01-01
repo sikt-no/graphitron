@@ -15,11 +15,14 @@ SELECT DISTINCT p.graph_name, p.source_name, p.source_line, p.source_column, 'TE
 UNION ALL
 -- A mapping written on a directive that binds no parameter by it, at the string: an @externalField's
 -- method takes the table alone and an @enum names a class it calls nothing on, so the entries would
--- bind nothing. The detail is the directive.
+-- bind nothing. Which sites those are, graphitron_argmapping_site_kind states. The detail is the
+-- directive.
 SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'ARGMAPPING_NOT_TAKEN' AS code,
        s.directive_name AS detail, 'argmapping-pairs' AS stage
   FROM graphitron_argmapping_site s
- WHERE s.graph_name = ?1 AND (s.directive_name IN ('externalField', 'enum') AND s.kind = 'ROOT')
+  JOIN graphitron_argmapping_site_kind k
+    ON k.directive_name = s.directive_name AND k.kind = s.kind
+ WHERE s.graph_name = ?1 AND k.takes_mapping = FALSE
 UNION ALL
 -- A mapping that does not parse, at the string: it writes no entries, so every parameter would be
 -- bound by name as though nothing were written. The detail is what the parse said.

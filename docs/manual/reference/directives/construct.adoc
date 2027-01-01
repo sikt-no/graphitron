@@ -102,7 +102,7 @@ A bare name on the right-hand side is looked up in the directive's default conte
 Other sigils fill no slot here:
 
 * `$session`, `$scope` and `$result` are not generated under a construct yet (xref:../defects.adoc#construct-sigil-unsupported[`CONSTRUCT_SIGIL_UNSUPPORTED`]), the detail the right-hand side as written. The sigil's own checks are not made at a construct, so this is the one refusal.
-* `$context`, `$parentKeys` and `$tenant` are refused as at every directive that does not read them (xref:../defects.adoc#context-site-unsupported[`CONTEXT_SITE_UNSUPPORTED`], xref:../defects.adoc#parent-keys-site-unsupported[`PARENT_KEYS_SITE_UNSUPPORTED`], xref:../defects.adoc#tenant-site-unsupported[`TENANT_SITE_UNSUPPORTED`]).
+* `$context` and `$tenant` are refused as at every directive that does not read them yet (xref:../defects.adoc#context-site-unsupported[`CONTEXT_SITE_UNSUPPORTED`], xref:../defects.adoc#tenant-site-unsupported[`TENANT_SITE_UNSUPPORTED`]), and `$parentKeys`, `$error` or any other sigil a construct gives no meaning as xref:../defects.adoc#sigil-site-unsupported[`SIGIL_SITE_UNSUPPORTED`].
 
 == Canonical example
 

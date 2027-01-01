@@ -4131,6 +4131,60 @@ COMMENT ON COLUMN graphitron_argmapping_pair.source_line IS 'source line of the 
 COMMENT ON COLUMN graphitron_argmapping_pair.source_column IS 'source column of the mapping string';
 COMMENT ON COLUMN graphitron_argmapping_pair.position IS 'the pair''s position in its mapping';
 
+-- Which kinds of mapping site there are, and what each gives a meaning to, are this generator's own
+-- vocabulary: stated here, read by the argmapping-pairs defects.
+CREATE TABLE graphitron_argmapping_site_kind (
+  directive_name VARCHAR NOT NULL,
+  kind           VARCHAR NOT NULL,
+  takes_mapping  BOOLEAN NOT NULL,
+  PRIMARY KEY (directive_name, kind),
+  CHECK (kind IN ('ROOT', 'PATH_ELEMENT', 'ORDER_FIELD_PATH', 'ROUTE_PATH'))
+);
+COMMENT ON TABLE graphitron_argmapping_site_kind IS 'One kind of place an argMapping can be written, a directive and where in it, and whether a mapping there binds anything. For example an @externalField''s reference takes none, its method taking the table alone, and a @service''s does.';
+COMMENT ON COLUMN graphitron_argmapping_site_kind.directive_name IS 'the directive, as graphitron_argmapping_site names it';
+COMMENT ON COLUMN graphitron_argmapping_site_kind.kind IS 'where in the directive, as graphitron_argmapping_site.kind spells it; with the directive, the key';
+COMMENT ON COLUMN graphitron_argmapping_site_kind.takes_mapping IS 'whether a mapping written there binds anything: FALSE where the directive calls nothing a mapping could fill, so one written there is ARGMAPPING_NOT_TAKEN. A kind with no row here is judged by neither answer';
+INSERT INTO graphitron_argmapping_site_kind VALUES
+  ('service', 'ROOT', TRUE), ('condition', 'ROOT', TRUE), ('routine', 'ROOT', TRUE),
+  ('outbox', 'ROOT', TRUE), ('construct', 'ROOT', TRUE), ('record', 'ROOT', TRUE),
+  ('reference', 'PATH_ELEMENT', TRUE), ('referenceFor', 'PATH_ELEMENT', TRUE),
+  ('order', 'ORDER_FIELD_PATH', TRUE), ('defaultOrder', 'ORDER_FIELD_PATH', TRUE),
+  ('externalField', 'ROOT', FALSE), ('enum', 'ROOT', FALSE);
+
+CREATE TABLE graphitron_argmapping_admission (
+  directive_name VARCHAR NOT NULL,
+  kind           VARCHAR NOT NULL,
+  context        VARCHAR NOT NULL,
+  generated      BOOLEAN NOT NULL,
+  PRIMARY KEY (directive_name, kind, context),
+  FOREIGN KEY (directive_name, kind) REFERENCES graphitron_argmapping_site_kind (directive_name, kind),
+  CHECK (context IN ('ARGUMENT', 'ROW', 'SOURCE', 'RESULT', 'ERROR', 'SESSION', 'SCOPE', 'CONTEXT',
+                     'PARENT_KEYS'))
+);
+COMMENT ON TABLE graphitron_argmapping_admission IS 'One context a kind of mapping site gives a meaning to somewhere, and whether graphitron generates it there yet. For example a @condition gives $parentKeys a meaning, and $context one it does not generate yet.';
+COMMENT ON COLUMN graphitron_argmapping_admission.directive_name IS 'the site''s directive; with the kind, its graphitron_argmapping_site_kind, which takes a mapping';
+COMMENT ON COLUMN graphitron_argmapping_admission.kind IS 'where in the directive the site is';
+COMMENT ON COLUMN graphitron_argmapping_admission.context IS 'the context, as graphitron_argmapping_pair.context spells it: the site''s default, ARGUMENT or ROW, or a sigil''s. A written sigil whose context has no row at its site is SIGIL_SITE_UNSUPPORTED. The row says the sigil means something at this kind of site, not that it fits every one: $result fits only an @outbox on success, $source only a child @routine, and an @outbox takes a session member rather than the handle, each judged by its own rule';
+COMMENT ON COLUMN graphitron_argmapping_admission.generated IS 'whether graphitron generates the context at the site yet: FALSE for a deferral, reported under its own code, CONTEXT_SITE_UNSUPPORTED for $context and CONSTRUCT_SIGIL_UNSUPPORTED for a @construct''s sigils';
+INSERT INTO graphitron_argmapping_admission VALUES
+  ('service', 'ROOT', 'ARGUMENT', TRUE), ('service', 'ROOT', 'SESSION', TRUE),
+  ('service', 'ROOT', 'CONTEXT', TRUE),
+  ('condition', 'ROOT', 'ARGUMENT', TRUE), ('condition', 'ROOT', 'SESSION', TRUE),
+  ('condition', 'ROOT', 'PARENT_KEYS', TRUE), ('condition', 'ROOT', 'CONTEXT', FALSE),
+  ('routine', 'ROOT', 'ARGUMENT', TRUE), ('routine', 'ROOT', 'SOURCE', TRUE),
+  ('routine', 'ROOT', 'CONTEXT', FALSE),
+  ('outbox', 'ROOT', 'ARGUMENT', TRUE), ('outbox', 'ROOT', 'SESSION', TRUE),
+  ('outbox', 'ROOT', 'RESULT', TRUE), ('outbox', 'ROOT', 'ERROR', TRUE),
+  ('outbox', 'ROOT', 'SCOPE', TRUE), ('outbox', 'ROOT', 'CONTEXT', FALSE),
+  ('construct', 'ROOT', 'ROW', TRUE), ('construct', 'ROOT', 'SESSION', FALSE),
+  ('construct', 'ROOT', 'SCOPE', FALSE), ('construct', 'ROOT', 'RESULT', FALSE),
+  ('construct', 'ROOT', 'CONTEXT', FALSE),
+  ('record', 'ROOT', 'ARGUMENT', TRUE), ('record', 'ROOT', 'CONTEXT', FALSE),
+  ('reference', 'PATH_ELEMENT', 'ARGUMENT', TRUE), ('reference', 'PATH_ELEMENT', 'CONTEXT', FALSE),
+  ('referenceFor', 'PATH_ELEMENT', 'ARGUMENT', TRUE), ('referenceFor', 'PATH_ELEMENT', 'CONTEXT', FALSE),
+  ('order', 'ORDER_FIELD_PATH', 'ARGUMENT', TRUE), ('order', 'ORDER_FIELD_PATH', 'CONTEXT', FALSE),
+  ('defaultOrder', 'ORDER_FIELD_PATH', 'ARGUMENT', TRUE), ('defaultOrder', 'ORDER_FIELD_PATH', 'CONTEXT', FALSE);
+
 CREATE TABLE graphitron_spelled_session_member (
   graph_name  VARCHAR NOT NULL,
   spelling    VARCHAR NOT NULL,
@@ -15660,6 +15714,14 @@ INSERT INTO meta_stated_relation VALUES
    'One of jOOQ''s own types a declaration may name for a table or a record, with which of the two it accepts.',
    'For example org.jooq.Table accepts any table, and org.jooq.UpdatableRecord any table''s record where the table has a primary key.',
    'The vocabulary whether a parameter fits a table is decided with: above a generated table class and its generated record jOOQ''s public hierarchy is fixed, so the catalog states the two generated classes and these rows state the rest, and fitting is a join rather than a walk over supertypes. jOOQ''s internal org.jooq.impl classes are not rows, being no public contract, and neither is a consumer''s own class between them, nor Object and QueryPart, which name no table type.'),
+  ('graphitron_argmapping_site_kind',
+   'One kind of place an argMapping can be written, a directive and where in it, and whether a mapping there binds anything.',
+   'For example an @externalField''s reference takes none, its method taking the table alone, and a @service''s does.',
+   'Which directives call something a mapping could fill is a choice of this generator and not of anybody''s schema, so the rows are stated here. Two readers judged it by a literal, ARGMAPPING_NOT_TAKEN and ARGMAPPING_PARAMETER_UNKNOWN, which reported a mapping on an @externalField twice; a new directive taking a mapping is a row here.'),
+  ('graphitron_argmapping_admission',
+   'One context a kind of mapping site gives a meaning to somewhere, and whether graphitron generates it there yet.',
+   'For example a @condition gives $parentKeys a meaning, and $context one it does not generate yet.',
+   'Which sigils a site gives a meaning to is a choice of this generator and not of anybody''s schema, so the rows are stated here. The sigil-site rule and its deferrals spelled their sites as literals in each rule, and the walk''s parse kept its own copy; a sigil a site learns is a row here, and one it learns to generate is a flag.'),
   ('graphitron_outbox_scope_member',
    'One member of $scope, what a payload entry can read about the field and its operation.',
    'For example operationName is one and responseKey another.',
@@ -19004,8 +19066,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'An argMapping binds a parameter to $context.<key> under @condition, @routine, @outbox, @construct, a @reference path step''s condition or @record, whose generated code does not read it yet: on @service write the pair; elsewhere name the key in contextArguments where the directive takes them, which fills the parameter of the same name.'),
   ('LITERAL_SITE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_LITERAL_SITE_UNSUPPORTED',
    'An argMapping binds a name to a text in double quotes somewhere other than a @construct on a field of an @error type, the one place a text fills something yet: there it fills a slot of an object that is the same for every error of the type. Elsewhere bind the name to an argument path or a sigil, or carry the text on the @error type''s field.'),
-  ('PARENT_KEYS_SITE_UNSUPPORTED', 'error', 'GRAPHITRON', 'GRAPHITRON_PARENT_KEYS_SITE_UNSUPPORTED',
-   'An argMapping binds a parameter to $parentKeys under a directive other than @condition, and only a @condition is folded into a statement graphitron builds for a batch of parents, whose keys the sigil names: write it in the @condition argMapping of a @splitQuery field or a child connection.'),
+  ('SIGIL_SITE_UNSUPPORTED', 'error', 'GRAPHITRON', 'GRAPHITRON_SIGIL_SITE_UNSUPPORTED',
+   'An argMapping binds a name to a sigil the directive gives no meaning: $source is a @routine''s, the row it is applied to; $parentKeys a @condition''s, the keys of its batch; $result, $error and $scope an @outbox''s, its outcome and its field; $session a @service''s, a @condition''s, an @outbox''s or a @construct''s; and a sigil no directive knows is no directive''s. Bind the name to an argument path, or to a sigil the directive reads.'),
   ('CONDITION_PARENT_KEYS_WITHOUT_BATCH', 'error', 'GRAPHITRON', 'GRAPHITRON_CONDITION_PARENT_KEYS_WITHOUT_BATCH',
    'A @condition binds a parameter to $parentKeys on a field with no batch whose statement graphitron builds: a root field, a field read into its parent''s statement, or a @service, whose statement is the service''s own. There are no parent keys to hand it: resolve the field in batches with @splitQuery, or drop the parameter.'),
   ('CONDITION_PARENT_KEYS_NOT_PARENT_KEY', 'error', 'GRAPHITRON', 'GRAPHITRON_CONDITION_PARENT_KEYS_NOT_PARENT_KEY',

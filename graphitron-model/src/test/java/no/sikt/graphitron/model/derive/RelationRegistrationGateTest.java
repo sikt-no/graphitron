@@ -640,6 +640,8 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_connection_position", Arm.UNSHADOWED);
         registrations.put("graphitron_outbox_carriable_class", Arm.UNSHADOWED);
         registrations.put("graphitron_outbox_scope_member", Arm.UNSHADOWED);
+        registrations.put("graphitron_argmapping_site_kind", Arm.UNSHADOWED);
+        registrations.put("graphitron_argmapping_admission", Arm.UNSHADOWED);
         registrations.put("graphitron_argmapping_candidate", Arm.DERIVED);
         registrations.put("graphitron_session_handle", Arm.DERIVED);
         registrations.put("graphitron_root_routine_head", Arm.DERIVED);
