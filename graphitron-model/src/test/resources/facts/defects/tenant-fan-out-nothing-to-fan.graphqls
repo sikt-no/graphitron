@@ -1,0 +1,41 @@
+# @tenantFanOut where the read has nothing to fan out over, under the tenant column film_id. A read of
+# a table no tenant column scopes is answered from the default source whatever tenant asks, so
+# Query.languagesEverywhere and Customer.rentalsEverywhere are refused as routing nothing, naming the
+# global table.
+#
+# The near miss draws nothing: Language.films reads a tenant's rows from a global parent.
+
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+type Film @table(name: "film") { title: String }
+type Rental @table(name: "rental") { rentalId: Int @field(name: "rental_id") }
+
+type Customer @table(name: "customer") {
+  firstName: String @field(name: "first_name")
+  rentalsEverywhere: [Rental] @reference(path: [{key: "rental_customer_id_fkey"}]) @tenantFanOut
+}
+
+type Language @table(name: "language") {
+  name: String
+  films: [Film] @reference(path: [{key: "film_language_id_fkey"}]) @tenantFanOut
+}
+
+type Query {
+  languages: [Language!]!
+  customers: [Customer!]!
+  languagesEverywhere: [Language!]! @tenantFanOut
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code IN ('TENANT_ROUTES_NOTHING')", rows: """
+  code,                  coordinate
+  TENANT_ROUTES_NOTHING, Query.languagesEverywhere
+  TENANT_ROUTES_NOTHING, Customer.rentalsEverywhere
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code IN ('TENANT_ROUTES_NOTHING')", rows: """
+  code,                  detail
+  TENANT_ROUTES_NOTHING, language
+  TENANT_ROUTES_NOTHING, rental
+  """)

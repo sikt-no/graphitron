@@ -104,3 +104,20 @@ SELECT x.graph_name, x.source_name, x.source_line, x.source_column, 'TENANT_MARK
            AND n.call_coordinate = b.call_coordinate AND n.call = b.call AND n.origin = b.origin
          WHERE b.graph_name = ?1 AND o.kind = 'INPUT_FIELD') x
  GROUP BY x.graph_name, x.source_name, x.source_line, x.source_column
+UNION ALL
+-- A read run once on each tenant the request may see whose rows are one table's that no tenant column
+-- scopes, at the @tenantFanOut: those rows are read on the key with an empty tenant part, so the marker
+-- has nothing to fan out over, which TENANT_ROUTES_NOTHING says. The detail is the global table.
+SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column, 'TENANT_ROUTES_NOTHING',
+       pr.table_name, 'occurrence-tenants'
+  FROM graphitron_occurrence_fan_out fo
+  JOIN graphitron_occurrence o ON o.graph_name = fo.graph_name AND o.coordinate = fo.coordinate
+  JOIN graphitron_directive_application_authored da
+    ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
+   AND da.directive_name = 'tenantFanOut'
+  JOIN graphitron_occurrence_producer_result pr
+    ON pr.graph_name = fo.graph_name AND pr.coordinate = fo.coordinate AND pr.table_name IS NOT NULL
+ WHERE fo.graph_name = ?1
+   AND NOT EXISTS (SELECT 1 FROM graphitron_tenant_column tc
+                    WHERE tc.graph_name = pr.graph_name AND tc.source_name = pr.table_source_name
+                      AND tc.table_schema = pr.table_schema AND tc.table_name = pr.table_name)

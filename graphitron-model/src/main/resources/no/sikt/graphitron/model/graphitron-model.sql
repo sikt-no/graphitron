@@ -18905,7 +18905,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('TENANT_VALUE_TYPE_DISAGREES', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_VALUE_TYPE_DISAGREES',
    'A value named as a call''s tenant arrives as another class than the tenant column''s, or is an input object, and a tenant is read as it was sent, with no conversion: declare it a scalar arriving as the column''s class, String or ID for a String key, Int for an Integer key.'),
   ('TENANT_ROUTES_NOTHING', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_ROUTES_NOTHING',
-   'A tenant is named, by @tenant or a $tenant pair, where nothing routes by it: in a build with no <tenantColumn>, or for a root call whose result is a global table''s, which runs on the default source whatever its arguments name: remove the marker or the pair.'),
+   'A tenant is named, by @tenant or a $tenant pair, or a read is marked @tenantFanOut, where nothing routes by a tenant: in a build with no <tenantColumn>, for a root call whose result is a global table''s, which runs on the default source whatever its arguments name, or for a fanned read of a global table''s rows, which every tenant would answer from the same default source: remove the marker or the pair.'),
   ('TENANT_MARKER_ON_RECORD_MEMBER', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_MARKER_ON_RECORD_MEMBER',
    'A value named as a call''s tenant, by @tenant or a $tenant pair, fills a member of an input object built into a jOOQ record, where a field writes its table''s column: remove the marker or the pair, and bind the field to the tenant column with @field(name:), which names the call''s tenant from the record.'),
   ('TENANT_MARKER_BESIDE_NODE_ID', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_MARKER_BESIDE_NODE_ID',

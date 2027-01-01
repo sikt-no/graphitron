@@ -199,17 +199,6 @@ class TenantFanOutClassificationTest {
     }
 
     @Test
-    void markerOnGlobalOnlyReachRejects() {
-        var schema = build("""
-            type Language @table(name: "language") { name: String }
-            type Query { languages: [Language!]! @tenantFanOut }
-            """);
-
-        assertFanOutRejection(schema, "Query.languages",
-            "nothing to fan out over", "tenantFanOut");
-    }
-
-    @Test
     void markerOnFieldAlreadyBindingTheTenantColumnRejects() {
         var schema = build("""
             type Film @table(name: "film") { title: String }
@@ -361,30 +350,6 @@ class TenantFanOutClassificationTest {
     }
 
     @Test
-    void markerOnAnInterfaceFieldInASingleTenantBuildRejects() {
-        var schema = TestSchemaHelper.buildSchema("""
-            interface Subject @table(name: "jti_subject") @discriminate(on: "subject_kind") {
-                subjectId: Int! @field(name: "jti_subject_id")
-                subjectKind: String! @field(name: "subject_kind")
-                films: [Film] @tenantFanOut
-            }
-            type AppAccount implements Subject @table(name: "jti_subject") @discriminator(value: "APP") {
-                subjectId: Int! @field(name: "jti_subject_id")
-                subjectKind: String! @field(name: "subject_kind")
-                films: [Film]
-            }
-            type Film @table(name: "film") { title: String }
-            type Query { subjects: [Subject!]! }
-            """);
-
-        assertThat(schema.tenantBindings().rejections())
-            .anyMatch(e -> e.rejection() instanceof Rejection.InvalidSchema.DirectiveConflict conflict
-                && conflict.directives().contains("tenantFanOut")
-                && conflict.message().contains("'Subject.films'")
-                && conflict.message().contains("no <tenantColumn>"));
-    }
-
-    @Test
     void markerUnderAPartiallyBoundAncestorRejects_anyPathPosture() {
         // Film is reached through a bound path (films) and an unbound one (allFilms, itself a
         // noTenantBinding rejection). The bound-ancestor rung is any-path, matching the
@@ -404,21 +369,5 @@ class TenantFanOutClassificationTest {
 
         assertFanOutRejection(schema, "Film.inventories",
             "tenant-bound ancestor", "tenantFanOut");
-    }
-
-    @Test
-    void markerInASingleTenantBuildRejects() {
-        // No <tenantColumn>: the axis is absent, but the marker must not be silently ignored.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
-            type Query { films: [Film] @tenantFanOut }
-            """);
-
-        assertThat(schema.tenantBindingOf("Query", "films")).isNull();
-        assertThat(schema.tenantBindings().rejections())
-            .anyMatch(e -> e.rejection() instanceof Rejection.InvalidSchema.DirectiveConflict conflict
-                && conflict.directives().contains("tenantFanOut")
-                && conflict.message().contains("'Query.films'")
-                && conflict.message().contains("no <tenantColumn>"));
     }
 }

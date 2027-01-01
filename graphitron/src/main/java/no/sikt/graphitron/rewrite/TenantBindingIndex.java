@@ -213,15 +213,20 @@ public record TenantBindingIndex(
     }
 
     /**
-     * Every {@code @tenantFanOut} or {@code @defaultTenant} application in a single-tenant build is
-     * a validate-time error. A {@code @tenant} there the store refuses as
+     * Every {@code @defaultTenant} application in a single-tenant build is a validate-time error. A
+     * {@code @tenant} or a {@code @tenantFanOut} there the store refuses as
      * {@code TENANT_ROUTES_NOTHING}, and one at a use other than a root {@code @service} in a
      * tenanted build as {@code TENANT_SITE_UNSUPPORTED}, both before the walk runs.
      */
     private static List<ValidationError> rejectMarkersWithoutTenancy(GraphQLSchema sdl) {
         var rejections = new ArrayList<ValidationError>();
-        forEachMarkerApplication(sdl, (marker, coordinate) -> rejections.add(markerRejection(
-            List.of(marker.directive()), coordinate, marker.withoutTenancy().apply(coordinate))));
+        forEachMarkerApplication(sdl, (marker, coordinate) -> {
+            // A @tenantFanOut there the store refuses as TENANT_ROUTES_NOTHING before the walk runs.
+            if (marker.typeSite()) {
+                rejections.add(markerRejection(
+                    List.of(marker.directive()), coordinate, marker.withoutTenancy().apply(coordinate)));
+            }
+        });
         return rejections;
     }
 
@@ -1024,12 +1029,9 @@ public record TenantBindingIndex(
             // Reach here is single-table by construction: the polymorphic rung above rejected
             // every participant-set shape and the non-list/pivot rungs the attribute shapes, so
             // a surviving field's reach is its Record return target alone.
-            List<TableRef> reach = reachedTables(out);
-            boolean anyTenant = reach.stream().anyMatch(this::tenantScoped);
-            if (!anyTenant) {
-                return rejectFanOut(coordinate, List.of(BuildContext.DIR_TENANT_FAN_OUT),
-                    "'" + coordinate + "' reaches no tenant-scoped table: its data is global,"
-                        + " so there is nothing to fan out over.");
+            if (!needsTenant(reachedTables(out))) {
+                throw new IllegalStateException("'" + coordinate + "' fans out a read of global rows,"
+                    + " which the store refuses as TENANT_ROUTES_NOTHING before the walk reads it");
             }
             List<TenantBinding.BoundSlot> slots = switch (directBinding(site).reading()) {
                 case Reading.Unbound ignored -> List.of();

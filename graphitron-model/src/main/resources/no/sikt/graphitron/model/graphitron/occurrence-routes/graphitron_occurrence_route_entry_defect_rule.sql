@@ -152,13 +152,14 @@ SELECT DISTINCT sa.graph_name, m.source_name, m.source_line, m.source_column, 'T
    AND m.call_coordinate = sa.producer_coordinate
  WHERE sa.graph_name = ?1
 UNION ALL
--- A tenant named in a build with no tenant column, at the @tenant or the $tenant pair: no call is
--- routed by a tenant there, so the value decides nothing.
+-- A tenant named, or a fan-out over every tenant asked for, in a build with no tenant column, at the
+-- @tenant, the $tenant pair or the @tenantFanOut: no call is routed by a tenant there, so the value
+-- decides nothing and there is no tenant to fan out over.
 SELECT DISTINCT n.graph_name, n.source_name, n.source_line, n.source_column, 'TENANT_ROUTES_NOTHING',
        CAST(NULL AS VARCHAR), 'occurrence-routes'
   FROM (SELECT da.graph_name, da.source_name, da.source_line, da.source_column
           FROM graphql_directive_application da
-         WHERE da.graph_name = ?1 AND da.directive_name = 'tenant'
+         WHERE da.graph_name = ?1 AND da.directive_name IN ('tenant', 'tenantFanOut')
         UNION ALL
         SELECT pe.graph_name, pe.source_name, pe.source_line, pe.source_column
           FROM graphitron_ast_argmapping_pair_entry pe
