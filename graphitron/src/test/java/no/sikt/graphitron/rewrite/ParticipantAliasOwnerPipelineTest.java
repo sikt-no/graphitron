@@ -235,12 +235,6 @@ class ParticipantAliasOwnerPipelineTest {
         assertThat(ProjectionCommands.siblingProjectionConflicts(schema))
             .as("both participants resolve the interface-owned name to one projection")
             .isEmpty();
-
-        var items = (QueryField.QueryTableInterfaceField) schema.field("Query", "items");
-        assertThat(LauncherCommands.selectionRestriction(items.participants(), schema::fieldsOf,
-                new GeneratedUnits(DEFAULT_OUTPUT_PACKAGE)).sharedAliasFieldNames())
-            .as("the interface-owned alias is shared across the arms' selection occurrences")
-            .contains("label");
     }
 
     // ===== the census: what the namespace cannot disambiguate =====
@@ -283,10 +277,6 @@ class ParticipantAliasOwnerPipelineTest {
             .as("and so the family's census does not claim it: the store's unit projects it, "
                 + "beside this namespace's agreement rather than in it")
             .isNotInstanceOf(ResultKeyAliasedField.class);
-        assertThat(schema.joinedTableReprojectionOf("Subject").baseSlice())
-            .as("nothing reaches the joined route's base slice, so the agreement guard has no "
-                + "population to fire on")
-            .isEmpty();
     }
 
     @Test

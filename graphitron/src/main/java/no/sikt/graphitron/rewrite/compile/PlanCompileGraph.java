@@ -2,8 +2,6 @@ package no.sikt.graphitron.rewrite.compile;
 
 import no.sikt.graphitron.command.GlobalCommand;
 import no.sikt.graphitron.command.GlobalUnitKind;
-import no.sikt.graphitron.command.LaunchSource;
-import no.sikt.graphitron.command.Ordering;
 import no.sikt.graphitron.command.UnitRef;
 import no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter;
 import no.sikt.graphitron.rewrite.generators.schema.SchemaShapeEmitter;

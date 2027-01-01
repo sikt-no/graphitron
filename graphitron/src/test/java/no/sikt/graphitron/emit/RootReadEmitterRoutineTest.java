@@ -80,7 +80,7 @@ class RootReadEmitterRoutineTest {
     private static RootReadEmitter.Names names(String pkg) {
         return new RootReadEmitter.Names() {
             @Override
-            public String launcherMethod(String parentType, String fieldName) {
+            public String rowsMethod(String parentType, String fieldName) {
                 return fieldName;
             }
 

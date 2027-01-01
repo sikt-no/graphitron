@@ -112,14 +112,14 @@ class ConditionUnitRendererTest {
         var units = new GeneratedUnits(FACETS);
         assertThat(facets.keySet()).contains(
             units.conditionMethod("Query", "filmsById").methodName(),
-            units.facetBaseConditionMethod("Query", "filmsById").methodName(),
-            units.facetConditionMethod("Query", "filmsById", "originalLanguageId").methodName());
+            no.sikt.graphitron.emit.ConditionNames.facetBase("filmsById"),
+            no.sikt.graphitron.emit.ConditionNames.facet("filmsById", "originalLanguageId"));
     }
 
     @Test
     void aFacetsOwnFilterWithNoValueNarrowsNothing() throws Exception {
-        var own = facets.get(new GeneratedUnits(FACETS)
-            .facetConditionMethod("Query", "filmsById", "originalLanguageId").methodName());
+        var own = facets.get(
+            no.sikt.graphitron.emit.ConditionNames.facet("filmsById", "originalLanguageId"));
         assertThat((Condition) own.invoke(null, Tables.FILM, Map.of())).isEqualTo(DSL.noCondition());
     }
 }

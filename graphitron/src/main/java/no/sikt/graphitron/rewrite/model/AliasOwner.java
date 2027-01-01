@@ -59,7 +59,7 @@ public sealed interface AliasOwner {
      * Whether this alias is owned by {@code typeName} itself: qualified by that type, so no other
      * type's projection writes it. A single-table discriminated interface's fold reads it twice. A
      * term whose alias the participant owns is that participant's alone, so its occurrences are
-     * scoped to the participant ({@code LauncherCommands.selectionRestriction}) and its correlated
+     * scoped to the participant ({@code DiscriminatedRootEmitter}'s shared set) and its correlated
      * read is gated by the participant's row (the {@code rowGate} a table-bound type's
      * {@code $project} takes). Any other term is written under an alias several participants' arms
      * share, and the one copy the fold keeps serves every participant's rows.

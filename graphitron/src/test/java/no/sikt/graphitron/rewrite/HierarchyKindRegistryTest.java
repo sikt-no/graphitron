@@ -203,11 +203,7 @@ class HierarchyKindRegistryTest {
         // Minted at emit grain: these describe what the emit does. The commands-in-waiting.
         // A condition row's masked glue variants for a faceted carrier, minted by the condition
         // producer beside the row.
-        Map.entry(no.sikt.graphitron.command.FacetFragment.class, HierarchyKind.COMMAND),
-        Map.entry(no.sikt.graphitron.command.CallWrap.class, HierarchyKind.COMMAND),
         Map.entry(no.sikt.graphitron.command.SelectTerm.class, HierarchyKind.COMMAND),
-        Map.entry(no.sikt.graphitron.command.Ordering.class, HierarchyKind.COMMAND),
-        Map.entry(no.sikt.graphitron.command.LaunchSource.class, HierarchyKind.COMMAND),
         Map.entry(no.sikt.graphitron.command.TypeUnitCommand.class, HierarchyKind.COMMAND),
         Map.entry(BodyParam.class, HierarchyKind.COMMAND),
         Map.entry(CallSiteExtraction.class, HierarchyKind.COMMAND),

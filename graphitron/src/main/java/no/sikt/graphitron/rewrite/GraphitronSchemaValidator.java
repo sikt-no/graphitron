@@ -903,8 +903,8 @@ public class GraphitronSchemaValidator {
                 // Today's sole resident is the Table-sourced arm of BatchedTableField, on both its
                 // authoring shapes (a plain @splitQuery and a lookup-keyed instance, since
                 // isNestedWireableLeaf gates on sourceShape() and reads nothing about lookup()):
-                // GeneratedUnits.rowsMethod addresses the rows method on the nested type, so every
-                // sharing parent mints the identical <NestedType>Fetchers#rows<Field> reference and
+                // the rows method is addressed on the nested type, so every sharing parent mints the
+                // identical <NestedType>Fetchers reference and
                 // the coordinate gets one DataFetcher, while deriveSplitQuerySource reads the batch
                 // grain off each anchor's own correlation columns, so each parent legitimately
                 // wants a different rows-method body and key lift. Admitting it needs per-anchor

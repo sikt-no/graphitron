@@ -26,9 +26,10 @@ import java.util.List;
  * producer builds is the store's answer, which a fixture with no store has none of, so rendering
  * one fails by name.
  *
- * <p>No {@code QueryFetchers} class is rendered: a root read is the store's, which a fixture with no
- * store has none of, so a fixture that reaches a type through a root field renders the types below
- * it, and one about a root's own fetcher wants {@link TestSchemaHelper#storeBackedFetchers}.
+ * <p>A root type holding a root table read renders no fetchers class: a root read is the store's,
+ * which a fixture with no store has none of, so a fixture that reaches a type through a root field
+ * renders the types below it, and one about a root's own fetcher wants
+ * {@link TestSchemaHelper#storeBackedFetchers}.
  */
 public final class TypeFetcherRenderTestSupport {
 
@@ -40,7 +41,7 @@ public final class TypeFetcherRenderTestSupport {
         var typeUnits = new TypeUnitRelation(FetchersPlanner.produce(schema, outputPackage));
         return TypeFetcherGenerator.generate(schema, assembled, outputPackage,
             LauncherCommands.produce(schema, null),
-            typeUnits.fetchers().stream().filter(row -> !row.typeName().equals("Query")).toList(),
+            typeUnits.fetchers().stream().filter(row -> !readsARootTable(schema, row.typeName())).toList(),
             no.sikt.graphitron.emit.ErrorFieldQuery.Rows.none(),
             RoutineWriteQuery.Rows.empty(),
             no.sikt.graphitron.emit.RootFrame.Rows.empty(),
@@ -50,6 +51,13 @@ public final class TypeFetcherRenderTestSupport {
             no.sikt.graphitron.emit.ChildLoadQuery.Loads.none(), java.util.Set.of(),
             no.sikt.graphitron.emit.ConnectionKeyShape.none(), no.sikt.graphitron.emit.ConstructEmission.none(),
             no.sikt.graphitron.emit.NestingFetchers.none(), no.sikt.graphitron.emit.HeldReadQuery.Rows.none());
+    }
+
+    private static boolean readsARootTable(GraphitronSchema schema, String typeName) {
+        return schema.type(typeName) instanceof no.sikt.graphitron.rewrite.model.GraphitronType.RootType
+            && schema.fieldsOf(typeName).stream().anyMatch(f ->
+                f instanceof no.sikt.graphitron.rewrite.model.QueryField.QueryTableField
+                || f instanceof no.sikt.graphitron.rewrite.model.QueryField.QueryTableInterfaceField);
     }
 
     /**

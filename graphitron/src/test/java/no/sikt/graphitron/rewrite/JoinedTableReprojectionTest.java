@@ -2,7 +2,6 @@ package no.sikt.graphitron.rewrite;
 
 import graphql.language.SourceLocation;
 import graphql.schema.FieldCoordinates;
-import no.sikt.graphitron.command.LaunchSource.DiscriminatedTable.BaseSliceTerm;
 import com.palantir.javapoet.ClassName;
 import no.sikt.graphitron.rewrite.model.CallSiteCompaction;
 import no.sikt.graphitron.rewrite.model.ChildField;
@@ -82,36 +81,8 @@ class JoinedTableReprojectionTest {
             .isSameAs(JoinedTableReprojection.EMPTY);
     }
 
-    @Test
-    void baseSliceInterleavesInFieldOrder_detailExclusiveStaysPerParticipant() {
-        var schema = schema(List.of(
-            directColumn("partyId", PARTY_ID),
-            inheritedRef("displayName", DISPLAY_NAME),
-            directColumn("birthDate", BIRTH_DATE)));
-        var reprojection = schema.joinedTableReprojectionOf("Party");
-        // SELECT-list position is a whole-query fact: the shared key (a hop column) lands
-        // before the inherited reference because that is the schema field order.
-        assertThat(reprojection.baseSlice()).hasSize(2);
-        assertThat(reprojection.baseSlice().get(0))
-            .isInstanceOfSatisfying(BaseSliceTerm.SharedKey.class, sk -> {
-                assertThat(sk.baseColumn()).isEqualTo(PARTY_ID);
-                assertThat(sk.alias()).isEqualTo("party_id");
-            });
-        assertThat(reprojection.baseSlice().get(1))
-            .isInstanceOfSatisfying(BaseSliceTerm.InheritedRef.class, ir -> {
-                assertThat(ir.fieldName()).isEqualTo("displayName");
-                assertThat(ir.baseColumn()).isEqualTo(DISPLAY_NAME);
-            });
-        assertThat(reprojection.detailFieldsOf("Individual")).singleElement().satisfies(df -> {
-            assertThat(df.fieldName()).isEqualTo("birthDate");
-            assertThat(df.column()).isEqualTo(BIRTH_DATE);
-        });
-        assertThat(reprojection.deferrals()).isEmpty();
-    }
-
     /**
-     * An enum read wrapped in its known-or-null helper is still a plain single-column value: the
-     * projection is the column, only the read differs. Testing for {@code Direct} here instead of
+     * An enum read wrapped in its known-or-null helper is still a plain single-column value. Testing for {@code Direct} here instead of
      * {@link CallSiteCompaction.PlainValue} would defer both carriers with no other signal.
      */
     @Test
@@ -125,11 +96,6 @@ class JoinedTableReprojectionTest {
                 ref.columns(), ref.joinPath(), wrap, ref.parentCorrelation(), ref.aliasOwner(), ref.aliasScope())));
         var reprojection = schema.joinedTableReprojectionOf("Party");
         assertThat(reprojection.deferrals()).isEmpty();
-        assertThat(reprojection.baseSlice()).singleElement()
-            .isInstanceOfSatisfying(BaseSliceTerm.InheritedRef.class,
-                ir -> assertThat(ir.fieldName()).isEqualTo("displayName"));
-        assertThat(reprojection.detailFieldsOf("Individual")).singleElement()
-            .satisfies(df -> assertThat(df.fieldName()).isEqualTo("birthDate"));
     }
 
     @Test
@@ -139,10 +105,6 @@ class JoinedTableReprojectionTest {
         var schema = schema(List.of(
             new ChildField.ColumnBackedField("Individual", "id", LOC, List.of(BIRTH_DATE), encode)));
         var reprojection = schema.joinedTableReprojectionOf("Party");
-        assertThat(reprojection.baseSlice()).isEmpty();
-        assertThat(reprojection.detailFieldsOf("Individual"))
-            .as("the carrier must not land in any emission slice while its shape is deferred")
-            .isEmpty();
         assertThat(reprojection.deferrals()).singleElement().satisfies(d -> {
             assertThat(d.typeName()).isEqualTo("Individual");
             assertThat(d.fieldName()).isEqualTo("id");

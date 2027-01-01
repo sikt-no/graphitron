@@ -41,7 +41,7 @@ import java.util.List;
  * selection, after the descent to the node level: the per-typename select of a multi-table
  * interface restricts everything, and the single-table discriminated fold restricts selectively
  * so that every arm writing one shared alias sees one occurrence set (see
- * {@link no.sikt.graphitron.command.LaunchSource.DiscriminatedTable.SelectionRestriction}).
+ * {@link no.sikt.graphitron.emit.DiscriminatedRootEmitter}).
  * Both read {@code SelectedField.getName()}, never the client-minted result key.
  *
  * <p>The statics are identical bytecode for every schema, so they live here as a shared runtime

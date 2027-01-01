@@ -125,8 +125,8 @@ class CallPolymorphicExecutionTest {
     private static RootReadEmitter.Names names(ClassName selection) {
         var names = HandedLoadHarness.names(PACKAGE);
         return new RootReadEmitter.Names() {
-            @Override public String launcherMethod(String parentType, String fieldName) {
-                return names.launcherMethod(parentType, fieldName);
+            @Override public String rowsMethod(String parentType, String fieldName) {
+                return names.rowsMethod(parentType, fieldName);
             }
             @Override public ClassName projectionUnit(String typeName) {
                 return names.projectionUnit(typeName);

@@ -63,7 +63,7 @@ public final class RootReadEmitter {
      * by {@link ConditionNames}.
      */
     public interface Names {
-        String launcherMethod(String parentType, String fieldName);
+        String rowsMethod(String parentType, String fieldName);
 
         ClassName projectionUnit(String typeName);
 
@@ -179,7 +179,7 @@ public final class RootReadEmitter {
             throw new IllegalStateException("Graphitron generator bug (root read): the store states "
                 + root.coordinate() + " a connection and states no connection class for its field");
         }
-        var method = MethodSpec.methodBuilder(names.launcherMethod(root.parentType(), root.fieldName()))
+        var method = MethodSpec.methodBuilder(names.rowsMethod(root.parentType(), root.fieldName()))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(valueTypeOf(root, names, connection))
             .addParameter(DSL_CONTEXT, "dsl")

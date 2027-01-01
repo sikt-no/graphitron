@@ -1363,11 +1363,11 @@ consider an sql query a private thing and each emitter should have its own").
       query starts from `graphitron_occurrence_table_facets`, the connections whose facets are
       generated, and lifting `FACETED_ROUTINE_CONNECTION_UNSUPPORTED` widens that relation's rule (or
       adds a sibling relation for facets grouped over a call) and deletes the carrier rule's routine arm.
-    * **A root's condition call and its compile edges read the store's rows** `open`. The callers'
-      condition signatures and `PlanCompileGraph`'s edges to the conditions classes still come off the
-      walk's `ConditionCommand` rows while the classes are rendered from the store; until they move, the
-      generated compiles guard the signatures, and a wrong edge shows only as a missed recompile in a
-      dev loop.
+    * **A root's condition call and its compile edges read the store's rows** `open`. No walk caller
+      of a condition is left (its root arm's condition call went with it, 2027-01-01, and the facet
+      fragments `ConditionCommand` carried for it); what still reads `ConditionCommand` rows is
+      `PlanCompileGraph.addConditionEdges` and `FetcherEdgeCommands`, while the classes are rendered
+      from the store. Until they move, a wrong edge shows only as a missed recompile in a dev loop.
     * **A unit takes the statement's connection exactly where the store says** `open`.
       `graphitron_tabletype_session` states it, read by the `@service` lift and by the root fetchers
       through `GeneratedUnits.typeClass`, while the generated compile holds it to the walk's closure,
@@ -1378,7 +1378,10 @@ consider an sql query a private thing and each emitter should have its own").
       `FetcherEdgeCommands`, `TypeFetcherGenerator`, `RootReadEmitter` and `OrderByHelperEmitter`,
       a shared query the rule admits no exception to (Alf, 2026-12-01). Once each emitter admits its
       roots by its own query, the frame reader reads `FrameQuery` alone, the walk keeps a root no
-      emitter's query admits, and `RootQuery` with its `Result` goes (`NotYet` and `Reason` are gone already).
+      emitter's query admits, and `RootQuery` with its `Result` goes (`NotYet` and `Reason` are gone already). With it
+      goes `LauncherRelation`, which since the walk's root arm went (2027-01-01) launches nothing and only
+      carries the carrier, two slices of `RootQuery` and the connections to the fetchers, and
+      `LauncherCommands`, which builds it.
     * **The fetcher is called a fetcher** `open`. "Frame" is not graphitron vocabulary (Alf,
       2026-12-01, in `pipeline-overview.adoc`), so as the root emitters split, `FrameEmitter`,
       `FrameQuery`, `FrameConnections` and `RootFrame` are renamed for the fetcher they render, a name the
@@ -1970,7 +1973,7 @@ consider an sql query a private thing and each emitter should have its own").
       the key-extraction family in `GeneratorUtils` and the walk's loader-name and voucher helpers in
       `TenantDslEmitter`. The walk's `FieldBuilder` refusal of a free-form DTO parent goes with the
       walk.
-    * **The walk's joined-table route is deleted.** `open` (audit 2026-12-30: its blockers are done; still live are `JoinedTableReprojection`, `JoinedTableBound`, `resolveJoinedTableParticipant` and the joined branches of `DiscriminatedTableFragments`), on every node above and on "A child
+    * **The walk's joined-table route is deleted.** `open` (audit 2026-12-30: its blockers are done; still live are `JoinedTableReprojection`, `JoinedTableBound` and `resolveJoinedTableParticipant`; 2027-01-01: `DiscriminatedTableFragments` and `LaunchSource` went with the walk's root arm, and `JoinedTableReprojection` holds only its deferrals, whose re-projection is gone, so they refuse a route that no longer exists until they become store defects or go), on every node above and on "A child
       read inline is emitted from the store", which flips split and inline single children together
       (R1274's ruling AJ). R1274's landings 8 and 9. The re-read after a DML write is a child load
       since this item's merged step 3, and `discriminatedReentrySource` goes when its last caller
@@ -3517,6 +3520,14 @@ Recorded as each node lands.
   `LauncherAxisPins`, `RootLauncherRendererTest`, `LauncherRelationClosureTest`,
   `LauncherMethodNameValidationTest`, `ClassifiedHarness.launcherProductions`, _launcher row_ and
   _covered coordinate_: a root read is the store's, rendered by `RootReadEmitter` and its siblings.
+  With them the order and facet commands only the launcher read: `Ordering`, `SortKeyMethod`,
+  `CallWrap`, `PresenceProbe`, the command `Arity`, `OrderByFragments`, `SortKeyFragments`,
+  `FacetFragment`, `ColumnTerm`, `ConditionCommand.facets`, `LaunchSource`,
+  `LauncherCommands.selectionRestriction`, `JoinedTableReprojection.baseSlice` and
+  `detailFieldsByParticipant`, `GeneratedUnits.orderByHelperMethod`, `sortKeyMethod`,
+  `facetBaseConditionMethod` and `facetConditionMethod`, `ReservedAliases.presenceProbe`,
+  `TypeFetcherGenerator.buildConditionCall`, `buildOrderByHelperMethod` and the order helpers
+  beside it, and `RootReadEmitter.Names.launcherMethod`, now `rowsMethod`.
 * `RESULT_EXPRESSION`: a binding kind no relation wrote.
 * `graphitron_occurrence_ordering_key_hop` as a plain foreign-key relation: it is the supertype of
   `graphitron_occurrence_ordering_key_hop_key` and `graphitron_occurrence_ordering_key_hop_matched`,

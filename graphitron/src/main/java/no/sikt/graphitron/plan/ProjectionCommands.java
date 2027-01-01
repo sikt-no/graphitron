@@ -169,7 +169,7 @@ public final class ProjectionCommands {
      * (unaliased) result keys. A client alias on a participant's nesting field cannot make two
      * participants compose one alias over divergent SQL behind this census's back, because the
      * fold keeps every nesting field's occurrences whole across participants
-     * ({@link no.sikt.graphitron.command.LaunchSource.DiscriminatedTable.SelectionRestriction}), so
+     * (the shared set {@link no.sikt.graphitron.emit.DiscriminatedRootEmitter} hands {@code restrictTo}), so
      * two different nesting fields under one client key meet in one arm and are rejected at
      * runtime. Narrowing that exemption means revisiting this key in the same change.
      */

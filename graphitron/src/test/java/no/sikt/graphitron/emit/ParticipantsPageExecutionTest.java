@@ -77,7 +77,7 @@ class ParticipantsPageExecutionTest {
 
     private static final RootReadEmitter.Names NAMES = new RootReadEmitter.Names() {
         @Override
-        public String launcherMethod(String parentType, String fieldName) {
+        public String rowsMethod(String parentType, String fieldName) {
             return fieldName;
         }
 

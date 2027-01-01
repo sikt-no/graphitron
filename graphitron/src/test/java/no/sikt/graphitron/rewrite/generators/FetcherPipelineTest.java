@@ -65,10 +65,10 @@ class FetcherPipelineTest {
 
     @Test
     void rootType_producesAFetchersClass() {
-        var classes = TestSchemaHelper.storeBackedFetchers(tmp, """
+        var classes = generate("""
             type Film @table(name: "film") { title: String }
             type Query { dummy: String }
-            """).stream().map(TypeSpec::name).toList();
+            """);
         assertThat(classes).contains("QueryFetchers");
     }
 

@@ -211,7 +211,7 @@ final class HandedLoadHarness implements AutoCloseable {
     static RootReadEmitter.Names names(String packageName) {
         return new RootReadEmitter.Names() {
             @Override
-            public String launcherMethod(String parentType, String fieldName) {
+            public String rowsMethod(String parentType, String fieldName) {
                 return fieldName;
             }
 

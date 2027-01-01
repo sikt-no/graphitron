@@ -750,7 +750,7 @@ public class TypeFetcherGenerator {
             }
 
             @Override
-            public String launcherMethod(String parentType, String fieldName) {
+            public String rowsMethod(String parentType, String fieldName) {
                 return no.sikt.graphitron.emit.FieldHelperNames.rows(fieldName);
             }
 
@@ -838,7 +838,7 @@ public class TypeFetcherGenerator {
         builder.addMethod(no.sikt.graphitron.emit.FrameEmitter.render(framed.frame(), field.name(), valueType,
             new no.sikt.graphitron.emit.FrameEmitter.Body.LauncherCall(
                 ClassName.get(fetchers.packageName(), fetchers.simpleName()),
-                names.launcherMethod(root.parentType(), root.fieldName())),
+                names.rowsMethod(root.parentType(), root.fieldName())),
             frameRuntime(ctx, units), true, false, frameConnection));
         var rendered = no.sikt.graphitron.emit.ParticipantsPage.root(root, names, connection,
             framed.connection().isPresent());
@@ -1290,37 +1290,8 @@ public class TypeFetcherGenerator {
         return no.sikt.graphitron.emit.FrameEmitter.render(framed.frame(), field.name(), valueType,
             new no.sikt.graphitron.emit.FrameEmitter.Body.LauncherCall(
                 ClassName.get(fetchers.packageName(), fetchers.simpleName()),
-                names.launcherMethod(root.parentType(), root.fieldName())),
+                names.rowsMethod(root.parentType(), root.fieldName())),
             frameRuntime(ctx, units), true, false, frameConnection);
-    }
-
-    private static CodeBlock buildConditionCall(QueryField.QueryTableField qtf, String srcAlias, String outputPackage) {
-        return buildConditionCall(qtf.parentTypeName(), qtf.name(), qtf.filters(), srcAlias, outputPackage);
-    }
-
-    /**
-     * The one-line glue call every fetcher-hosted coordinate with live filters emits:
-     * {@code Condition condition = <Parent>Conditions.<field>Condition(<alias>, env.getArguments()[, env]);}.
-     * Naming and the env-appending fork live in {@link ConditionGlueCall}; the argument map is
-     * the env's coerced arguments ({@code getArgument} is {@code getArguments().get}).
-     *
-     * <p>A coordinate with no live filters has no condition row and no glue method; its fetcher
-     * composes the neutral condition from that absence. (The retired shim emitted a
-     * {@code return DSL.noCondition();} method for these; the empty-set shims stop existing, a
-     * shape change with no SQL effect.)
-     */
-    private static CodeBlock buildConditionCall(String parentTypeName, String fieldName,
-            java.util.List<WhereFilter> filters, String srcAlias, String outputPackage) {
-        if (filters.isEmpty()) {
-            return CodeBlock.builder()
-                .addStatement("$T condition = $T.noCondition()", CONDITION, DSL)
-                .build();
-        }
-        return CodeBlock.builder()
-            .addStatement("$T condition = $L", CONDITION,
-                ConditionGlueCall.expression(parentTypeName, fieldName, filters, srcAlias,
-                    CodeBlock.of("env.getArguments()"), outputPackage))
-            .build();
     }
 
     /**
@@ -1511,186 +1482,9 @@ public class TypeFetcherGenerator {
     // SDL field name, so every emit site below collapses to byte-identical output for the
     // non-nested case.
 
-    /**
-     * Builds the {@code orderBy} variable declaration for a fetcher body.
-     *
-     * <p>When {@code fieldName} is non-null and {@code orderBy} is an {@link OrderBySpec.Argument},
-     * emits a call to the {@code <fieldName>OrderBy} helper method. Otherwise, inlines the
-     * fixed or empty list.
-     */
-    private static CodeBlock buildOrderByCode(OrderBySpec orderBy, String fieldName, String srcAlias,
-                                              java.util.function.IntFunction<String> sortKeys) {
-        var code = CodeBlock.builder();
-        switch (orderBy) {
-            case OrderBySpec.Fixed fixed -> {
-                if (fixed.entries().isEmpty()) {
-                    code.addStatement("$T<$T<?>> orderBy = $T.of()", LIST, SORT_FIELD, LIST);
-                } else {
-                    code.addStatement("$T<$T<?>> orderBy = $T.of($L)", LIST, SORT_FIELD, LIST,
-                        no.sikt.graphitron.render.OrderByFragments.fixedSortParts(fixed, srcAlias, sortKeys));
-                }
-            }
-            case OrderBySpec.Argument arg -> {
-                if (fieldName != null) {
-                    // Helper now returns OrderByResult; extract just the sort fields for non-connection fetchers.
-                    // Pass srcAlias so the helper's column refs bind to the caller's aliased Table instance.
-                    code.addStatement("$T orderBy = $LOrderBy(env, $L).sortFields()", SORT_FIELD_LIST, fieldName, srcAlias);
-                } else {
-                    code.add(buildOrderByCode(arg.base(), null, srcAlias, sortKeys));
-                }
-            }
-            case OrderBySpec.None none ->
-                code.addStatement("$T<$T<?>> orderBy = $T.of()", LIST, SORT_FIELD, LIST);
-        }
-        return code.build();
-    }
-
-    /**
-     * The emitted name of each {@code path:} sort key of the coordinate's orders, by ordinal,
-     * through the naming vocabulary the launcher producer mints the same names from.
-     */
-    private static java.util.function.IntFunction<String> sortKeyNames(String typeName, String fieldName,
-                                                                        String outputPackage) {
-        var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
-        var owner = units.fetchers(typeName);
-        return ordinal -> units.sortKeyMethod(owner, fieldName, ordinal).methodName();
-    }
-
-    /**
-     * The {@code path:} sort-key methods an order rendered on this class calls, under the names
-     * {@link #sortKeyNames} gives them: every path entry of {@code specs}.
-     */
-    private static void collectSortKeyMethods(java.util.Map<String, OrderBySpec.SortKey.Path> into,
-            List<OrderBySpec> specs, java.util.function.IntFunction<String> names) {
-        for (var spec : specs) {
-            if (!(spec instanceof OrderBySpec.Fixed fixed)) continue;
-            for (var key : fixed.sortKeys()) {
-                if (key.key() instanceof OrderBySpec.SortKey.Path path) {
-                    into.putIfAbsent(names.apply(key.ordinal()), path);
-                }
-            }
-        }
-    }
-
-    /** The orders an {@code @orderBy} helper renders: its base and every named order. */
-    private static List<OrderBySpec> helperOrders(OrderBySpec.Argument arg) {
-        var specs = new ArrayList<OrderBySpec>();
-        specs.add(arg.base());
-        arg.namedOrders().forEach(named -> specs.add(named.order()));
-        return specs;
-    }
-
     // -----------------------------------------------------------------------
     // OrderBy helper method generation
     // -----------------------------------------------------------------------
-
-    /**
-     * Generates the private static {@code <fieldName>OrderBy(DataFetchingEnvironment env, <Table> aliased)}
-     * helper.
-     *
-     * <p>The helper reads the {@code @orderBy} argument from {@code env}, dispatches over the
-     * sort-field name via a switch expression, and returns an {@code OrderByResult}. Fetcher bodies call this helper instead of
-     * inlining the dispatch logic.
-     *
-     * <p>The aliased table instance is a parameter rather than a locally-declared Table, so
-     * callers with different aliasing schemes share one helper. Root connection fetchers pass
-     * their canonical {@code tableLocal} (the un-aliased {@code Tables.FILM}); Split+Connection
-     * rows methods pass the FK-chain terminal alias (e.g. {@code Tables.ACTOR.as("actorsConnection_a1")}).
-     *
-     * <p>{@code methodName} arrives from the caller, derived through the naming vocabulary
-     * ({@code GeneratedUnits.orderByHelperMethod}), so the helper's name has one formula with
-     * the launcher rows that reference it.
-     */
-    private static MethodSpec buildOrderByHelperMethod(
-            String methodName,
-            OrderBySpec.Argument arg,
-            GeneratorUtils.ResolvedTableNames names,
-            TableRef tableRef, String outputPackage,
-            java.util.function.IntFunction<String> sortKeys) {
-
-        var orderByResultClass = ClassName.get(
-            outputPackage + ".util", OrderByResultClassGenerator.CLASS_NAME);
-
-        String tableLocal = names.tableLocalName();
-        var builder = MethodSpec.methodBuilder(methodName)
-            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
-            .returns(orderByResultClass)
-            .addParameter(ENV, "env")
-            .addParameter(names.jooqTableClass(), tableLocal);
-
-        var baseExpr = buildBaseReturnExpr(arg.base(), tableLocal, outputPackage, sortKeys);
-        builder.addCode(buildSingleArgOrderByBody(arg, baseExpr, tableLocal, outputPackage, sortKeys));
-
-        return builder.build();
-    }
-
-    /**
-     * Returns the fallback expression ({@code new OrderByResult(List.of(table.COL.asc()), List.of(table.COL))}
-     * or {@code new OrderByResult(List.of(), List.of())}) used when no {@code @orderBy} argument is
-     * supplied at runtime.
-     */
-    private static CodeBlock buildBaseReturnExpr(OrderBySpec base, String srcAlias, String outputPackage,
-                                                 java.util.function.IntFunction<String> sortKeys) {
-        var orderByResultClass = ClassName.get(
-            outputPackage + ".util", OrderByResultClassGenerator.CLASS_NAME);
-        return switch (base) {
-            case OrderBySpec.Fixed fixed when !fixed.entries().isEmpty() ->
-                CodeBlock.of("new $T($T.of($L), $T.of($L))",
-                    orderByResultClass, LIST,
-                    no.sikt.graphitron.render.OrderByFragments.fixedSortParts(fixed, srcAlias, sortKeys),
-                    LIST,
-                    no.sikt.graphitron.render.OrderByFragments.fixedColumnParts(fixed, srcAlias, sortKeys));
-            default -> CodeBlock.of("new $T($T.of(), $T.of())", orderByResultClass, LIST, LIST);
-        };
-    }
-
-    /**
-     * Builds the body for an orderBy helper where the argument is a single map
-     * ({@code Map<String, Object>}).
-     *
-     * <pre>{@code
-     * Map<String, Object> orderArg = env.getArgument("order");
-     * if (orderArg == null) return List.of(table.FILM_ID.asc());
-     * String field = (String) orderArg.get("field");
-     * String dir   = (String) orderArg.get("direction");
-     * return switch (field) {
-     *     case "TITLE" -> List.of("DESC".equals(dir) ? table.TITLE.desc() : table.TITLE.asc());
-     *     default -> List.of(table.FILM_ID.asc());
-     * };
-     * }</pre>
-     */
-    private static CodeBlock buildSingleArgOrderByBody(OrderBySpec.Argument arg, CodeBlock baseExpr, String srcAlias, String outputPackage,
-                                                       java.util.function.IntFunction<String> sortKeys) {
-        var code = CodeBlock.builder();
-        var orderByResultClass = ClassName.get(
-            outputPackage + ".util", OrderByResultClassGenerator.CLASS_NAME);
-        code.addStatement("$T<$T, $T> orderArg = env.getArgument($S)", MAP, String.class, Object.class, arg.name());
-        code.add("if (orderArg == null) return $L;\n", baseExpr);
-        code.addStatement("$T field = ($T) orderArg.get($S)", String.class, String.class, arg.sortFieldName());
-        code.addStatement("$T dir = ($T) orderArg.get($S)", String.class, String.class, arg.directionFieldName());
-        code.add("return switch (field) {\n");
-        code.indent();
-        for (var namedOrder : arg.namedOrders()) {
-            var cols = namedOrder.order().entries();
-            var sortParts = CodeBlock.builder();
-            var colParts = CodeBlock.builder();
-            for (int i = 0; i < cols.size(); i++) {
-                if (i > 0) { sortParts.add(", "); colParts.add(", "); }
-                var col = cols.get(i);
-                // A descending request turns each entry from its written direction.
-                sortParts.add(no.sikt.graphitron.render.OrderByFragments.sortTerm(
-                    no.sikt.graphitron.render.OrderByFragments.sortExpression(col, srcAlias, sortKeys),
-                    col.direction(), col.nullable(), CodeBlock.of("$S.equals(dir)", "DESC")));
-                colParts.add(no.sikt.graphitron.render.OrderByFragments.cursorColumn(col, srcAlias, sortKeys));
-            }
-            code.add("case $S -> new $T($T.of($L), $T.of($L));\n",
-                namedOrder.name(), orderByResultClass, LIST, sortParts.build(), LIST, colParts.build());
-        }
-        code.add("default -> $L;\n", baseExpr);
-        code.unindent();
-        code.add("};\n");
-        return code.build();
-    }
 
     /**
      * A node fetcher's root method named {@code name}, handing the request to the node dispatcher. The
@@ -1844,38 +1638,6 @@ public class TypeFetcherGenerator {
     /** {@code CompletableFuture<DataFetcherResult<P>>}; primitives box. */
     private static TypeName asyncResultType(TypeName valueType) {
         return ParameterizedTypeName.get(COMPLETABLE_FUTURE, syncResultType(valueType));
-    }
-
-    /**
-     * Builds the standard catch arm for a synchronous fetcher without a typed-error channel: route
-     * the throw through {@code ErrorRouter.surfaceClientErrorOrRedact} (emitted at
-     * {@code <outputPackage>.schema.ErrorRouter}). A {@code GraphitronClientException} (e.g. a
-     * malformed/wrong-type {@code @nodeId} filter id) surfaces its real message; every other
-     * throwable redacts to a correlation id.
-     */
-    private static CodeBlock noChannelCatchArm(String outputPackage) {
-        return CodeBlock.of("return $L;\n",
-            no.sikt.graphitron.rewrite.generators.schema.ErrorRouterClassGenerator
-                .noChannelRouterCall(outputPackage, "e"));
-    }
-
-    /**
-     * Builds the success-path return statement for a synchronous fetcher: wraps the named
-     * payload local in a {@code DataFetcherResult<P>}. Caller is responsible for declaring
-     * the local first.
-     */
-    private static CodeBlock returnSyncSuccess(TypeName valueType, String payloadLocal) {
-        return returnSyncSuccess(valueType, payloadLocal, ConnectionKeyHandDown.none());
-    }
-
-    /**
-     * {@link #returnSyncSuccess(TypeName, String)} with a hand-down: routed tenant sites pass
-     * {@code TenantDslEmitter.Resolution#handDown()} so the divined tenant key rides down the
-     * subtree ({@link ConnectionKeyHandDown#none()} everywhere else, keeping the single-tenant form
-     * byte-identical).
-     */
-    private static CodeBlock returnSyncSuccess(TypeName valueType, String payloadLocal, ConnectionKeyHandDown handDown) {
-        return no.sikt.graphitron.render.FetcherResult.success(valueType, payloadLocal, handDown);
     }
 
     /**

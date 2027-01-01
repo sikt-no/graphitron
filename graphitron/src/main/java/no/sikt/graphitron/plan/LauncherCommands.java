@@ -2,7 +2,6 @@ package no.sikt.graphitron.plan;
 
 import graphql.schema.FieldCoordinates;
 import no.sikt.graphitron.command.CarrierDsl;
-import no.sikt.graphitron.command.LaunchSource;
 import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.TenantScopes;
@@ -82,46 +81,5 @@ public final class LauncherCommands {
     public static LauncherRelation produceWithoutSchema(CarrierDsl carrierDsl,
             no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections) {
         return new LauncherRelation(carrierDsl, connections, java.util.Map.of(), java.util.Map.of());
-    }
-
-    /**
-     * The fold's selection restriction (see
-     * {@link LaunchSource.DiscriminatedTable.SelectionRestriction}): the field names whose term
-     * lands under an alias no participant qualifies, so their occurrences must stay shared across
-     * the participants' arms. Two families: a result-key-aliased field whose stamped
-     * {@link no.sikt.graphitron.rewrite.model.AliasOwner} is not the declaring participant's own
-     * type, and every nesting field, whose spliced leaves alias without a participant qualifier.
-     * Read off the stamped verdict rather than re-derived from the interface declarations, so the
-     * restriction's granularity and the alias's granularity cannot drift apart.
-     *
-     * <p>{@code fieldsOfType} is how the caller reaches a participant's classified fields: the
-     * schema's own field view where a schema exists, and the assembly's own field list where it
-     * does not. A lookup answering nothing yields no names, so every occurrence is scoped to its
-     * participant.
-     *
-     * <p>Sorted and deduplicated: the set is emitted as a literal, so its order is part of the
-     * generated source and has to be a function of the schema alone.
-     */
-    public static LaunchSource.DiscriminatedTable.SelectionRestriction selectionRestriction(
-            List<no.sikt.graphitron.rewrite.model.ParticipantRef> participants,
-            java.util.function.Function<String, List<? extends GraphitronField>> fieldsOfType,
-            GeneratedUnits units) {
-        var shared = new java.util.TreeSet<String>();
-        for (var participant : participants) {
-            if (!(participant instanceof no.sikt.graphitron.rewrite.model.ParticipantRef.TableBound tb)) {
-                continue;
-            }
-            for (var field : fieldsOfType.apply(tb.typeName())) {
-                boolean participantQualified = field instanceof no.sikt.graphitron.rewrite.model.ResultKeyAliasedField rk
-                    && rk.aliasOwner().ownedBy(tb.typeName());
-                if (field instanceof no.sikt.graphitron.rewrite.model.ChildField.NestingField
-                        || field instanceof no.sikt.graphitron.rewrite.model.ResultKeyAliasedField
-                            && !participantQualified) {
-                    shared.add(field.name());
-                }
-            }
-        }
-        return new LaunchSource.DiscriminatedTable.SelectionRestriction(
-            units.selectionOccurrences(), List.copyOf(shared));
     }
 }

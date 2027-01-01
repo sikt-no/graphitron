@@ -3,8 +3,6 @@ package no.sikt.graphitron.command;
 import graphql.schema.FieldCoordinates;
 import no.sikt.graphitron.model.jooq.TableRef;
 
-import java.util.List;
-
 /**
  * One row of the condition command relation: everything a caller needs to call one coordinate's
  * WHERE surface. Keyed {@code (coordinate, table)}: a polymorphic root expands to one row per
@@ -18,16 +16,15 @@ import java.util.List;
  * {@code env.getArguments()} or {@code <sf>.getArguments()}; both surfaces expose the same coerced
  * map, so the old per-site argument-source fork is one call-site expression. A row that reads the
  * request context ({@link #readsRequestContext}) appends
- * {@code graphql.schema.DataFetchingEnvironment env} to that signature, uniformly across the glue
- * method and its facet fragments; context is request-global, so the ancestor env every call site
+ * {@code graphql.schema.DataFetchingEnvironment env} to that signature, across the glue method;
+ * context is request-global, so the ancestor env every call site
  * holds serves it correctly. A row that reads the session ({@link #readsSession}) appends
  * {@code org.jooq.DSLContext dsl} after that, the executing connection's context, which the
  * session handle rides.
  *
  * @param readsRequestContext true when any argument the row's predicates consume reads the
- *     request context ({@code @condition(contextArguments:)}). Row-grained deliberately: the glue
- *     method and every facet fragment fork together, so a call site derives one fact per
- *     coordinate rather than one per method.
+ *     request context ({@code @condition(contextArguments:)}). Row-grained, so a call site derives
+ *     one fact per coordinate.
  * @param readsSession true when any argument reads the session handle
  *     ({@code argMapping: "x: $session"} or {@code "x: $session.<member>"}), so this row's
  *     emitted methods append the executing {@code DSLContext dsl}, after {@code env} where both
@@ -41,7 +38,6 @@ public record ConditionCommand(
     FieldCoordinates coordinate,
     TableRef table,
     UnitMethodRef glue,
-    List<FacetFragment> facets,
     boolean readsRequestContext,
     boolean readsSession,
     boolean decodesNodeId
@@ -57,6 +53,5 @@ public record ConditionCommand(
         if (glue == null) {
             throw new IllegalArgumentException("glue is total: every condition row names its glue method");
         }
-        facets = facets == null ? List.of() : List.copyOf(facets);
     }
 }

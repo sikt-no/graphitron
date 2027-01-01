@@ -80,17 +80,6 @@ public final class GeneratedUnits {
         return new UnitMethodRef(conditions(parentTypeName), no.sikt.graphitron.emit.ConditionNames.method(fieldName));
     }
 
-    /** A faceted field's base condition, as {@link no.sikt.graphitron.emit.ConditionNames#facetBase} names it. */
-    public UnitMethodRef facetBaseConditionMethod(String parentTypeName, String fieldName) {
-        return new UnitMethodRef(conditions(parentTypeName), no.sikt.graphitron.emit.ConditionNames.facetBase(fieldName));
-    }
-
-    /** One facet's own predicate, as {@link no.sikt.graphitron.emit.ConditionNames#facet} names it. */
-    public UnitMethodRef facetConditionMethod(String parentTypeName, String fieldName, String facetInputFieldName) {
-        return new UnitMethodRef(conditions(parentTypeName),
-            no.sikt.graphitron.emit.ConditionNames.facet(fieldName, facetInputFieldName));
-    }
-
     /**
      * {@code <Parent>Fetchers#<field>}: a coordinate's fetcher entry point, the method
      * graphql-java's wiring registers for the field. The emitted name is the field's own, which
@@ -162,37 +151,6 @@ public final class GeneratedUnits {
             sb.append(Character.toUpperCase(c));
         }
         return sb.toString();
-    }
-
-    /**
-     * {@code <Parent>Fetchers#<field>OrderBy}: a coordinate's emitted ordering helper, present
-     * exactly when the ordering rides a runtime {@code @orderBy} argument. Minted onto the
-     * launcher row's {@code Ordering.Helper} arm; the helper itself is emitted by the fetcher
-     * generator with the same formula.
-     */
-    public UnitMethodRef orderByHelperMethod(String parentTypeName, String fieldName) {
-        return new UnitMethodRef(fetchers(parentTypeName), fieldName + "OrderBy");
-    }
-
-    /**
-     * {@code <owner>#<field>SortKey<n>}: the emitted method a {@code path:} sort key of a
-     * coordinate's order renders through, {@code n} being the entry's ordinal among the field's
-     * sort keys. Hosted on the unit that renders the field's order (the parent's fetchers class,
-     * or the projection unit for an inline child list), so its call is unqualified; the producers
-     * mint the ref onto the command row and the hosts emit the method under this same name.
-     */
-    public UnitMethodRef sortKeyMethod(UnitRef owner, String fieldName, int ordinal) {
-        return new UnitMethodRef(owner, fieldName + "SortKey" + ordinal);
-    }
-
-    /**
-     * {@code <owner>#<field>InputRows}: a lookup coordinate's generated VALUES-rows helper,
-     * hosted on the projection unit whose {@code $project} arm consumes it. One formula for both
-     * ends: the projection producer mints the ref onto the lookup wrap, and the legacy hosts'
-     * emitter consumes this ref's name, so both ends spell one name.
-     */
-    public UnitMethodRef inputRowsMethod(UnitRef owner, String fieldName) {
-        return new UnitMethodRef(owner, fieldName + "InputRows");
     }
 
     /** {@code <pkg>.constructs.<Type>}: the record a {@code @construct} builds the type {@code typeName} of. */

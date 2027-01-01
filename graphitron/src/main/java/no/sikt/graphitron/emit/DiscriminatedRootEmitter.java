@@ -99,7 +99,7 @@ public final class DiscriminatedRootEmitter {
             throw new IllegalStateException("Graphitron generator bug (discriminated root read): the store states "
                 + root.coordinate() + " a connection and states no connection class for its field");
         }
-        String bodyName = names.launcherMethod(root.parentType(), root.fieldName());
+        String bodyName = names.rowsMethod(root.parentType(), root.fieldName());
         String participantsName = bodyName + "Participants";
         var method = MethodSpec.methodBuilder(bodyName)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)

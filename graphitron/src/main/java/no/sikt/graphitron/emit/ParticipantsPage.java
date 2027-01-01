@@ -121,7 +121,7 @@ public final class ParticipantsPage {
      */
     public static RootReadEmitter.Rendered root(RootQuery.MultiTable root, RootReadEmitter.Names names,
                                                 ConnectionsQuery.FieldConnection connection, boolean routed) {
-        String bodyName = names.launcherMethod(root.parentType(), root.fieldName());
+        String bodyName = names.rowsMethod(root.parentType(), root.fieldName());
         boolean paged = root.pageSize() != null;
         var method = MethodSpec.methodBuilder(bodyName)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
