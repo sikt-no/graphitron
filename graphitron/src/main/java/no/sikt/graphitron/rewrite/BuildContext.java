@@ -2759,23 +2759,18 @@ class BuildContext {
      *
      * <p>For path-step {@code @condition}, no GraphQL arguments are in scope, so the slot set
      * is empty and any non-empty {@code argMapping} fails through {@link
-     * ArgBindingMap.Result.UnknownArgRef}. Parse-time errors from {@code argMapping} itself also
-     * surface, with the path-step site context wrapped around the message.
+     * ArgBindingMap.Result.UnknownArgRef}. Parse-time errors from {@code argMapping} itself are
+     * the store's refusals, and throw here.
      */
     private ConditionResolution resolveConditionRef(Map<String, Object> conditionMap) {
         String className = Optional.ofNullable(conditionMap.get(ARG_CLASS_NAME)).map(Object::toString).orElse(null);
         String methodName = Optional.ofNullable(conditionMap.get(ARG_METHOD)).map(Object::toString).orElse(null);
         if (className == null || methodName == null || svc == null) {
             throw new IllegalStateException("a path-step condition: names no class and method, which the"
-                + " store refuses as CONDITION_WITHOUT_METHOD before the walk reads it");
+                + " store refuses as CODE_REFERENCE_INCOMPLETE before the walk reads it");
         }
         String rawArgMapping = Optional.ofNullable(conditionMap.get(ARG_ARGMAPPING)).map(Object::toString).orElse(null);
-        var parsed = ArgBindingMap.parseArgMapping(rawArgMapping, ArgMappingSigil.Site.REFERENCE_STEP);
-        if (parsed instanceof ArgBindingMap.ParsedArgMapping.ParseError pe) {
-            return new ConditionResolution.Failed(
-                "path-step @condition: " + pe.message());
-        }
-        var segmentChains = ((ArgBindingMap.ParsedArgMapping.Ok) parsed).overrides();
+        var segmentChains = parsedMapping("a path-step condition:", rawArgMapping).overrides();
         var bindingResult = ArgBindingMap.of(
             java.util.Map.<String, graphql.schema.GraphQLInputType>of(), segmentChains);
         // The two arms are kept apart here rather than read through Result.Failure: the slot map
@@ -2807,12 +2802,6 @@ class BuildContext {
      * chains cover the single-name mapping case, multi-segment chains carry dot-path expressions
      * into nested input fields. The call site supplies the slot-type oracle when calling
      * {@link ArgBindingMap#of}.
-     *
-     * <p>{@code error} is non-null when the directive is applied but names nothing that can be
-     * called: its reference lacks a class or a method, or its {@code argMapping} does not parse.
-     * {@code override} and {@code contextArguments} are still the authored values then, so a
-     * caller reading only those sees what the author wrote; a caller resolving the method checks
-     * {@code error} first and refuses the coordinate with it.
      */
     record ConditionDirective(
         String className,
@@ -2820,15 +2809,12 @@ class BuildContext {
         boolean override,
         List<String> contextArguments,
         Map<String, List<String>> argMapping,
-        Map<String, ArgMappingSigil.Binding> sessionBindings,
-        String error
+        Map<String, ArgMappingSigil.Binding> sessionBindings
     ) {}
 
     /**
      * Reads a {@code @condition} directive from a field, argument, or input-object-field
-     * container. Returns {@code null} only when the directive is absent; an applied directive that
-     * cannot be resolved comes back with {@link ConditionDirective#error} set, never as
-     * {@code null}, so no caller can read it as absent.
+     * container. Returns {@code null} only when the directive is absent.
      *
      * <p>Shared by {@link FieldBuilder} and {@link TypeBuilder} via {@code ctx}.
      */
@@ -2842,23 +2828,29 @@ class BuildContext {
             ? Map.of() : asMap(condArg.getValue());
         String className = Optional.ofNullable(ref.get(ARG_CLASS_NAME)).map(Object::toString).orElse(null);
         String methodName = Optional.ofNullable(ref.get(ARG_METHOD)).map(Object::toString).orElse(null);
-        String missing = condArg == null || condArg.getValue() == null ? "has no condition: argument"
-            : className == null ? "names no className"
-            : methodName == null ? "names no method"
-            : null;
-        if (missing != null) {
-            return new ConditionDirective(className, methodName, override, ctxArgs, Map.of(), Map.of(),
-                "the directive " + missing + "; a @condition calls the method its condition: names by"
-                + " className and method, and defaults neither");
+        if (className == null || methodName == null) {
+            throw new IllegalStateException("a @condition names no class and method, which the store refuses"
+                + " as CODE_REFERENCE_INCOMPLETE before the walk reads it");
         }
         String rawArgMapping = Optional.ofNullable(ref.get(ARG_ARGMAPPING)).map(Object::toString).orElse(null);
-        var parsed = ArgBindingMap.parseArgMapping(rawArgMapping, ArgMappingSigil.Site.CONDITION);
-        if (parsed instanceof ArgBindingMap.ParsedArgMapping.ParseError pe) {
-            return new ConditionDirective(className, methodName, override, ctxArgs, Map.of(), Map.of(), pe.message());
-        }
-        var parsedOk = (ArgBindingMap.ParsedArgMapping.Ok) parsed;
-        return new ConditionDirective(className, methodName, override, ctxArgs, parsedOk.overrides(),
-            parsedOk.sigilBindings(), null);
+        var parsed = parsedMapping("a @condition", rawArgMapping);
+        return new ConditionDirective(className, methodName, override, ctxArgs, parsed.overrides(),
+            parsed.sigilBindings());
+    }
+
+    /**
+     * A condition's {@code argMapping}, which the store has parsed and judged before the walk reads
+     * it, so one that does not parse here is a generator bug.
+     */
+    private static ArgBindingMap.ParsedArgMapping.Ok parsedMapping(String where, String rawArgMapping) {
+        return switch (ArgBindingMap.parseArgMapping(rawArgMapping)) {
+            case ArgBindingMap.ParsedArgMapping.Ok ok -> ok;
+            case ArgBindingMap.ParsedArgMapping.ParseError error -> throw new IllegalStateException(where
+                + " writes an argMapping the walk cannot read: " + error.message() + ", which the store refuses"
+                + " (ARGMAPPING_UNPARSEABLE, SIGIL_SITE_UNSUPPORTED, SIGIL_MALFORMED, CONTEXT_KEY_MALFORMED,"
+                + " LITERAL_SITE_UNSUPPORTED, ARGMAPPING_PARAMETER_REPEATED or ARGMAPPING_PARAMETER_UNKNOWN)"
+                + " before the walk reads it");
+        };
     }
 
     /**
@@ -2874,12 +2866,6 @@ class BuildContext {
             List<InputFieldConditionFailure> failures) {
         var cond = readConditionDirective(field);
         if (cond == null) return Optional.empty();
-        if (cond.error() != null) {
-            // ConditionDirective.error is prose; wrap it at this boundary.
-            failures.add(conditionFailure(field, parentTypeName, inputFieldName,
-                untypedUpstream(cond.error())));
-            return Optional.empty();
-        }
         var bindingResult = ArgBindingMap.of(java.util.Map.of(field.getName(), field.getType()),
             cond.argMapping());
         if (bindingResult instanceof ArgBindingMap.Result.Failure f) {

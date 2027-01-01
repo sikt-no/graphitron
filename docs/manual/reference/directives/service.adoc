@@ -192,8 +192,8 @@ right-hand side works identically on every directive that accepts an `argMapping
 xref:service.adoc[`@service`], xref:condition.adoc[`@condition`] and
 xref:routine.adoc[`@routine`]. Only the left-hand side differs, because each directive binds a
 different kind of target. Entries are separated by commas; a string that does not parse, an entry
-missing its colon say, or one with nothing before its colon, `: $session`, which names no
-parameter, is refused as `ARGMAPPING_UNPARSEABLE` rather than read as no mapping.
+missing its colon say, two entries with no comma between them, or one with nothing before its
+colon, `: $session`, which names no parameter, is refused as `ARGMAPPING_UNPARSEABLE` rather than read as no mapping.
 Each parameter is named on the left of one entry: a second entry naming it, `id: input.id, id:
 filmId`, is refused as `ARGMAPPING_PARAMETER_REPEATED`, since nothing says which of the two fills it.
 A sigil on the right is written in its own shape, wherever it is written: `$parentKeys` alone,

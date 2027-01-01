@@ -48,7 +48,6 @@ import static no.sikt.graphitron.rewrite.BuildContext.DIR_TABLE;
 import static no.sikt.graphitron.rewrite.BuildContext.argString;
 import static no.sikt.graphitron.rewrite.BuildContext.asMap;
 import static no.sikt.graphitron.rewrite.BuildContext.locationOf;
-import no.sikt.graphitron.model.grammar.ArgMappingSigil;
 import no.sikt.graphitron.model.jooq.JooqCatalog;
 
 /**
@@ -1080,7 +1079,7 @@ final class RecordBindingResolver {
      * salvaging them would mean keeping a second, error-tolerant parser.
      */
     private static Map<String, String> headSlotOverrides(String raw) {
-        if (!(ArgBindingMap.parseArgMapping(raw, ArgMappingSigil.Site.RECORD) instanceof ArgBindingMap.ParsedArgMapping.Ok parsed)) {
+        if (!(ArgBindingMap.parseArgMapping(raw) instanceof ArgBindingMap.ParsedArgMapping.Ok parsed)) {
             return Map.of();
         }
         Map<String, String> overrides = new LinkedHashMap<>();

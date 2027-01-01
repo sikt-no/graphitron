@@ -80,14 +80,6 @@ class SessionMemberBindingPipelineTest {
     }
 
     @Test
-    void pathStepCondition_doesNotAdmitTheSessionSigil() {
-        // The path-step @condition parses at REFERENCE_STEP, which keeps rejecting $session.
-        var scan = ArgBindingMap.parseArgMapping("x: $session.brukerId",
-            no.sikt.graphitron.model.grammar.ArgMappingSigil.Site.REFERENCE_STEP);
-        assertThat(scan).isInstanceOf(ArgBindingMap.ParsedArgMapping.ParseError.class);
-    }
-
-    @Test
     void parameterSources_theMemberVariantIsDistinctFromTheWholeHandle() {
         assertThat(new ParamSource.SessionHandleMember("a")).isNotEqualTo(new ParamSource.SessionHandle());
     }

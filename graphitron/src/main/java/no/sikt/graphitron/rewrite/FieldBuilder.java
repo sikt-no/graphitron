@@ -101,10 +101,10 @@ import java.util.stream.Collectors;
 import static java.util.Objects.requireNonNull;
 
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_CLASS_NAME;
-import static no.sikt.graphitron.rewrite.BuildContext.ARG_ARGMAPPING;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_METHOD;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_NAME;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_TYPE_NAME;
+import static no.sikt.graphitron.rewrite.BuildContext.ARG_EXTERNAL_FIELD_REF;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_EXTERNAL_FIELD;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_FIELD;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_LOOKUP_KEY;
@@ -124,7 +124,6 @@ import static no.sikt.graphitron.rewrite.BuildContext.asMap;
 import static no.sikt.graphitron.rewrite.BuildContext.baseTypeName;
 import static no.sikt.graphitron.rewrite.BuildContext.candidateHint;
 import static no.sikt.graphitron.rewrite.BuildContext.locationOf;
-import no.sikt.graphitron.model.grammar.ArgMappingSigil;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 
 /**
@@ -4000,57 +3999,20 @@ class FieldBuilder {
     }
 
     /**
-     * Parses the {@code ExternalCodeReference} input object at argument {@code argName} of the
-     * given directive on {@code fieldDef} and returns a builder-private {@code ExternalRef} holding
-     * the {@code className} and {@code method} strings. Returns {@code null} when the directive or
-     * argument is absent.
-     *
-     * <p>{@code className} is a fully-qualified class name. Short-name resolution through build
-     * configuration is not supported; see the {@code ExternalCodeReference} declaration in
-     * {@code directives.graphqls}.
+     * The class and method the {@code @externalField} on {@code fieldDef} names, {@code null} where the
+     * directive or its {@code reference:} is absent. The class is fully qualified; short-name resolution
+     * through build configuration is not supported, see the {@code ExternalCodeReference} declaration in
+     * {@code directives.graphqls}. Its method takes the parent table alone, so an {@code argMapping}
+     * is the store's {@code ARGMAPPING_NOT_TAKEN} and is not read.
      */
-    ExternalRef parseExternalRef(GraphQLFieldDefinition fieldDef, String directiveName, String argName) {
-        var dir = fieldDef.getAppliedDirective(directiveName);
-        if (dir == null) return null;
-        var arg = dir.getArgument(argName);
+    ExternalRef externalFieldRef(GraphQLFieldDefinition fieldDef) {
+        var dir = fieldDef.getAppliedDirective(DIR_EXTERNAL_FIELD);
+        var arg = dir == null ? null : dir.getArgument(ARG_EXTERNAL_FIELD_REF);
         if (arg == null) return null;
         Map<String, Object> ref = asMap(arg.getValue());
-        String className = Optional.ofNullable(ref.get(ARG_CLASS_NAME)).map(Object::toString).orElse(null);
-        String methodName = Optional.ofNullable(ref.get(ARG_METHOD)).map(Object::toString).orElse(null);
-        String rawArgMapping = Optional.ofNullable(ref.get(ARG_ARGMAPPING)).map(Object::toString).orElse(null);
-        // Structural-inertness check: @externalField reaches a method whose Java parameter set is
-        // fixed (the parent table). argMapping has no slot to bind to and is rejected at parse
-        // time. (@enum / @record have their own parse sites in TypeBuilder.)
-        if (rawArgMapping != null && !rawArgMapping.isBlank() && DIR_EXTERNAL_FIELD.equals(directiveName)) {
-            return new ExternalRef(className, methodName, Map.of(),
-                "argMapping is not supported on @" + directiveName
-                + " — this directive does not consume GraphQL-argument-bound parameters");
-        }
-        // The sigil admission is per site: @service argMapping admits $session; the other
-        // ExternalCodeReference hosts reject it naming the admitted site.
-        var sigilSite = DIR_SERVICE.equals(directiveName)
-            ? ArgMappingSigil.Site.SERVICE
-            : (DIR_EXTERNAL_FIELD.equals(directiveName)
-                ? ArgMappingSigil.Site.EXTERNAL_FIELD
-                : unexpectedExternalRefHost(directiveName));
-        var parsed = ArgBindingMap.parseArgMapping(rawArgMapping, sigilSite);
-        if (parsed instanceof ArgBindingMap.ParsedArgMapping.ParseError pe) {
-            return new ExternalRef(className, methodName, Map.of(), pe.message());
-        }
-        var parsedOk = (ArgBindingMap.ParsedArgMapping.Ok) parsed;
-        return new ExternalRef(className, methodName, parsedOk.overrides(), parsedOk.sigilBindings(), null);
-    }
-
-    /**
-     * {@link #parseExternalRef}'s only hosts are {@code @service} and {@code @externalField}, so
-     * any other directive reaching it is a programming error. Throwing, rather than falling back
-     * to a site, keeps a future caller from silently inheriting the {@code @condition} admission
-     * of {@code $session}.
-     */
-    private static ArgMappingSigil.Site unexpectedExternalRefHost(String directiveName) {
-        throw new IllegalStateException("parseExternalRef reached for @" + directiveName
-            + "; its hosts are @service and @externalField, and the @condition parse goes through"
-            + " BuildContext.readConditionDirective");
+        return new ExternalRef(
+            Optional.ofNullable(ref.get(ARG_CLASS_NAME)).map(Object::toString).orElse(null),
+            Optional.ofNullable(ref.get(ARG_METHOD)).map(Object::toString).orElse(null));
     }
 
     /**
@@ -4129,21 +4091,8 @@ class FieldBuilder {
 
     // ===== Inner records =====
 
-    /**
-     * Builder-private carrier for an {@code ExternalCodeReference}. {@code argMapping} stores
-     * parsed segment chains keyed by Java target; single-segment chains cover the single-name
-     * mapping case, multi-segment chains cover dot-path expressions into nested input fields.
-     * Schema walking happens later when the consumer calls {@link ArgBindingMap#of}.
-     */
-    record ExternalRef(String className, String methodName,
-                       Map<String, java.util.List<String>> argMapping,
-                       Map<String, ArgMappingSigil.Binding> sigilBindings,
-                       String argMappingError) {
-        ExternalRef(String className, String methodName,
-                    Map<String, java.util.List<String>> argMapping, String argMappingError) {
-            this(className, methodName, argMapping, Map.of(), argMappingError);
-        }
-    }
+    /** Builder-private carrier for an {@code @externalField}'s class and method, as written. */
+    record ExternalRef(String className, String methodName) {}
 
     /**
      * The names of the field-level chain-directive applications ({@code @routine} /

@@ -1,7 +1,8 @@
 # An argMapping that does not parse writes no entries, so without a word every parameter would be
 # bound by name as though nothing were written: a trailing name with no colon under a @service, a
 # key with no colon under a @condition, and an entry with nothing before its colon, which names no
-# parameter whatever stands on its right. Each is refused at its string, the detail what the parse
+# parameter whatever stands on its right. So do two entries with no comma between them, whether or not they
+# name one parameter and on one line or two: nothing reads the first and drops the second. Each is refused at its string, the detail what the parse
 # said, and draws no other argMapping code. The same mappings written whole draw nothing.
 
 type Film @table(name: "film") { title: String }
@@ -19,6 +20,19 @@ type Query {
   filmSession(id: Int!): Film
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService",
       method: "filmById", argMapping: "id: $session"})
+  filmNoComma(id: Int!, other: Int): Film
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService",
+      method: "filmById", argMapping: "id: id other: other"})
+  filmsNoComma(filmId: Int): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmIdKeyEquals", argMapping: """
+        filmId: filmId
+        filmId: filmId
+        """}, override: true)
+  "A parameter Java lets start with $ is an entry like any other, its argument named beside it."
+  filmsDollar(filmId: Int): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmIdOfDollar", argMapping: "$filmId: filmId, # a comment, and its comma"}, override: true)
   filmsNoColon(filmId: Int): [Film!]! @condition(condition: {
       className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
       method: "filmIdKeyEquals", argMapping: "filmId oops"}, override: true)
@@ -33,6 +47,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   ARGMAPPING_UNPARSEABLE, Query.filmTrailing
   ARGMAPPING_UNPARSEABLE, Query.filmEmptyLeft
   ARGMAPPING_UNPARSEABLE, Query.filmsNoColon
+  ARGMAPPING_UNPARSEABLE, Query.filmNoComma
+  ARGMAPPING_UNPARSEABLE, Query.filmsNoComma
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('ARGMAPPING_UNPARSEABLE')",
@@ -41,13 +57,16 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   ARGMAPPING_UNPARSEABLE, expected ':' after entry key 'oops' but got <EOF>
   ARGMAPPING_UNPARSEABLE, expected ':' after entry key 'filmId' but got NAME(oops)
   ARGMAPPING_UNPARSEABLE, the entry ': $session' names nothing before its colon
+  ARGMAPPING_UNPARSEABLE, 'id: id other: other' writes more than one entry; separate entries with a comma
+  ARGMAPPING_UNPARSEABLE, 'filmId: filmId filmId: filmId' writes more than one entry; separate entries with a comma
   """)
 
 # The strings that parse write their entries, a sigil with a parameter before its colon among
-# them; the three that do not write none.
+# them; the five that do not write none.
 extend schema @expectEquals(relation: "graphitron_ast_argmapping_pair_entry", rows: """
   target_name, bound_to
   id,          id
   id,          $session
   filmId,      filmId
+  $filmId,     filmId
   """)

@@ -5,23 +5,22 @@ import no.sikt.graphitron.model.selection.GraphQLSelectionParser;
 import no.sikt.graphitron.model.selection.ParsedEntry;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.Optional;
 
 /**
  * Shared owner of the {@code argMapping} sigil vocabulary: {@code $session} binds a Java
  * parameter to the session handle the {@code <sessionState>} mount returned,
  * {@code $source.<column>} binds a routine parameter to a column of the row the routine is
- * applied to, and {@code $parentKeys} binds a condition parameter to the keys of its batch's parents. One owner (the literal set, the parse fork, the admitted-site predicate,
- * the canonical messages, unit-pinnable directly), routed through by both the build-side parse
+ * applied to, and {@code $parentKeys} binds a condition parameter to the keys of its batch's parents. One owner (the literal set, the parse fork,
+ * the messages, unit-pinnable directly), routed through by both the build-side parse
  * ({@code ArgBindingMap.parseArgMapping}) and fact capture's {@code @service} argMapping site,
  * so the two cannot drift on what a sigil is.
  *
- * <p>The scan runs on the raw string <em>before</em> tokenization, because the shared
+ * <p>{@link #entries} divides the string before anything is tokenized, because the shared
  * {@code GraphQLSelectionParser.parseEntries} lexes {@code $}-prefixed text as a
- * {@code VARIABLE} token and hard-rejects it as a value; sigil entries are lifted out here and
- * the residual entries delegate to {@code parseEntries} unchanged. GraphQL names cannot start
+ * {@code VARIABLE} token and hard-rejects it as a value: a sigil is taken as written, and every
+ * path goes through {@code parseEntries}. GraphQL names cannot start
  * with {@code $}, so the sigil is lexically disjoint from argument and contextArgument names by
  * construction.
  */
@@ -82,8 +81,7 @@ public final class ArgMappingSigil {
      * Sigil prefix. {@code $context.<key>} binds the parameter to the value the request context
      * carries under that key, exactly one name after the dot; {@code contextArguments: ["k"]} is
      * the pair {@code k: $context.k}. The store states what such a pair fills and judges which sites
-     * read it, {@code @service} alone so far; {@link #scan}, the parse of the sites still read off
-     * the schema, refuses it at each.
+     * read it, {@code @service} alone so far, so {@link #binding} has none for it.
      */
     public static final String CONTEXT_PREFIX = "$context.";
 
@@ -160,229 +158,50 @@ public final class ArgMappingSigil {
     }
 
     /**
-     * The argMapping sites, for the per-site admission rule: {@code $session} (whole handle or one
-     * member) is admitted at the {@code @service} and {@code @condition} argMappings, and one member
-     * of it at {@code @outbox}, whose payload is JSON and so cannot carry a whole handle; every other
-     * site rejects it naming the admitted ones (the {@code $source} precedent exactly).
-     * {@link #REFERENCE_STEP}, the path-step condition, is not one of them.
-     */
-    public enum Site {
-        SERVICE("@service argMapping"),
-        CONDITION("@condition argMapping"),
-        REFERENCE_STEP("a @reference/@referenceFor path condition's argMapping"),
-        ROUTINE("@routine argMapping"),
-        RECORD("@record argMapping"),
-        EXTERNAL_FIELD("@externalField argMapping"),
-        ENUM("@enum argMapping"),
-        OUTBOX("@outbox argMapping");
-
-        private final String description;
-
-        Site(String description) {
-            this.description = description;
-        }
-
-        /** The site named in the non-admission message. */
-        public String description() {
-            return description;
-        }
-
-        /** True only at the admitted site; parse, diagnostics and completions read one predicate. */
-        public boolean admitsSessionSigil() {
-            return this == SERVICE || this == CONDITION || this == OUTBOX;
-        }
-
-        /**
-         * True where the whole session handle may be bound: a Java parameter takes it, and a JSON
-         * payload does not, so the outbox site admits the sigil by member only.
-         */
-        public boolean admitsSessionHandle() {
-            return this == SERVICE || this == CONDITION;
-        }
-
-        /** True only at the routine site, the one whose call reads the row it is applied to. */
-        public boolean admitsSourceSigil() {
-            return this == ROUTINE;
-        }
-
-        /** True only at the outbox site, the one whose payload describes what a write produced. */
-        public boolean admitsResultSigil() {
-            return this == OUTBOX;
-        }
-
-        /**
-         * True only at the outbox site, the one whose payload can describe a failure. Admission is per
-         * site; whether the error fits a given message is a question of the message's outcome, which
-         * the store judges.
-         */
-        public boolean admitsErrorSigil() {
-            return this == OUTBOX;
-        }
-
-        /** True only at the outbox site, the one whose payload describes the field it was written on. */
-        public boolean admitsScopeSigil() {
-            return this == OUTBOX;
-        }
-
-        /**
-         * True only at the condition site: a condition is folded into the statement graphitron builds
-         * for a batch, the one directive with a batch whose keys it could mean.
-         */
-        public boolean admitsParentKeysSigil() {
-            return this == CONDITION;
-        }
-    }
-
-    /**
-     * Outcome of {@link #scan}: the recognized sigil entries lifted out (Java parameter name to
-     * parsed {@link Binding}, document order) plus the residual raw string for {@code parseEntries}, or
-     * the canonical rejection.
+     * What the {@code $}-prefixed right-hand side {@code rhs} of an {@link Entry} binds its parameter to,
+     * whatever the directive: which of them gives it a meaning the store judges. A {@code $context} pair is
+     * none of these, and {@link #contextKey} reads it.
      *
-     * <p>{@code sigilPositions} carries each lifted entry's 0-based position in the argMapping as
-     * the author wrote it. The lift removes entries from the middle of the list, so the residual's
-     * own numbering is not the document's; a caller that records a position (fact capture does,
-     * the position being part of an entry's key) reconstructs document order by taking these
-     * positions for the sigils and the remaining ones, in order, for the residual.
+     * @throws GraphQLSelectionParseException where {@code rhs} is no sigil, or one in a shape it does not
+     *         take
      */
-    public sealed interface ScanResult permits ScanResult.Ok, ScanResult.Rejected {
-        record Ok(Map<String, Binding> sigilBindings, Map<String, Integer> sigilPositions,
-                  String residual) implements ScanResult {
-            public Ok {
-                sigilBindings = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(sigilBindings));
-                sigilPositions = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(sigilPositions));
-            }
+    public static Binding binding(String rhs) {
+        if (SESSION_LITERAL.equals(rhs)) {
+            return new Binding.SessionHandle();
         }
-        record Rejected(String message) implements ScanResult {}
+        if (rhs.startsWith(SESSION_MEMBER_PREFIX)) {
+            return new Binding.SessionMember(read(sessionMember(rhs), deepSessionPathMessage(rhs)));
+        }
+        if (sourceColumn(rhs) != null) {
+            return new Binding.SourceColumn(sourceColumn(rhs));
+        }
+        if (RESULT_LITERAL.equals(rhs)) {
+            return new Binding.ResultRoot();
+        }
+        if (rhs.startsWith(RESULT_PREFIX)) {
+            return new Binding.ResultPath(read(resultPath(rhs), malformedResultPathMessage(rhs)));
+        }
+        if (ERROR_LITERAL.equals(rhs)) {
+            return new Binding.ErrorRoot();
+        }
+        if (rhs.startsWith(ERROR_PREFIX)) {
+            return new Binding.ErrorPath(read(errorPath(rhs), malformedErrorPathMessage(rhs)));
+        }
+        if (rhs.startsWith(SCOPE_PREFIX)) {
+            return new Binding.ScopeMember(read(scopeMember(rhs), malformedScopeMemberMessage(rhs)));
+        }
+        if (PARENT_KEYS_LITERAL.equals(rhs)) {
+            return new Binding.ParentKeys();
+        }
+        throw new GraphQLSelectionParseException(
+            rhs.startsWith(CONTEXT_PREFIX) ? malformedContextKeyMessage(rhs) : unknownSigilMessage(rhs));
     }
 
-    /**
-     * Scans a raw argMapping string for entries whose right-hand side is {@code $}-prefixed,
-     * before tokenization. A recognized sigil at the admitted site is lifted into the binding
-     * map; an unknown sigil rejects naming the allowed set; a known sigil at a non-admitted site
-     * rejects naming the admitted one. Entries without a sigil pass through to the residual
-     * verbatim (including anything malformed, which keeps its ordinary parse rejection).
-     */
-    public static ScanResult scan(String raw, Site site) {
-        if (raw == null || raw.isBlank() || (raw.indexOf('$') < 0 && raw.indexOf('"') < 0)) {
-            return new ScanResult.Ok(Map.of(), Map.of(), raw);
+    private static <T> T read(T parsed, String message) {
+        if (parsed == null) {
+            throw new GraphQLSelectionParseException(message);
         }
-        var sigils = new LinkedHashMap<String, Binding>();
-        var positions = new LinkedHashMap<String, Integer>();
-        var residual = new StringBuilder();
-        int index = -1;
-        for (String piece : pieces(raw)) {
-            index++;
-            int colon = piece.indexOf(':');
-            String rhs = colon < 0 ? "" : piece.substring(colon + 1).strip();
-            // A text is a value only @construct gives a meaning, and no site this parse serves is
-            // that one: the store refuses it at every other, and so does this parse.
-            if (colon >= 0 && rhs.startsWith(LITERAL_QUOTE)) {
-                try {
-                    literalValue(rhs);
-                } catch (GraphQLSelectionParseException e) {
-                    return new ScanResult.Rejected(e.getMessage());
-                }
-                return new ScanResult.Rejected(literalSiteUnsupportedMessage(rhs, site));
-            }
-            // A $tenant entry names the call's tenant and fills no parameter: the store reads it, and
-            // judges where it may stand, so nothing here parses it.
-            if (colon >= 0 && TENANT_TARGET.equals(piece.substring(0, colon).strip())) {
-                continue;
-            }
-            if (colon >= 0 && rhs.startsWith("$")) {
-                Binding binding;
-                if (SESSION_LITERAL.equals(rhs)) {
-                    if (!site.admitsSessionSigil()) {
-                        return new ScanResult.Rejected(notAdmittedMessage(site));
-                    }
-                    if (!site.admitsSessionHandle()) {
-                        return new ScanResult.Rejected(sessionHandleNotAdmittedMessage(site));
-                    }
-                    binding = new Binding.SessionHandle();
-                } else if (rhs.startsWith(SESSION_MEMBER_PREFIX)) {
-                    if (!site.admitsSessionSigil()) {
-                        return new ScanResult.Rejected(notAdmittedMessage(site));
-                    }
-                    String member = sessionMember(rhs);
-                    if (member == null) {
-                        return new ScanResult.Rejected(deepSessionPathMessage(rhs));
-                    }
-                    binding = new Binding.SessionMember(member);
-                } else if (sourceColumn(rhs) != null) {
-                    if (!site.admitsSourceSigil()) {
-                        return new ScanResult.Rejected(sourceNotAdmittedMessage(site));
-                    }
-                    binding = new Binding.SourceColumn(sourceColumn(rhs));
-                } else if (RESULT_LITERAL.equals(rhs)) {
-                    if (!site.admitsResultSigil()) {
-                        return new ScanResult.Rejected(outboxSigilNotAdmittedMessage(rhs, site));
-                    }
-                    binding = new Binding.ResultRoot();
-                } else if (rhs.startsWith(RESULT_PREFIX)) {
-                    if (!site.admitsResultSigil()) {
-                        return new ScanResult.Rejected(outboxSigilNotAdmittedMessage(rhs, site));
-                    }
-                    List<String> path = resultPath(rhs);
-                    if (path == null) {
-                        return new ScanResult.Rejected(malformedResultPathMessage(rhs));
-                    }
-                    binding = new Binding.ResultPath(path);
-                } else if (ERROR_LITERAL.equals(rhs)) {
-                    if (!site.admitsErrorSigil()) {
-                        return new ScanResult.Rejected(outboxSigilNotAdmittedMessage(rhs, site));
-                    }
-                    binding = new Binding.ErrorRoot();
-                } else if (rhs.startsWith(ERROR_PREFIX)) {
-                    if (!site.admitsErrorSigil()) {
-                        return new ScanResult.Rejected(outboxSigilNotAdmittedMessage(rhs, site));
-                    }
-                    List<String> path = errorPath(rhs);
-                    if (path == null) {
-                        return new ScanResult.Rejected(malformedErrorPathMessage(rhs));
-                    }
-                    binding = new Binding.ErrorPath(path);
-                } else if (rhs.startsWith(SCOPE_PREFIX)) {
-                    if (!site.admitsScopeSigil()) {
-                        return new ScanResult.Rejected(outboxSigilNotAdmittedMessage(rhs, site));
-                    }
-                    String member = scopeMember(rhs);
-                    if (member == null) {
-                        return new ScanResult.Rejected(malformedScopeMemberMessage(rhs));
-                    }
-                    binding = new Binding.ScopeMember(member);
-                } else if (PARENT_KEYS_LITERAL.equals(rhs)) {
-                    if (!site.admitsParentKeysSigil()) {
-                        return new ScanResult.Rejected(parentKeysNotAdmittedMessage(site));
-                    }
-                    binding = new Binding.ParentKeys();
-                } else if (rhs.startsWith(CONTEXT_PREFIX)) {
-                    if (contextKey(rhs) == null) {
-                        return new ScanResult.Rejected(malformedContextKeyMessage(rhs));
-                    }
-                    return new ScanResult.Rejected(contextNotSupportedMessage(rhs, site));
-                } else {
-                    return new ScanResult.Rejected(unknownSigilMessage(rhs));
-                }
-                String javaName = piece.substring(0, colon).strip();
-                if (javaName.isEmpty()) {
-                    return new ScanResult.Rejected(
-                        "argMapping entry ': " + rhs + "' names no Java parameter to bind");
-                }
-                if (sigils.containsKey(javaName)) {
-                    return new ScanResult.Rejected(
-                        "argMapping has duplicate entries for Java parameter '" + javaName
-                            + "' — each Java parameter may appear at most once");
-                }
-                sigils.put(javaName, binding);
-                positions.put(javaName, index);
-                continue;
-            }
-            if (!residual.isEmpty()) {
-                residual.append(',');
-            }
-            residual.append(piece);
-        }
-        return new ScanResult.Ok(sigils, positions, residual.toString());
+        return parsed;
     }
 
     /** One entry of an argMapping as written: the parameter it names and what it binds it to. */
@@ -454,10 +273,6 @@ public final class ArgMappingSigil {
         return spans;
     }
 
-    private static List<String> pieces(String raw) {
-        return spans(raw).stream().map(span -> raw.substring(span.start(), span.end())).toList();
-    }
-
     /**
      * The text a literal right-hand side writes, its JSON escapes undone: {@code "a\"b"} is
      * {@code a"b}. The side must be one JSON string and nothing after it.
@@ -513,10 +328,9 @@ public final class ArgMappingSigil {
         throw new GraphQLSelectionParseException("The text " + rhs + " is not closed; end it with a double quote");
     }
 
-    /** Canonical message for a text at a site that gives it no meaning, every site but {@code @construct}. */
-    public static String literalSiteUnsupportedMessage(String raw, Site site) {
-        return "The text " + raw + " is not supported in " + site.description() + "; a text fills only a"
-            + " slot of a @construct on a field of an @error type.";
+    /** Message for a text where the mapping fills a method's parameters. */
+    public static String textMessage(String raw) {
+        return "the text " + raw + " is a value only an @construct mapping gives a meaning";
     }
 
     /**
@@ -526,60 +340,90 @@ public final class ArgMappingSigil {
     public static final String TENANT_TARGET = "$tenant";
 
     /**
-     * Every entry of {@code raw} in the order it was written, judging nothing about the site.
+     * Every entry of {@code raw} in the order it was written, judging nothing about the site: the one
+     * reading an argMapping has wherever it is written, for the store and for whoever reads the schema.
      *
-     * <p>The reading an argMapping has wherever it is written, which {@link #scan} is not: that
-     * fuses this with which site admits a sigil, a rule about the application rather than about the
-     * string. A {@code $}-prefixed right-hand side is lifted verbatim before the rest is tokenized,
-     * for the reason {@link #scan} gives, and is an entry like any other. Empty or blank is no
-     * entries, which is identity for every parameter.
+     * <p>An entry is what stands between two commas ({@link #spans}), so a stretch writing two is refused
+     * rather than read as its first. A side starting with {@code $}, and a text, is no name to the parser of
+     * paths and is taken as written; every other side goes through it. A stretch writing nothing is no entry,
+     * and empty or blank is no entries, which is identity for every parameter. A {@code #} comment outside a
+     * text says nothing.
      *
-     * @throws no.sikt.graphitron.model.selection.GraphQLSelectionParseException where the residual
-     *         does not parse, or an entry writes nothing before its colon
+     * @throws no.sikt.graphitron.model.selection.GraphQLSelectionParseException where a stretch does not
+     *         parse, writes more than one entry, or writes nothing before its colon
      */
     public static List<Entry> entries(String raw) {
         if (raw == null || raw.isBlank()) {
             return List.of();
         }
-        var lifted = new LinkedHashMap<Integer, Entry>();
-        var residual = new StringBuilder();
-        List<String> pieces = pieces(raw);
-        for (int index = 0; index < pieces.size(); index++) {
-            String piece = pieces.get(index);
+        var entries = new ArrayList<Entry>();
+        String text = withoutComments(raw);
+        for (Span span : spans(text)) {
+            String piece = text.substring(span.start(), span.end());
             int colon = piece.indexOf(':');
-            String rhs = colon < 0 ? "" : piece.substring(colon + 1).strip();
-            // A sigil on either side is not a GraphQL name, and a text is no name at all, so the entry
-            // is lifted as written; a text that is not one well-formed literal does not parse.
             String lhs = colon < 0 ? "" : piece.substring(0, colon).strip();
-            // Nothing before the colon names nothing to bind, whatever the right side is; a path
-            // there already fails the residual's parse, a lifted sigil or text fails here.
+            String rhs = colon < 0 ? "" : piece.substring(colon + 1).strip();
+            // Nothing before the colon names nothing to bind, whatever the right side is.
             if (colon >= 0 && lhs.isEmpty()) {
                 throw new GraphQLSelectionParseException(
                     "the entry '" + piece.strip() + "' names nothing before its colon");
             }
-            if (colon >= 0 && rhs.startsWith(LITERAL_QUOTE)) {
+            if (rhs.startsWith(LITERAL_QUOTE)) {
                 literalValue(rhs);
-            }
-            if (colon >= 0 && (rhs.startsWith("$") || lhs.startsWith("$") || rhs.startsWith(LITERAL_QUOTE))) {
-                lifted.put(index, new Entry(lhs, rhs));
-                continue;
-            }
-            if (!residual.isEmpty()) {
-                residual.append(',');
-            }
-            residual.append(piece);
-        }
-        var parsed = GraphQLSelectionParser.parseEntries(residual.toString()).iterator();
-        var entries = new ArrayList<Entry>();
-        for (int index = 0; index < pieces.size(); index++) {
-            if (lifted.containsKey(index)) {
-                entries.add(lifted.get(index));
-            } else if (parsed.hasNext()) {
-                ParsedEntry entry = parsed.next();
-                entries.add(new Entry(entry.key(), String.join(".", entry.segments())));
+                entries.add(new Entry(lhs, rhs));
+            } else if (rhs.startsWith("$")) {
+                if (rhs.chars().anyMatch(Character::isWhitespace)) {
+                    throw moreThanOne(piece);
+                }
+                entries.add(new Entry(lhs, rhs));
+            } else if (lhs.startsWith("$")) {
+                // The path is read under a name of its own, the one written being none to the parser.
+                path(piece, "path:" + piece.substring(colon + 1))
+                    .ifPresent(entry -> entries.add(new Entry(lhs, entry.boundTo())));
+            } else {
+                path(piece, piece).ifPresent(entries::add);
             }
         }
         return entries;
+    }
+
+    /** {@code raw} with each {@code #} comment outside a text, up to its line's end, left out. */
+    private static String withoutComments(String raw) {
+        var out = new StringBuilder();
+        boolean inLiteral = false;
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (inLiteral && c == '\\' && i + 1 < raw.length()) {
+                out.append(c).append(raw.charAt(++i));
+                continue;
+            }
+            if (c == '"') {
+                inLiteral = !inLiteral;
+            }
+            if (c == '#' && !inLiteral) {
+                while (i + 1 < raw.length() && raw.charAt(i + 1) != '\n') {
+                    i++;
+                }
+                continue;
+            }
+            out.append(c);
+        }
+        return out.toString();
+    }
+
+    /** The one entry {@code text} writes, a name and a path; empty where it writes nothing. */
+    private static Optional<Entry> path(String piece, String text) {
+        List<ParsedEntry> parsed = GraphQLSelectionParser.parseEntries(text);
+        if (parsed.size() > 1) {
+            throw moreThanOne(piece);
+        }
+        return parsed.stream().findFirst()
+            .map(entry -> new Entry(entry.key(), String.join(".", entry.segments())));
+    }
+
+    private static GraphQLSelectionParseException moreThanOne(String piece) {
+        return new GraphQLSelectionParseException("'" + piece.strip().replaceAll("\\s+", " ")
+            + "' writes more than one entry; separate entries with a comma");
     }
 
     /**
@@ -670,13 +514,6 @@ public final class ArgMappingSigil {
             + "<key>, exactly one key after the dot.";
     }
 
-    /** Canonical message for {@code $context.<key>} at a site whose generated code does not read it yet. */
-    public static String contextNotSupportedMessage(String raw, Site site) {
-        return "'" + raw + "' is not supported in " + site.description() + " yet; name the key in"
-            + " contextArguments where the directive takes them, which binds the parameter of the"
-            + " same name.";
-    }
-
     /** Canonical message for a {@code $result.} path with an empty segment. */
     public static String malformedResultPathMessage(String raw) {
         return "'" + raw + "' is not a result binding; the form is " + RESULT_LITERAL + " or "
@@ -695,17 +532,6 @@ public final class ArgMappingSigil {
             + "<member>, exactly one member name after the dot.";
     }
 
-    /**
-     * Canonical message for {@code $result}, {@code $error} or {@code $scope.<member>} at a site that
-     * does not admit it.
-     */
-    public static String outboxSigilNotAdmittedMessage(String raw, Site site) {
-        return "'" + raw + "' is not admitted in " + site.description()
-            + "; " + RESULT_LITERAL + ", " + ERROR_LITERAL + " and " + SCOPE_PREFIX + "<member> are"
-            + " only valid in @outbox argMapping, where they bind a payload key to what the write"
-            + " produced, to the error the field failed with, or to the field's scope.";
-    }
-
     /** Canonical message for a {@code $session.} path that is not exactly one member name. */
     public static String deepSessionPathMessage(String raw) {
         return "'" + raw + "' is not a session member binding; the form is " + SESSION_MEMBER_PREFIX
@@ -718,35 +544,5 @@ public final class ArgMappingSigil {
             + SESSION_MEMBER_PREFIX + "<member>, " + SOURCE_PREFIX + "<column>, " + RESULT_LITERAL
             + ", " + RESULT_PREFIX + "<path>, " + ERROR_LITERAL + ", " + ERROR_PREFIX + "<path>, "
             + SCOPE_PREFIX + "<member>, " + CONTEXT_PREFIX + "<key>, " + PARENT_KEYS_LITERAL;
-    }
-
-    /** Canonical message for {@code $source.<column>} at an argMapping site that does not admit it. */
-    public static String sourceNotAdmittedMessage(Site site) {
-        return "'" + SOURCE_PREFIX + "<column>' is not admitted in " + site.description()
-            + "; it is only valid in @routine argMapping, where it binds the parameter to a column of"
-            + " the row the routine is applied to.";
-    }
-
-    /** Canonical message for {@code $parentKeys} at an argMapping site that does not admit it. */
-    public static String parentKeysNotAdmittedMessage(Site site) {
-        return "'" + PARENT_KEYS_LITERAL + "' is not admitted in " + site.description()
-            + "; it is only valid in @condition argMapping, where it binds the parameter to the primary"
-            + " keys of the parents in the batch the field's statement is built for.";
-    }
-
-    /** Canonical message for {@code $session} at an argMapping site that does not admit it. */
-    public static String notAdmittedMessage(Site site) {
-        return "'" + SESSION_LITERAL + "' is not admitted in " + site.description()
-            + "; it is only valid in @service, @condition and @outbox argMapping: the first two bind the"
-            + " Java parameter to the session handle the <sessionState> mount returned, or to one member"
-            + " of it as " + SESSION_MEMBER_PREFIX + "<member>, and @outbox binds a payload key to one"
-            + " member.";
-    }
-
-    /** Canonical message for the whole {@code $session} handle at a site that admits only a member. */
-    public static String sessionHandleNotAdmittedMessage(Site site) {
-        return "'" + SESSION_LITERAL + "' is not admitted in " + site.description()
-            + " as a whole: a payload is JSON, which a session handle is not. Name one member of it as "
-            + SESSION_MEMBER_PREFIX + "<member>.";
     }
 }

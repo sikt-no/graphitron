@@ -60,6 +60,11 @@ public final class InputFieldConditionFixtures {
         return table.field(Film.FILM.FILM_ID).eq(filmId);
     }
 
+    /** {@link #filmIdKeyEquals}, its parameter a name an {@code argMapping} could take for a sigil. */
+    public static Condition filmIdOfDollar(Table<?> table, Integer $filmId) {
+        return filmIdKeyEquals(table, $filmId);
+    }
+
     /**
      * Input-field {@code @condition} narrowing customers by first name. A {@code null}
      * {@code firstName} maps to {@code noCondition()} (absent value == unconstrained), so a query

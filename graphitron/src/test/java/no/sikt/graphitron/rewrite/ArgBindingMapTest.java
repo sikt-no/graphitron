@@ -73,21 +73,26 @@ class ArgBindingMapTest {
         assertThat(result).isInstanceOf(ArgBindingMap.ParsedArgMapping.ParseError.class);
         assertThat(((ArgBindingMap.ParsedArgMapping.ParseError) result).message())
             .contains("argMapping syntax error")
-            .contains("expected an entry key");
+            .contains("names nothing before its colon");
     }
 
     @Test
-    void parseArgMapping_redundantCommas_areInsignificantWhitespace() {
-        // Standard GraphQL convention: commas are insignificant whitespace. The earlier
-        // string-split parser rejected "a: b, , c: d" as an empty entry; the lexer-based parser
-        // treats redundant commas as just more whitespace and accepts the input. This is a
-        // small UX relaxation that matches Apollo Connectors' parsing behavior.
+    void parseArgMapping_redundantCommas_writeNoEntry() {
+        // A comma separates entries, and nothing between two of them is no entry.
         var result = ArgBindingMap.parseArgMapping("inputs: input, , dryRun: dryRun");
         assertThat(result).isInstanceOf(ArgBindingMap.ParsedArgMapping.Ok.class);
         assertThat(((ArgBindingMap.ParsedArgMapping.Ok) result).overrides())
             .containsExactly(
                 Map.entry("inputs", List.of("input")),
                 Map.entry("dryRun", List.of("dryRun")));
+    }
+
+    @Test
+    void parseArgMapping_noCommaBetweenEntries_isParseError() {
+        var result = ArgBindingMap.parseArgMapping("inputs: input dryRun: dryRun");
+        assertThat(result).isInstanceOf(ArgBindingMap.ParsedArgMapping.ParseError.class);
+        assertThat(((ArgBindingMap.ParsedArgMapping.ParseError) result).message())
+            .contains("separate entries with a comma");
     }
 
     @Test

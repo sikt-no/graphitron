@@ -47,16 +47,6 @@ final class ConditionResolver {
         }
     }
 
-    /**
-     * The codes the store refuses a {@code @condition} by where {@link BuildContext#readConditionDirective}
-     * reports an error: a reference naming no method, a mapping that does not parse, a sigil the
-     * condition gives no meaning or writes in a shape it does not take, a {@code $context} pair, a
-     * text, and a parameter named twice or not at all.
-     */
-    private static final String STORED_CODES = " (CODE_REFERENCE_INCOMPLETE, ARGMAPPING_UNPARSEABLE,"
-        + " SIGIL_SITE_UNSUPPORTED, SIGIL_MALFORMED, CONTEXT_SITE_UNSUPPORTED, CONTEXT_KEY_MALFORMED,"
-        + " LITERAL_SITE_UNSUPPORTED, ARGMAPPING_PARAMETER_REPEATED, ARGMAPPING_PARAMETER_UNKNOWN)";
-
     private final BuildContext ctx;
     private final ServiceCatalog svc;
 
@@ -77,10 +67,6 @@ final class ConditionResolver {
         var cond = ctx.readConditionDirective(arg);
         if (cond == null) return new ArgConditionResult.None();
         var argName = arg.getName();
-        if (cond.error() != null) {
-            throw new IllegalStateException("argument '" + argName + "' @condition: " + cond.error()
-                + ", which the store refuses before the walk reads it" + STORED_CODES);
-        }
         var bindingResult = ArgBindingMap.of(java.util.Map.of(argName, arg.getType()),
             relativeToArgument(argName, cond.argMapping()));
         if (bindingResult instanceof ArgBindingMap.Result.Failure f) {
@@ -132,10 +118,6 @@ final class ConditionResolver {
     FieldConditionResult resolveField(GraphQLFieldDefinition fieldDef, String parentTypeName) {
         var cond = ctx.readConditionDirective(fieldDef);
         if (cond == null) return new FieldConditionResult.None();
-        if (cond.error() != null) {
-            throw new IllegalStateException("field '" + parentTypeName + "." + fieldDef.getName() + "' @condition: "
-                + cond.error() + ", which the store refuses before the walk reads it" + STORED_CODES);
-        }
         var bindingResult = ArgBindingMap.of(FieldBuilder.argSlotTypes(fieldDef), cond.argMapping());
         if (bindingResult instanceof ArgBindingMap.Result.Failure f) {
             throw new IllegalStateException("field '" + parentTypeName + "." + fieldDef.getName() + "' @condition: "

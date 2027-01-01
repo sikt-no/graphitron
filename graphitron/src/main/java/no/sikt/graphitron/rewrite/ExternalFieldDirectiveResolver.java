@@ -6,8 +6,6 @@ import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.rewrite.model.ReturnTypeRef;
 import no.sikt.graphitron.model.jooq.TableRef;
 
-import static no.sikt.graphitron.rewrite.BuildContext.ARG_EXTERNAL_FIELD_REF;
-import static no.sikt.graphitron.rewrite.BuildContext.DIR_EXTERNAL_FIELD;
 import static no.sikt.graphitron.rewrite.BuildContext.baseTypeName;
 import no.sikt.graphitron.model.diagnostics.RejectionKind;
 
@@ -60,12 +58,7 @@ final class ExternalFieldDirectiveResolver {
     Resolved resolve(GraphQLFieldDefinition fieldDef, TableRef parentTable) {
         String name = fieldDef.getName();
 
-        FieldBuilder.ExternalRef extRef = fb.parseExternalRef(fieldDef, DIR_EXTERNAL_FIELD, ARG_EXTERNAL_FIELD_REF);
-        if (extRef != null && extRef.argMappingError() != null) {
-            throw new IllegalStateException("@externalField on '" + name + "' writes an argMapping, which"
-                + " the store refuses as ARGMAPPING_NOT_TAKEN (ARGMAPPING_UNPARSEABLE where it does not"
-                + " parse) before the walk reads it");
-        }
+        FieldBuilder.ExternalRef extRef = fb.externalFieldRef(fieldDef);
         String extClassName = extRef != null ? extRef.className() : null;
         if (extClassName == null) {
             throw new IllegalStateException("@externalField on '" + name + "' names no className, which"

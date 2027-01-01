@@ -125,10 +125,11 @@ final class RoutineDirectiveResolver {
             .map(a -> a.getValue()).map(Object::toString).orElse("");
         String rawArgMapping = Optional.ofNullable(dir.getArgument(ARG_ARGMAPPING))
             .map(a -> a.getValue()).map(Object::toString).orElse(null);
-        var parsedMapping = ArgBindingMap.parseArgMapping(rawArgMapping, ArgMappingSigil.Site.ROUTINE);
+        var parsedMapping = ArgBindingMap.parseArgMapping(rawArgMapping);
         if (parsedMapping instanceof ArgBindingMap.ParsedArgMapping.ParseError pe) {
             throw new IllegalStateException("@routine on '" + parentTypeName + "." + fieldDef.getName() + "': "
-                + pe.message() + ", which the store refuses as ARGMAPPING_UNPARSEABLE before the walk reads it");
+                + pe.message() + ", which the store refuses before the walk reads it (ARGMAPPING_UNPARSEABLE,"
+                + " ARGMAPPING_PARAMETER_REPEATED or a sigil's own code)");
         }
         var parsedOk = (ArgBindingMap.ParsedArgMapping.Ok) parsedMapping;
         Map<String, List<String>> overrides = parsedOk.overrides();

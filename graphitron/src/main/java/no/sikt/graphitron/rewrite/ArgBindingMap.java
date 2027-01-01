@@ -7,7 +7,6 @@ import graphql.schema.GraphQLList;
 import graphql.schema.GraphQLNonNull;
 import graphql.schema.GraphQLType;
 import no.sikt.graphitron.model.selection.GraphQLSelectionParseException;
-import no.sikt.graphitron.model.selection.GraphQLSelectionParser;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -16,7 +15,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import no.sikt.graphitron.model.grammar.ArgMappingSigil;
-import no.sikt.graphitron.model.selection.ParsedEntry;
 
 /**
  * Pre-resolved binding map used by {@link ServiceCatalog#reflectTableMethod} to bind reflected method parameters to their
@@ -82,9 +80,9 @@ record ArgBindingMap(Map<String, PathExpr> byJavaName, java.util.Set<String> aut
      * Single-name overrides arrive as one-element segment lists; dot-path expressions into
      * nested input fields arrive as multi-element lists with the head segment first.
      *
-     * <p>{@code sigilBindings} are the recognized sigil entries lifted out by
-     * {@link ArgMappingSigil#scan} before tokenization (Java parameter name to the parsed {@link ArgMappingSigil.Binding});
-     * empty for every site that admits none and for the sigil-unaware single-arg overload.
+     * <p>{@code sigilBindings} are the sigil entries, Java parameter name to the parsed
+     * {@link ArgMappingSigil.Binding};
+     * empty where the mapping writes none.
      */
     sealed interface ParsedArgMapping {
         record Ok(Map<String, List<String>> overrides, Map<String, ArgMappingSigil.Binding> sigilBindings)
@@ -238,73 +236,47 @@ record ArgBindingMap(Map<String, PathExpr> byJavaName, java.util.Set<String> aut
     }
 
     /**
-     * Parses {@code raw} as a comma-separated list of {@code javaParam: dotted.path} entries.
-     * Whitespace (including newlines for text-block input) and commas are insignificant
-     * between entries (standard GraphQL convention; the lexer in {@link GraphQLSelectionParser}
-     * already handles this). Empty/null/blank input returns an {@link ParsedArgMapping.Ok}
-     * with an empty map (identity-for-every-parameter).
+     * Parses a whole {@code argMapping} off {@link ArgMappingSigil#entries}, the reading the store has of
+     * the same string, so the two cannot disagree on what its entries are. An entry binding a path is an
+     * override, its segments in order; one binding a sigil lands in
+     * {@link ParsedArgMapping.Ok#sigilBindings}, whether or not the directive gives it a meaning, which the
+     * store judges. A {@code $tenant} entry names the call's tenant and fills no parameter, and what a
+     * {@code $context} pair fills the store states, so both are passed over. Empty, null or blank input is an
+     * {@link ParsedArgMapping.Ok} with empty maps, identity for every parameter.
      *
-     * <p>Single-name overrides (e.g. {@code "inputs: input"}) parse to a one-element
-     * segment chain {@code ["input"]}; path expressions (e.g.
-     * {@code "kvotesporsmal: input.kvotesporsmalId"}) parse to a multi-element chain
-     * {@code ["input", "kvotesporsmalId"]}.
-     *
-     * <p>Returns {@link ParsedArgMapping.ParseError} on a syntactic problem surfaced by
-     * {@link GraphQLSelectionParser#parseEntries(String)} (missing colon, missing value name,
-     * empty path segment) or a duplicate Java target across entries.
+     * <p>Returns {@link ParsedArgMapping.ParseError} where the string does not parse, an entry binds a text,
+     * or two entries name one Java parameter.
      */
     static ParsedArgMapping parseArgMapping(String raw) {
-        List<no.sikt.graphitron.model.selection.ParsedEntry> entries;
+        var overrides = new LinkedHashMap<String, List<String>>();
+        var sigils = new LinkedHashMap<String, ArgMappingSigil.Binding>();
         try {
-            entries = GraphQLSelectionParser.parseEntries(raw);
+            for (var entry : ArgMappingSigil.entries(raw)) {
+                String parameter = entry.parameter();
+                String boundTo = entry.boundTo();
+                if (entry.tenant() || ArgMappingSigil.contextKey(boundTo) != null) {
+                    continue;
+                }
+                if (entry.literal() != null) {
+                    return new ParsedArgMapping.ParseError(ArgMappingSigil.textMessage(boundTo));
+                }
+                if (overrides.containsKey(parameter) || sigils.containsKey(parameter)) {
+                    return new ParsedArgMapping.ParseError(
+                        "argMapping has duplicate entries for Java parameter '" + parameter
+                        + "' — each Java parameter may appear at most once");
+                }
+                if (boundTo.startsWith("$")) {
+                    sigils.put(parameter, ArgMappingSigil.binding(boundTo));
+                } else {
+                    overrides.put(parameter, List.of(boundTo.split("\\.")));
+                }
+            }
         } catch (GraphQLSelectionParseException e) {
             return new ParsedArgMapping.ParseError(
                 "argMapping syntax error — " + e.getMessage()
                 + " (expected comma-separated 'javaParam: graphqlArg' or 'javaParam: input.field' pairs)");
         }
-        var overrides = new LinkedHashMap<String, List<String>>();
-        for (var entry : entries) {
-            if (overrides.containsKey(entry.key())) {
-                return new ParsedArgMapping.ParseError(
-                    "argMapping has duplicate entries for Java parameter '" + entry.key()
-                    + "' — each Java parameter may appear at most once");
-            }
-            overrides.put(entry.key(), entry.segments());
-        }
-        return new ParsedArgMapping.Ok(Collections.unmodifiableMap(overrides));
-    }
-
-    /**
-     * Sigil-aware overload: routes each entry's raw right-hand side through
-     * {@link ArgMappingSigil#scan} before delegating the residual to
-     * {@code GraphQLSelectionParser.parseEntries} (whose lexer rejects {@code $}-prefixed
-     * values, so the scan runs on the raw string; {@code parseEntries} itself is untouched).
-     * Every argMapping site routes through here with its {@link ArgMappingSigil.Site}.
-     * A recognized sigil at the admitted site lands in {@link ParsedArgMapping.Ok#sigilBindings};
-     * a duplicate Java parameter across the sigil and override maps is the same duplicate-entry
-     * rejection either way.
-     */
-    static ParsedArgMapping parseArgMapping(String raw, ArgMappingSigil.Site site) {
-        var scanned = ArgMappingSigil.scan(raw, site);
-        if (scanned instanceof ArgMappingSigil.ScanResult.Rejected rejected) {
-            return new ParsedArgMapping.ParseError(rejected.message());
-        }
-        var ok = (ArgMappingSigil.ScanResult.Ok) scanned;
-        String residual = ok.residual();
-        var parsed = residual == null || residual.isBlank()
-            ? new ParsedArgMapping.Ok(Map.of())
-            : parseArgMapping(residual);
-        if (!(parsed instanceof ParsedArgMapping.Ok parsedOk)) {
-            return parsed;
-        }
-        for (String javaName : ok.sigilBindings().keySet()) {
-            if (parsedOk.overrides().containsKey(javaName)) {
-                return new ParsedArgMapping.ParseError(
-                    "argMapping has duplicate entries for Java parameter '" + javaName
-                    + "' — each Java parameter may appear at most once");
-            }
-        }
-        return new ParsedArgMapping.Ok(parsedOk.overrides(), ok.sigilBindings());
+        return new ParsedArgMapping.Ok(Collections.unmodifiableMap(overrides), Collections.unmodifiableMap(sigils));
     }
 
     /**
