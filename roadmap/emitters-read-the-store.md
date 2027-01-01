@@ -2467,15 +2467,13 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       fine, which holds for the `@error` and the connection-shape defects here. Newly accepted is a
       federation scalar the `@link` imports by name or alias. Left of its groups: the two
       `DATABASE` handler checks, taken by `outbox-refusal-claimed-by-error-handler`; V:376, which no table reaches; V:113; the types
-      SB:839, FB:844, TB:1080, where the walk takes the same unbound member under a plain interface,
-      and TB:1135; a class with no member (FB:4282), which needs the store to tell a class read and
-      found empty from one not read; V:1182; the advisories; and assembly, unplaced.
+      SB:839, FB:844 and TB:1135; a class with no member (FB:4282), which needs the store to tell a class read and
+      found empty from one not read; V:1182; and assembly, unplaced.
       Ruled by Alf, 2026-12-31. Two filters of one name are accepted when at most one of them is a
       facet, so the walk's check (SB:1319) is gone, an execution test holding a plain argument and a
       second input's field beside the facet; two facets of one name stay refused. `@asFacet` needs
       no `@field` where the field's own name is the column. The seven advisories follow
-      `excludedTypes` as the other lint rules do, in landing 3, where they become rules of
-      `lint-findings` and `LintSuppressionPipelineTest`, which pins the opposite, changes.
+      `excludedTypes` as the other lint rules do, `done` in landing 3b.
       Landing 3 took 21 sites, the whole of a child's and a mutation's `@routine` and of
       `@lookupKey`. New are `ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED`, a routine's own rows as a type
       with no `@table` under what code handed over, `ROUTINE_WRITE_RE_READ_PATH_UNSUPPORTED`,
@@ -2500,24 +2498,38 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       behind a voucher (`LOOKUP_SINGLE_SPLIT_UNSUPPORTED`); one over participants, a list or one value
       (`LOOKUP_KEY_ON_UNBOUND_TYPE`, `LOOKUP_DISCRIMINATED_UNSUPPORTED`, which were the root's); and a
       routine write's payload that is a row and an object elsewhere (`RESULT_SHAPES_CONFLICT`).
-      Not begun: the seven advisories as lint rules.
-      Found and not taken, both thrown on before landing 3 as well and for the next landing: a list
-      `@lookupKey` on the data field of a payload a query-root `@routine` hands over, and by reading
-      of one a `@service` hands over as records, whose key is read by `COLUMNS` where
-      `LOOKUP_KEY_UNDER_OBJECT` asks for `ACCESSOR`, so that `ChildLoadQuery` throws; and an UPDATE's
-      payload a `@service` returns too, a `StoreOwnedField` the walk's type dispatch has no arm for.
+      Landing 3b, `done`, took what was found beside the count and the eight sites ruled on.
+      Stored where an emitter threw: a `@lookupKey` on a payload's data field whose records a
+      `@service` or a query-root `@routine` hands over, a list of them or behind a key
+      (`LOOKUP_KEY_UNDER_OBJECT`); a write's payload that is an object of a class elsewhere, whose
+      fields no one reader answers (`WRITE_RESULT_HOLDS_ONLY_KEYS`); and another subgraph's id on a
+      handed record of a type with no `@table` (`NODE_ID_FOREIGN_NOT_ROW_FIELD`); and a field read
+      off what its parent holds that nothing reads, an object-shaped one under a jOOQ record of no
+      table first among them (`FIELD_WITHOUT_FETCHER`), so the generator's stop on such a field is an
+      assertion no schema reaches. Whether a class is a jOOQ record and a table's is
+      `graphitron_record_class`, once for every rule asking. A field left to
+      the store that the store neither emits nor refuses now stops the build wherever a request can
+      reach it, where only one with a fetcher row did and the rest were dropped and answered null;
+      no schema of the corpora reaches it. An errors field tells what its producer threw from the
+      object's own member by what it is handed, so a type returned by a `@service`, held by an
+      object and holding itself answers its errors at every depth, where the returned object
+      answered null below the first and the held one threw. Ruled by Alf and built: a getter's
+      parameter taking an input object as a `Map` is `INPUT_AS_MAP`, and a node id right under a
+      `@service` returning a jOOQ record of no table is answered. The seven advisories are five rules
+      of `lint-findings`, `table-on-input-ignored` and `errors-sigil-redundant` new ids for the two
+      that had none.
       Ruled by Alf on the sites the store accepts or are needless, for landing 4: the walk's refusal
-      goes at BC:2239, FB:606, NL:274 and V:183, each after a test against the database, V:183 only
-      once the root reads the store's names; TB:936, 948 and 972, raised only where no field reaches
+      goes at BC:2239, FB:606 and NL:274, each after a test against the database (V:183 went with the
+      walk's launchers); TB:936, 948 and 972, raised only where no field reaches
       the interface, are deleted; and a stored "not supported yet" stands for a nested type whose
       field reads or leads differently under two tables (V:924, V:1011) and for `@pivot` over a type
       a `@routine` also returns (FB:875), support for them coming in landing 5. A member without
       `@table` is refused under a field read from tables, for unions and interfaces alike, `@error`
       members exempt (TB:1080; Alf, 2027-01-01: "H. Agree"), a defect at the field and not the type,
-      breaking for an interface, for the next landing. Run through the whole pipeline, no field in the example, the documents or the
+      breaking for an interface, `done` in landing 3b as `PARTICIPANT_WITHOUT_TABLE`. Run through the whole pipeline, no field in the example, the documents or the
       walk's tests generates with one, `@error` types are exempt already, and an interface of a table
       and a plain type does generate, its plain member never answered.
-      Left, 75, counted again after landing 3 and R876 C's methods, by line at `e75f52ba07` (FB
+      Left, 65, counted again after landing 3b, R876 C's methods and R1274's launchers, by line at `e75f52ba07` (FB
       `FieldBuilder`, BC `BuildContext`, NL
       `NodeIdLeafResolver`, V `GraphitronSchemaValidator`, TB `TypeBuilder`, SB
       `GraphitronSchemaBuilder`, OB `OrderByResolver`, IB
@@ -2525,18 +2537,18 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       primaryKeyColumnsHop; accepted by the store or needless: BC:2239, FB:606). Paths, 13
       (BC:1601-1667, BC:2035-2058, BC:2261, BC:2347, BC:2226, 2298, 2328, 2366, 2398, BC:2404,
       V:580, NL:534, FB:617, FB:3718, TB:859, NL:583, BC:2321). `@referenceFor`, none, its two
-      gone in `e45f50c6f6`. `@nodeId`, 16 (FB:4893, FB:4908, NL:550,
-      FB:1315, FB:5021, FB:3882, FB:3541, FB:3572, NL:304, V:602, V:89, NodeIdDecodeCoverage:70;
+      gone in `e45f50c6f6`. `@nodeId`, 15 (FB:4893, FB:4908, NL:550,
+      FB:1315, FB:5021, FB:3882, FB:3541, FB:3572, NL:304, V:602, NodeIdDecodeCoverage:70;
       accepted by the store or needless: NL:274, IB:615; covered, staying: FB:3877). More than 22
       columns, 4 (accepted by the store or needless: FB:2068, NL:325, V:570, V:589). Array column as
       key, 1 (V:376). `@pivot`, 1 (accepted by the store or needless: FB:875). Polymorphic children, 4
       (V:146; accepted by the store or needless: TB:936, TB:948, TB:972); seven more went with the
       walk's children over participants, `e45f50c6f6`. Shared nested type, 9 (V:669, V:753, V:985,
       V:1042; accepted by the store or needless: V:831, V:909, V:913, V:924, V:1011). Name
-      collisions, 2 (V:113; accepted by the store or needless: V:183). Types, 4 (SB:839, FB:844,
-      TB:1080, TB:1135). `@error` types, 2 (TB:1591 (DATABASE, both), TB:1591 (DATABASE, class)).
+      collisions, 1 (V:113). Types, 3 (SB:839, FB:844,
+      TB:1135). `@error` types, 2 (TB:1591 (DATABASE, both), TB:1591 (DATABASE, class)).
       Classes, 3 (FB:4282, V:1182; covered, staying: FB:3876). Sorting, 1 (covered, staying:
-      OB:668). Advisories, 7 (FB:476, FB:3143, FB:3761, SB:1207, TB:659, TB:676, TB:684). Assembly,
+      OB:668). Advisories, none. Assembly,
       1 (SB:1367, 1370). Follow-on lines of another refusal are not counted, nor are
       the four below that R876 C leaves.
       Methods, R876 C's, censused at `476d4b5397`, each site tried on a small schema through the
@@ -2546,14 +2558,15 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       whose methods is static, or none of which takes a table, and an `@externalField` lifter
       returning a raw `Field`, all `CODE_REFERENCE_METHOD_UNFIT`; an argMapping on `@externalField` or
       `@enum` (TB:1016), `ARGMAPPING_NOT_TAKEN`; and an `@externalField` naming no class,
-      `EXTERNAL_FIELD_WITHOUT_CLASS`. Left: a class the codegen loader does not find, covered by
+      `CODE_REFERENCE_INCOMPLETE`. Gone in landing 3b: the walk's refusals of an argMapping on
+      `@externalField`, of a `@condition` naming no class or method, and of every argMapping a directive
+      gives no meaning or that does not parse, with the sites each sigil was admitted at
+      (`ArgMappingSigil.Site`): the store refuses each, and the walk reads only what it accepted. None
+      was among the 65. Left: a class the codegen loader does not find, covered by
       `CODE_REFERENCE_CLASS_NOT_READ` but the stand-in failure of sixteen walk tests, most of them
       the input-field fan-in's; a class the generator's own loader cannot link, which the store
-      never links and which goes with the walk; an input object into a parameter that is
-      no bean, refused by the store on every shape tried but not on every arm `decideCarrier` has;
-      and a sigil a `@condition` does not admit (`$source`, `$result`), which the walk refuses
-      while parsing and the store accepts, wanting a site code beside `CONTEXT_SITE_UNSUPPORTED`
-      that `@service` shares.
+      never links and which goes with the walk; and an input object into a parameter that is
+      no bean, refused by the store on every shape tried but not on every arm `decideCarrier` has.
       Enums, R876 C's, censused at `eabb45e4f1`, each site tried on a small schema through the
       store: done. `ENUM_CONSTANT_MISSING` is widened to a filter argument, input field or lookup
       key whose column a Java enum binds, and to a `@condition` parameter and a member of a class a
@@ -2881,22 +2894,17 @@ the store is not, each emitter's query being its own.
     `record.get(DSL.field(DSL.name("film_id")))`, cast to the class of the node's one key column and
     encoded, a null answering null; a key of several columns is refused, `MEMBER_TYPE_DISAGREES`.
     Nothing checks the value's class before the request: the store knows none for it, and a wrong
-    one fails in the cast. Right under the `@service` the same id is refused still, and is to be
-    accepted (Alf, 2027-01-01: "Agree"). Two disagreements stand, both ruled for the wider reading
+    one fails in the cast. Right under the `@service` the same id is answered too (Alf, 2027-01-01:
+    "Agree"). Two disagreements stand, both ruled for the wider reading
     (Alf, at "Each group of gaps gets its stored defect"): the walk took a `List` alone under a list
     field and no `Optional` of an object, where the store takes a set, an array, any `Iterable` and
     that `Optional`; and the store refuses, `SERVICE_RETURN_MISMATCH`, a payload right under a
     `@service` encoding a member's key as a node id. The plan's `ErrorFetchersUnit` stays and says
     which `@error` types get a class, off the walk's reach, which is wider than
-    `graphitron_type_schema_reach`. Left, read by the architect and not run, both taken first in the
-    next landing of gaps: a type a `@service` returns and an object holds too, which also holds
-    itself, has no occurrence below the field closing the cycle, so its `errors` there finds no arm
-    and throws per request, where it answered `null`; and a `@nodeId(typeId:, keyColumns:)` of another
-    subgraph's node on a handed record of a type with no `@table` gets neither a read nor a defect,
-    `NODE_ID_FOREIGN_NOT_ROW_FIELD` standing aside for a table handed as for one selected, where the
-    build stopped on a throw. Ruled by Alf, 2027-01-01, and to be built there too: a getter's
-    parameter taking an input object as a `Map` is refused ("Agree"), as `INPUT_AS_MAP` refuses it
-    for `@service` and `@condition`; a field of a `@table` type read by a getter with arguments stays
+    `graphitron_type_schema_reach`. Two gaps it left went in landing 3b of the gaps: the
+    errors of a type holding itself, and another subgraph's id on a handed record. Ruled by Alf,
+    2027-01-01: a getter's parameter taking an input object as a `Map` is refused ("Agree"), as
+    `INPUT_AS_MAP` refuses it for `@service` and `@condition`, `done`; a field of a `@table` type read by a getter with arguments stays
     refused ("Ok").
   * **The walk's record bindings are the store's type backings** `open`, held by the sidekick from
     2026-12-30. Charted that day, read in the code and not run. `TypeBuilder` alone calls
