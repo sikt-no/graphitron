@@ -1533,12 +1533,47 @@ parallelises a module's tests is priced against that before it is tried.
       ceiling is not booting but statements held for the run, each keeping its token list beside its
       plan, in the population's and the long-lived stores' caches of 4,096 a session (`StoreUse`),
       raised in step 43 without a measurement.
-    - Levers, none tried: a pool of booted stores a test borrows and clears in foreign-key order
+    - Levers for booting: a pool of booted stores a test borrows and clears in foreign-key order
       (step 2's clear, which keeps the statement cache); fewer stores by moving tests onto the
       population (step 3); booting from a copied template was closed on measurement, a copy costing
-      more than a boot. For the live set: the statement cache priced again against `StoreUse`'s
-      4,096 by step 43's method, and whether H2 needs a cached statement's tokens once it is
-      prepared.
+      more than a boot.
+    - The live set, measured 2027-01-01 at `ebe049961a` (Alf, the same day: "La oss se på steg
+      52."). Hypotheses written before the runs: H1, a cached statement keeps its tokens only to
+      re-parse after a schema change, and H2 has no setting to drop them; H2, the population's
+      writers hold most of the statements, so a population cache of 1,024 fits the fork in 4 GB;
+      H3, 1,024 brings back step 41's eviction and is slower. Each arm is `mvn test -pl
+      :graphitron-model` at `-Xmx6g` under the build lock, peak its fork's `VmHWM`.
+    - H1 holds, read in H2 2.5.250's source. `Prepared.sqlTokens` is read only by
+      `CommandContainer.recompileIfRequired`, whose `Parser.parse(sql, tokens)` takes null and
+      tokenizes again. Every nested query gets its own cloned copy of its span (`Parser.setSQL`),
+      and nothing reads those; at the end the cached statements' own lists held about 24 million
+      tokens, of about 79 million live in a run alike, so seven tenths are the nested copies `fact-model.adoc`
+      describes. No setting drops them; the fix is H2's, keep no tokens for a nested query and
+      drop the statement's list after prepare.
+    - Where it sits, a census of every open H2 database's session caches every 30 s (temporary
+      code, not kept): 42 databases, 94,830 cached statements at the end. 38 are population stores,
+      three a catalog and classpath, against step 43's 16; each writer holds 1,577 to 2,971 distinct
+      statements, one at the full 4,096. The pooled run readers of a few stores hold 868 to 3,108,
+      the four thread-confined `LONG_LIVED` stores 1,749 to 3,072. Class histograms after full
+      collections put the live heap at 5.6 GB by the end at 6 GB, `KeywordToken` 1,053 MB, `byte[]`
+      1,050, `IdentifierToken` 762, `Object[]` 467, 95 thousand statements, about 58 KB each. So
+      the heap is the population's store count times the set each store runs, not a cache sized too
+      large: at 4,096 none but one is full, and a smaller one is below every store's set.
+    - H3 holds. At 1,024 the suite had run 147 classes when its 25-minute bound stopped it, against
+      11:27 and 12:27 for the whole suite at 4,096, the fork still at 7.2 GB. 256 was not run.
+    - Emptying the tokens, tried in the harness only: after each population capture, under its
+      lock, the writer's cached statements walked by reflection and every `sqlTokens` nulled, 237
+      thousand lists in 4.3 s of the run. Live at the end 4.6 GB against 5.6, suite green in 10:23.
+      The readers' and thread-confined stores' statements were not walked, and their tokens, 1.1
+      GB of them left by the last histogram, would go too if every session were walked.
+    - Nothing changed. The architect's reading: the project has so far answered this H2 defect by
+      shaping its own SQL and taking no H2 workaround (`fact-model.adoc`, the unwrapped rule), so
+      reaching into H2's private state is a ruling for Alf and Filip, and done in the harness only
+      it would lower the test heap without lowering what a production store keeps, hiding the
+      regression signal the heap pin is for. Open for them: a reflective strip beside `StoreUse`
+      for every store, with a guard test that fails on an H2 upgrade and the upstream fix filed as
+      its removal condition; or fewer population stores a key, which step 43 priced at about 2:40
+      slower at 16 stores; or both. The fork stays at 6 GB.
 
 Steps 44 to 46 dissolve before they speed up ("The best performance improvement is a dissolution",
 Alf, 2026-12-05): a check another place enforces is deleted, which *Not in scope* does not forbid,
