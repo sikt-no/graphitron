@@ -1,13 +1,13 @@
 ---
 id: R1308
 title: "A session asks who writes and reads a relation or a column of the fact store, instead of grepping for its name"
-status: Ready
+status: In Progress
 bucket: dx
 priority: 6
 theme: tooling
 depends-on: []
 created: 2026-12-29
-last-updated: 2026-12-31
+last-updated: 2027-01-01
 ---
 
 # A session asks who writes and reads a relation or a column of the fact store, instead of grepping for its name
