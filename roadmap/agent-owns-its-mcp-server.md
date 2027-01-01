@@ -111,12 +111,12 @@ Facts the plan can lean on, not choices:
 |`fskode-subgraph` |`generate` |19 |3 |15
 |`opptak-subgraph` |none, then `generate` |50, then 37 |88 |719
 |`utdanningsregisteret-graphql-spec` |`generate` |41 |45 |46
-|`sis-graphql-spec` |none |refused |- |-
+|`sis-graphql-spec` (graphitron 9.4.4) |none |no schema read |- |-
 |===
 
 - The store then held 75, 1360 and 324 types for the three, asked across them in one `store.query`, and `schema` without a graph was refused with their names. Standard output carried only the protocol.
 - `fskode-subgraph` without an execution was refused, naming `generate`; `opptak-subgraph`, whose second execution adds nothing, was captured without one. A second capture of a graph replaced it in place.
-- `sis-graphql-spec` was refused before capture: its `<plugin><dependencies>` bring `org.jooq.pro:jooq:3.20.11` beside the server's 3.21.10. A project is captured by today's graphitron only where its plugin block agrees with today's jOOQ; sis meets the same refusal when it takes a graphitron on 3.21.
+- `sis-graphql-spec` is on graphitron 9.4.4, the generator before the rewrite, and is configured in that generator's shape (`<transform><schemaRootDirectories>`, no `<schemaInputs>`). It was refused first for a second jOOQ in its plugin block (`org.jooq.pro:jooq:3.20.11` beside the server's 3.21.10). With that block removed, its three entries being module dependencies already, it was captured in 24 s as a graph with none of its schema: graphitron's own types and one error, that the schema has no query type. A module configured for the old generator is captured as an empty graph, where a module without the plugin is refused. It becomes a subgraph to ask about when it moves to the rewrite.
 - The errors are what today's graphitron says of schemas written for RC66, the breaking changes since included; they are not judged here.
 - Not tried: `hendelseslogg` and `tilgangsstyring`, whose local databases on this machine are older than their changelogs; `kompetanse`, whose database needs secrets this machine does not hold; `kreg`; `node-subgraph` and `supergraph`, which carry no graphitron execution of their own.
 
