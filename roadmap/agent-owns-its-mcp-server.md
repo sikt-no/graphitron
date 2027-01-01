@@ -151,6 +151,10 @@ To be researched before the plan is written, not answered here:
 - **The SQL escape hatch.** Whether R776's read-only SQL becomes the agent's fallback for questions no tool covers, here or after.
 - **Leaving `graphitron:dev`.** What `dev` keeps, and the order of the move relative to R1228's node. With the agent's flow a root flow of its own, also what the manual tells a project that has both: which one a session uses, and that they share nothing.
 
+## Retired vocabulary
+
+When the server captures through `graphitron-capture` in its own JVM (R1284) rather than a Maven process: `MavenCapturer`, `GRAPHITRON_MVN`, the lending and copying of a store copy in `ServedStore`, the user property `graphitron.capture.store`, and `CaptureMojo`'s refusal of an execution's configuration the run would not see. The refusal of a graph name another directory holds stays.
+
 ## Related items
 
 No active item is absorbed wholesale: every MCP and dev-loop item keeps a goal of its own. Whether to absorb the halves below, or re-scope their items, is to be decided with Alf.
