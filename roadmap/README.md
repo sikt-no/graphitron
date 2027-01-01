@@ -58,7 +58,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1113` | @outbox: emit a transactional outbox message in the mutation field transaction | In Review | 2026-11-19 <sub>created 2026-10-27</sub> | [plan](transactional-outbox-directive.md) |
 | `R534` | An explicit null for a NOT NULL column survives a later plain value in a service's jOOQ record | In Review | 2026-11-23 <sub>created 2026-07-25</sub> | [plan](record-key-decode-null-write-erasure.md) |
 | `R730` | The javadoc reference gate reaches test sources, and the capture-API residue it missed | Spec | 2026-12-31 <sub>created 2026-08-19</sub> | [plan](capture-api-residue-after-nodehood-move.md) |
-| `R1308` | A session asks who writes and reads a relation or a column of the fact store, instead of grepping for its name | In Review | 2027-01-01 <sub>created 2026-12-29</sub> | [plan](relation-lookup-for-agents.md) |
 | `R92` | Surface database CHECK constraints as Jakarta validation rules | Spec | 2026-08-06 | [plan](catalog-check-constraint-validation.md) |
 | `R427` | Type-ahead search backed by native database indexes | Spec | 2026-12-31 <sub>created 2026-07-02</sub> | [plan](relevance-ranked-search.md) |
 | `R242` | DML payload positional input/output alignment | Spec | 2026-07-15 <sub>created 2026-05-26</sub> | [plan](dml-payload-positional-alignment.md) |
@@ -739,7 +738,6 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R1198` [**Two plugin executions sharing a graph name are refused, or captured apart, instead of colliding on a duplicate key**](graph-name-shared-by-two-executions.md) — Backlog, bug
 - `R573` [**graphitron-tree-sitter-natives keeps the maven-archiver 3.6.4 hard-fail: it is deliberately not a child of the parent pom, so the pluginManagement override does not reach it**](natives-module-archiver-override.md) — Backlog, cleanup
 - `R553` [**srp resolves one disqualified session where the guard means every session with a trail on the draft**](srp-disqualified-session-set.md) — Backlog, improvement
-- `R1308` [**A session asks who writes and reads a relation or a column of the fact store, instead of grepping for its name**](relation-lookup-for-agents.md) — In Review, dx
 - `R1001` [**Capture the argMapping carrier payload at the element grain**](capture-carrier-payload-at-element-grain.md) — Backlog, architecture
 - `R506` [**Roadmap tool as statechart driver, items as machine instances**](roadmap-tool-statechart-driver.md) — Backlog, architecture
 - `R730` [**The javadoc reference gate reaches test sources, and the capture-API residue it missed**](capture-api-residue-after-nodehood-move.md) — Spec, cleanup
