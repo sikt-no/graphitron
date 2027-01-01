@@ -10,15 +10,9 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * L4 validator-tier test for {@code validateTenantBindings}' catalog half: the validator surface
- * of the tenant-scope classification computed at catalog load.
- *
- * <p>Mirror of the L2 {@link no.sikt.graphitron.rewrite.TenantScopeClassifierTest}
- * classifier-side coverage, shape-parallel to
- * {@link ContextArgumentTypeAgreementValidationTest}: where the L2 test asserts on the typed
- * rejection structure, this test asserts that the validator drains the classification's
- * conflicts into {@link no.sikt.graphitron.model.diagnostics.ValidationError}s (at {@code <schema>};
- * a tenant-column defect has no SDL coordinate).
+ * L4 validator-tier test for {@code validateTenantBindings}: the validator drains the
+ * tenant-binding fold's findings, and a build configuring no tenant column or an agreed one
+ * validates clean. The tenant column's own defects are the store's.
  */
 @PipelineTier
 class TenantScopeValidationTest {
@@ -27,18 +21,6 @@ class TenantScopeValidationTest {
         type Language @table(name: "language") { name: String }
         type Query { languages: [Language!]! }
         """;
-
-    @Test
-    void validator_drainsUnknownTenantColumnIntoValidationErrors() {
-        var ctx = TestConfiguration.testContext().withTenantColumn("no_such_column");
-        var schema = TestSchemaHelper.buildSchema(TRIVIAL_SDL, ctx);
-
-        var errors = new GraphitronSchemaValidator().validate(schema);
-
-        assertThat(errors)
-            .anyMatch(e -> e.rejection() instanceof Rejection.AuthorError.UnknownName u
-                && u.attempt().equals("no_such_column"));
-    }
 
     @Test
     void validator_drainsNoTenantBindingIntoValidationErrors() {

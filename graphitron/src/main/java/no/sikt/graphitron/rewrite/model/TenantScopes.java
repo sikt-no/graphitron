@@ -4,7 +4,6 @@ import com.palantir.javapoet.TypeName;
 
 import java.util.List;
 import java.util.Set;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.model.jooq.TableRef;
 
@@ -59,12 +58,11 @@ public sealed interface TenantScopes permits TenantScopes.None, TenantScopes.Con
      * {@link #tenantScopedTables}) or global (does not; absent from the set).
      *
      * @param columnName         the configured column name, as declared in the POM
-     * @param tenantType         the tenant Java type read off the jOOQ catalog's column type.
-     *                           When {@link #conflicts} is non-empty this is unreliable: the
-     *                           first encountered type in schema-then-table order on a type
-     *                           disagreement, or {@code null} when no table carries the column
-     *                           at all. Both states carry a rejection that fails the build
-     *                           before any consumer can emit against the placeholder.
+     * @param tenantType         the tenant Java type read off the jOOQ catalog's column type;
+     *                           {@code null} when no table carries the column, which the store
+     *                           refuses as TENANT_COLUMN_UNMATCHED, and on a type disagreement
+     *                           the first encountered type, which it refuses as
+     *                           TENANT_COLUMN_TYPE_DISAGREEMENT, both before any consumer emits.
      * @param tenantTable        the representative table: the first tenant-scoped table in
      *                           schema-then-table order, whose column decides key equality at
      *                           runtime; {@code null} exactly when no table carries the column
@@ -76,22 +74,18 @@ public sealed interface TenantScopes permits TenantScopes.None, TenantScopes.Con
      * @param tenantScopedTables schema-qualified SQL names ({@code "schema.table"}) of every
      *                           table carrying the column, in the catalog's stable
      *                           schema-then-table order
-     * @param conflicts          the typed {@code tenantColumnTypeDisagreement} rejections; the
-     *                           validator drains these into build errors
      */
     record Configured(
         String columnName,
         TypeName tenantType,
         TableRef tenantTable,
         ColumnRef tenantColumn,
-        Set<String> tenantScopedTables,
-        List<Rejection> conflicts
+        Set<String> tenantScopedTables
     ) implements TenantScopes {
         public Configured {
             // LinkedHashSet-backed copy preserves the catalog's stable schema-then-table order.
             tenantScopedTables = java.util.Collections.unmodifiableSet(
                 new java.util.LinkedHashSet<>(tenantScopedTables));
-            conflicts = List.copyOf(conflicts);
         }
 
         @Override public boolean tenantScoped(String qualifiedTableName) {

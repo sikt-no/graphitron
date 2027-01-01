@@ -1,7 +1,6 @@
 package no.sikt.graphitron.rewrite;
 
 import com.palantir.javapoet.ClassName;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.rewrite.model.TenantScopes;
 import no.sikt.graphitron.rewrite.test.tier.UnitTier;
 import org.junit.jupiter.api.Test;
@@ -41,7 +40,6 @@ class TenantScopeClassifierTest {
 
         var configured = assertConfigured(scopes);
         assertThat(configured.columnName()).isEqualTo("tenant_id");
-        assertThat(configured.conflicts()).isEmpty();
         assertThat(configured.tenantScopedTables())
             .containsExactly("public.catalogue", "public.catalogue_item", "public.catalogue_shelf");
         assertThat(configured.tenantScoped("public.catalogue")).isTrue();
@@ -68,7 +66,6 @@ class TenantScopeClassifierTest {
     @Test
     void theFirstCarryingTableIsTheRepresentativeColumn() {
         var converted = assertConfigured(TenantScopeClassifier.classify(catalog, "owner_org"));
-        assertThat(converted.conflicts()).isEmpty();
         assertThat(converted.tenantType()).isEqualTo(ClassName.get(String.class));
         assertThat(converted.tenantTable().tableName()).isEqualTo("org_site");
         assertThat(converted.tenantColumn().javaName()).isEqualTo("OWNER_ORG");
@@ -79,15 +76,12 @@ class TenantScopeClassifierTest {
     }
 
     @Test
-    void unknownColumnRejectsRatherThanSilentlyClassifyingEverythingGlobal() {
+    void unknownColumnScopesNoTable() {
+        // The store refuses the configuration as TENANT_COLUMN_UNMATCHED before the walk reads it.
         var configured = assertConfigured(TenantScopeClassifier.classify(catalog, "no_such_column"));
 
         assertThat(configured.tenantScopedTables()).isEmpty();
-        assertThat(configured.conflicts()).hasSize(1);
-        var unknown = (Rejection.AuthorError.UnknownName) configured.conflicts().get(0);
-        assertThat(unknown.attemptKind()).isEqualTo(Rejection.AttemptKind.COLUMN);
-        assertThat(unknown.attempt()).isEqualTo("no_such_column");
-        assertThat(unknown.message()).contains("matches no column on any catalog table");
+        assertThat(configured.tenantType()).isNull();
     }
 
     private static TenantScopes.Configured assertConfigured(TenantScopes scopes) {

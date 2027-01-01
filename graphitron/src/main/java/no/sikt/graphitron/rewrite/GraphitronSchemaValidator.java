@@ -191,24 +191,11 @@ public class GraphitronSchemaValidator {
     }
 
     /**
-     * Drains the cached tenant-scope classification's typed rejections into
-     * {@link ValidationError}s. {@link TenantScopeClassifier} runs once at
-     * catalog load; the validator and the tenant-routing emitters read the identical
-     * {@link GraphitronSchema#tenantScopes()}. A tenant-column defect has no SDL coordinate, so
-     * the errors surface at {@code <schema>}.
+     * Drains the tenant-binding fold's findings, already fully formed {@link ValidationError}s
+     * carrying the offending coordinate. The tenant column's own defects, which
+     * {@link TenantScopeClassifier} once reported here, the store refuses before the walk runs.
      */
     private void validateTenantBindings(GraphitronSchema schema, List<ValidationError> errors) {
-        if (schema.tenantScopes() instanceof no.sikt.graphitron.rewrite.model.TenantScopes.Configured configured) {
-            for (Rejection conflict : configured.conflicts()) {
-                errors.add(new ValidationError(
-                    "<schema>",
-                    conflict,
-                    SourceLocation.EMPTY
-                ));
-            }
-        }
-        // The per-field half: the tenant-binding fold's noTenantBinding findings, already
-        // fully-formed ValidationErrors carrying the offending coordinate.
         errors.addAll(schema.tenantBindings().rejections());
     }
 
