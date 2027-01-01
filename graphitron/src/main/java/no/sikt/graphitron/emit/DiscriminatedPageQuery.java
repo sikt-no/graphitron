@@ -12,14 +12,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_DISCRIMINATOR_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONNECTION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DISCRIMINATED_PARTICIPANT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_CROSS_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_INTERFACE_SHARED_FIELD;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOINED_INTERFACE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOINED_PARTICIPANT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
@@ -27,19 +24,14 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PAGE_RESIDENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PARTICIPANT_DETAIL_JOIN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE_SESSION;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
-import static org.jooq.impl.DSL.coalesce;
-import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
-import static org.jooq.impl.DSL.selectOne;
 
 /**
  * The discriminated root page's query: for every query-root read whose rows a column of one table
@@ -393,92 +385,20 @@ public final class DiscriminatedPageQuery {
     }
 
     /**
-     * The participants on tables of their own whose every occurrence the page read takes: each type
-     * with a join to the base of a joined-table interface it implements, every occurrence of a field
-     * returning such an interface being a query root {@link #admits} takes, out of {@code roots}, or the
-     * nodes of such a root's connection, its {@code nodes} or its edges' {@code node}. The page looks
-     * such a participant up by its join's key, so a refusal the schema walk raises at the type for want
-     * of a field naming the join is no refusal of what is generated. A participant with no such
-     * occurrence, or one the walk reads, is not among them.
+     * Each member of each discriminated interface or union, by the container and then the value its
+     * {@code @discriminator} says the discriminating column holds for a row of the member: what a row
+     * names its type by, whether the member lives on the container's table or on a table of its own.
      */
-    public static java.util.Set<String> pageOnlyParticipants(StoreHandle store, Map<String, RootQuery.Result> roots) {
-        return pageOnlyParticipants(store, roots, java.util.Set.of());
-    }
-
-    /**
-     * {@link #pageOnlyParticipants(StoreHandle, Map)}, where an occurrence the page read takes is also
-     * a child connection among {@code childLoads}, the coordinates {@link ChildLoadQuery} loads.
-     */
-    public static java.util.Set<String> pageOnlyParticipants(StoreHandle store, Map<String, RootQuery.Result> roots,
-                                                             java.util.Set<String> childLoads) {
-        var j = GRAPHITRON_PARTICIPANT_DETAIL_JOIN;
-        var tm = GRAPHITRON_TYPE_MEMBER;
-        var ji = GRAPHITRON_JOINED_INTERFACE;
-        var ft = GRAPHITRON_FIELD_TARGET;
-        var f = GRAPHITRON_FIELD;
-        var o = GRAPHITRON_OCCURRENCE;
-        // An occurrence a connection's records are read under: the connection's nodes, its parent the
-        // producing occurrence, or its edges' node, its grandparent, each a field of the type the
-        // connection builds or of that type's edge.
-        var nodes = GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION.as("nodes_of");
-        var edges = GRAPHITRON_OCCURRENCE.as("edges");
-        var node = GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION.as("node_of");
-        var gc = GRAPHITRON_CONNECTION;
-        var producer = coalesce(nodes.COORDINATE, node.COORDINATE, o.COORDINATE);
-        var reaching = new java.util.TreeMap<String, List<String>>();
-        store.dsl()
-            .select(j.PARTICIPANT_TYPE, producer)
-            .from(j)
-            .join(tm).on(tm.GRAPH_NAME.eq(j.GRAPH_NAME), tm.MEMBER_TYPE_NAME.eq(j.PARTICIPANT_TYPE))
-            .join(ji).on(ji.GRAPH_NAME.eq(tm.GRAPH_NAME), ji.TYPE_NAME.eq(tm.CONTAINER_NAME),
-                ji.TABLE_SOURCE_NAME.eq(j.BASE_SOURCE_NAME), ji.TABLE_SCHEMA.eq(j.BASE_SCHEMA),
-                ji.TABLE_NAME.eq(j.BASE_TABLE))
-            .leftJoin(ft).on(ft.GRAPH_NAME.eq(ji.GRAPH_NAME), ft.TARGET_TYPE_NAME.eq(ji.TYPE_NAME))
-            .leftJoin(f).on(f.GRAPH_NAME.eq(ft.GRAPH_NAME), f.TYPE_NAME.eq(ft.TYPE_NAME), f.FIELD_NAME.eq(ft.FIELD_NAME))
-            .leftJoin(o).on(o.GRAPH_NAME.eq(f.GRAPH_NAME), o.ELEMENT_COORDINATE.eq(f.COORDINATE), o.KIND.eq("FIELD"))
-            .leftJoin(nodes).on(nodes.GRAPH_NAME.eq(o.GRAPH_NAME), nodes.COORDINATE.eq(o.PARENT_COORDINATE),
-                nodes.CONNECTION_TYPE_NAME.eq(f.TYPE_NAME))
-            .leftJoin(edges).on(edges.GRAPH_NAME.eq(o.GRAPH_NAME), edges.COORDINATE.eq(o.PARENT_COORDINATE))
-            .leftJoin(node).on(node.GRAPH_NAME.eq(edges.GRAPH_NAME), node.COORDINATE.eq(edges.PARENT_COORDINATE),
-                exists(selectOne().from(gc).where(gc.GRAPH_NAME.eq(node.GRAPH_NAME),
-                    gc.TYPE_NAME.eq(node.CONNECTION_TYPE_NAME), gc.EDGE_TYPE_NAME.eq(f.TYPE_NAME))))
-            .where(j.GRAPH_NAME.eq(store.graphName()))
-            .forEach(r -> reaching.computeIfAbsent(r.value1(), k -> new ArrayList<>()).add(r.value2()));
-        var out = new java.util.TreeSet<String>();
-        reaching.forEach((type, coordinates) -> {
-            boolean pageOnly = coordinates.stream().allMatch(coordinate -> coordinate != null
-                && (roots.get(coordinate) instanceof RootQuery.Emitted root && admits(root)
-                    || childLoads.contains(coordinate)));
-            if (pageOnly) {
-                out.add(type);
-            }
-        });
-        return out;
-    }
-
-    /**
-     * Each participant on a table of its own of each joined-table interface, by the interface and then
-     * the value its {@code @discriminator} writes: what a row of the page names its type by. One row per
-     * interface and participant, read at the type and not at any field returning it.
-     */
-    public static Map<String, Map<String, String>> joinedRoutes(StoreHandle store) {
-        var ji = GRAPHITRON_JOINED_INTERFACE;
-        var tm = GRAPHITRON_TYPE_MEMBER;
-        var jp = GRAPHITRON_JOINED_PARTICIPANT;
-        var de = GRAPHITRON_AST_DISCRIMINATOR_ENTRY;
+    public static Map<String, Map<String, String>> discriminatorRoutes(StoreHandle store) {
+        var dp = GRAPHITRON_DISCRIMINATED_PARTICIPANT;
         var routes = new java.util.TreeMap<String, Map<String, String>>();
         store.dsl()
-            .select(ji.TYPE_NAME, de.DISCRIMINATOR_VALUE, jp.PARTICIPANT_TYPE)
-            .from(ji)
-            .join(tm).on(tm.GRAPH_NAME.eq(ji.GRAPH_NAME), tm.CONTAINER_NAME.eq(ji.TYPE_NAME))
-            .join(jp).on(jp.GRAPH_NAME.eq(tm.GRAPH_NAME), jp.PARTICIPANT_TYPE.eq(tm.MEMBER_TYPE_NAME),
-                jp.BASE_SOURCE_NAME.eq(ji.TABLE_SOURCE_NAME), jp.BASE_SCHEMA.eq(ji.TABLE_SCHEMA),
-                jp.BASE_TABLE.eq(ji.TABLE_NAME))
-            .join(de).on(de.GRAPH_NAME.eq(jp.GRAPH_NAME), de.SOURCE_NAME.eq(jp.SOURCE_NAME),
-                de.SOURCE_LINE.eq(jp.SOURCE_LINE), de.SOURCE_COLUMN.eq(jp.SOURCE_COLUMN))
-            .where(ji.GRAPH_NAME.eq(store.graphName()))
-            .orderBy(ji.TYPE_NAME, de.DISCRIMINATOR_VALUE, jp.PARTICIPANT_TYPE)
-            .forEach(r -> routes.computeIfAbsent(r.value1(), k -> new java.util.TreeMap<>()).put(r.value2(), r.value3()));
+            .select(dp.CONTAINER_NAME, dp.DISCRIMINATOR_VALUE, dp.MEMBER_TYPE_NAME)
+            .from(dp)
+            .where(dp.GRAPH_NAME.eq(store.graphName()))
+            .orderBy(dp.CONTAINER_NAME, dp.DISCRIMINATOR_VALUE)
+            .forEach(r -> routes.computeIfAbsent(r.value1(), k -> new java.util.LinkedHashMap<>())
+                .put(r.value2(), r.value3()));
         return routes;
     }
 

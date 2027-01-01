@@ -228,11 +228,10 @@ class BuildContext {
      * &rarr; that coordinate's {@link no.sikt.graphitron.rewrite.model.AliasOwner}). Populated
      * once by {@link TypeBuilder#buildClassificationIndices} off the same
      * {@code @table}+{@code @discriminate} interface scan as
-     * {@link #crossTableFieldsByParticipant}, so the alias-namespace verdict and the
-     * {@link ParticipantRef.TableBound} / {@link ParticipantRef.JoinedTableBound} fork are one
-     * classification rather than two. Only {@link ParticipantRef.TableBound} participants appear:
-     * a joined-table participant's own select list never merges with a sibling's, so it keeps the
-     * bare namespace. A field the interface declares is owned by the interface (the
+     * {@link #crossTableFieldsByParticipant}, so the alias-namespace verdict and the participant
+     * list are one classification rather than two. Only {@link ParticipantRef.TableBound}
+     * participants appear: a participant on a table of its own is held as no participant, its own
+     * select list never merging with a sibling's, so it keeps the bare namespace. A field the interface declares is owned by the interface (the
      * lexicographically first declaring one when the type participates in several), a field only
      * the participant declares by the participant type. Absent entry means
      * {@link no.sikt.graphitron.rewrite.model.AliasOwner#shared()};

@@ -7,32 +7,13 @@ import no.sikt.graphitron.model.jooq.TableRef;
 /**
  * An implementing or member type of an interface or union.
  *
- * <p>{@link TableBound} (single-table) and {@link JoinedTableBound} (joined-table inheritance)
- * share the {@link TableBacked} capability so sites that only need the participant's type name,
- * table, and discriminator value (TypeResolver routing, discriminator-value collection) read
- * them uniformly; the emitter switches on the concrete variant where the join shape differs.
- * {@link Unbound} covers participants without a backing table.
+ * <p>{@link TableBound} is a participant on the discriminated table or on a table of a multi-table
+ * interface or union; {@link Unbound} covers participants without a backing table.
  */
-public sealed interface ParticipantRef permits ParticipantRef.TableBacked, ParticipantRef.Unbound {
+public sealed interface ParticipantRef permits ParticipantRef.TableBound, ParticipantRef.Unbound {
 
     /** The simple GraphQL type name (e.g. {@code "Film"}). */
     String typeName();
-
-    /**
-     * Capability shared by every table-backed participant ({@link TableBound} and
-     * {@link JoinedTableBound}). Exposes the participant's own table and its discriminator value so
-     * routing / discriminator-collection sites read them without a per-variant switch.
-     *
-     * <p>For {@link TableBound} the table is the single table the participant's data lives on; for
-     * {@link JoinedTableBound} it is the participant's detail table. {@code discriminatorValue} is
-     * the {@code @discriminator(value:)} on the participant type, or {@code null} when absent
-     * (only {@link TableBound} participants of multi-table interfaces/unions leave it null; a
-     * {@link JoinedTableBound} always carries one).
-     */
-    sealed interface TableBacked extends ParticipantRef permits TableBound, JoinedTableBound {
-        TableRef table();
-        String discriminatorValue();
-    }
 
     /**
      * A single-table participant.
@@ -50,7 +31,7 @@ public sealed interface ParticipantRef permits ParticipantRef.TableBacked, Parti
      */
     record TableBound(String typeName, TableRef table, String discriminatorValue,
                       List<CrossTableField> crossTableFields)
-            implements TableBacked {
+            implements ParticipantRef {
 
         public TableBound {
             crossTableFields = List.copyOf(crossTableFields);
@@ -87,66 +68,6 @@ public sealed interface ParticipantRef permits ParticipantRef.TableBacked, Parti
             /** The cross table this field is read from; equivalent to {@code hop().targetTable()}. */
             public TableRef targetTable() { return hop.targetTable(); }
         }
-    }
-
-    /**
-     * A joined-table (class-table) inheritance participant. Only ever appears in a
-     * {@link GraphitronType.TableInterfaceType} participant list.
-     *
-     * <p>The participant shares a discriminated base table with its sibling participants (one PK
-     * space, one discriminator column) and declares its own detail table via {@code @table}. Its
-     * fields split across the two tables, and residence is <em>declared</em> by the author rather
-     * than inferred: a field carrying a parent-{@code @reference} back to the base is base-resident
-     * (classifies as {@link ChildField.ColumnBackedReferenceField}, resolved on the base via the existing
-     * reference path); a field without one is detail-resident (a plain {@link ChildField.ColumnBackedField}
-     * on this detail table). No site recomputes residence; the emitter and validator read the field
-     * variant.
-     *
-     * <p>{@code detailTable} is the participant's own table (the {@code table()} capability returns
-     * it). {@code discriminatorValue} is the participant's {@code @discriminator(value:)}, always
-     * non-null (a {@code TableInterfaceType} participant without one is rejected upstream).
-     *
-     * <p>{@code childToParent} is the resolved single-hop FK-derived {@link JoinStep.Hop} the author named in
-     * the inherited fields' parent-{@code @reference}: {@code originTable} is the detail table,
-     * {@code targetTable} the discriminated base. The hop is direction-blind ({@code slot.sourceSide()}
-     * sits on the detail/FK side, {@code slot.targetSide()} on the base/PK side), so the standalone
-     * reference path reads it as {@code detail -> base} while the interface fetcher reads the same slot
-     * pair as {@code base.pk = detail.fk} for the discriminator-gated {@code base LEFT JOIN detail},
-     * carrying NULL through for non-matching rows. The PK=FK invariant (the detail's FK columns to the
-     * base are the detail's own primary key) is checked where the participant resolves
-     * ({@link no.sikt.graphitron.rewrite.TypeBuilder#resolveJoinedTableParticipant}), not encoded
-     * here; it is what makes this the one join the discriminated assembly may put in a paginating
-     * statement.
-     *
-     * <p>There is no residence list on this record: the interface fetcher emits a <em>detail-only</em>
-     * projection (the participant's detail-resident {@link ChildField.ColumnBackedField}s against the detail
-     * alias, parent-references not re-traversed), while the participant's own {@code $project} stays
-     * whole and serves standalone queries (parent-references traversed to the base). The two are
-     * distinct projections, never one globally-restricted method.
-     */
-    record JoinedTableBound(String typeName, TableRef detailTable, String discriminatorValue,
-                            JoinStep.Hop childToParent)
-            implements TableBacked {
-
-        public JoinedTableBound {
-            if (!(childToParent.on() instanceof On.ColumnPairs)) {
-                throw new IllegalArgumentException(
-                    "JoinedTableBound.childToParent must be FK-derived (On.ColumnPairs); got "
-                    + childToParent.on());
-            }
-        }
-
-        /** The FK-derived column pairs of the child->parent hop. */
-        public On.ColumnPairs childToParentPairs() { return (On.ColumnPairs) childToParent.on(); }
-
-        /** The participant's detail table. Satisfies {@link TableBacked#table()}. */
-        @Override public TableRef table() { return detailTable; }
-
-        /** Java variable name used in the generated interface fetcher to hold the aliased detail table. */
-        public String detailAliasVarName() { return typeName + "_detail_alias"; }
-
-        /** Stable alias string for the detail table within the interface query. */
-        public String detailAliasName() { return typeName + "_detail"; }
     }
 
     /**

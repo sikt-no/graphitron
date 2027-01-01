@@ -1988,39 +1988,30 @@ consider an sql query a private thing and each emitter should have its own").
       the key-extraction family in `GeneratorUtils` and the walk's loader-name and voucher helpers in
       `TenantDslEmitter`. The walk's `FieldBuilder` refusal of a free-form DTO parent goes with the
       walk.
-    * **The walk's joined-table route is deleted.** `open` (audit 2026-12-30: its blockers are done; still live are `JoinedTableReprojection`, `JoinedTableBound` and `resolveJoinedTableParticipant`; 2027-01-01: `DiscriminatedTableFragments` and `LaunchSource` went with the walk's root arm, and `JoinedTableReprojection` with its deferrals, which refused a route that no longer existed, is deleted (Alf, 2027-01-01: "Delete"), so `GraphitronSchemaValidator.validateJoinedTableReprojection`, `GraphitronSchema.joinedTableReprojectionOf` and the page-only field filter in `GraphQLRewriteGenerator` went with it), on every node above and on "A child
-      read inline is emitted from the store", which flips split and inline single children together
-      (R1274's ruling AJ). R1274's landings 8 and 9. The re-read after a DML write is a child load
-      since this item's merged step 3, and `discriminatedReentrySource` goes when its last caller
-      does. The route goes once a root, a batched child, an inline child and the re-read after a
-      write over a joined-table interface are all the store's and nothing else reads it:
-      `JoinedTableReprojection`, `GraphitronSchemaValidator.validateJoinedTableReprojection`,
-      `GraphitronSchema.joinedTableReprojectionOf`, `ParticipantRef.JoinedTableBound`,
-      `LaunchSource.DiscriminatedTable.Branch.JoinedDetail`, the joined branches of
-      `DiscriminatedTableFragments` and `BatchedRowsFragments.joinedDetailJoins`, and
-      `TypeBuilder.resolveJoinedTableParticipant` with the refusals ruling I made non-fatal. A
-      participant on another table is then classified by the walk as an ordinary table type with a
-      `$project`, which is what the store's lookups call. R752 (the reprojection's first-wins fold)
-      is discarded with it; R1253 is unaffected. Until then R1274's rulings I and M hold: a
-      participant's walk error is silenced only where the participant has a stored join and every
-      field returning a joined-table interface it belongs to is admitted by the store's page read;
-      `DiscriminatedPageQuery.pageOnlyParticipants`, `DiscriminatedPageQuery.joinedRoutes` and the
-      page-only filter in `GraphQLRewriteGenerator.capturedFrom` go with the route.
-        Inherited from R1274 on 2026-12-29 (Alf: "Leave it for R1228. Tell R1228."): ruling M's
-        interim filter stays until this deletion, with a fault its Done review's round 5 found, not
-        blocking. `GraphQLRewriteGenerator` drops every walk error whose coordinate is a page-only
-        participant's type name, not only the join refusal ruling M names, and
-        `DiscriminatedPageQuery.pageOnlyParticipants` counts only fields returning the participant's
-        joined-table interface, never one returning the participant directly, a union holding it, or
-        `Node`, so a real type error at such a participant can be hidden. Counting every occurrence
-        instead makes the walk's refusal "has no base-resident field carrying @reference to name the
-        base->detail join" (`TypeBuilder.resolveJoinedTableParticipant`) fire on
-        `scenarios/discriminated-root-order`'s `toldSubjects`, a union root over `Person` and
-        `AppAccount` the walk renders today, which is why it was left. The deletion takes the
-        refusal and the filter (`pageOnlyParticipants`, `joinedRoutes`, the page-only filter in
-        `capturedFrom`) together; to check then: that a union root or a direct root over a
-        joined-table participant, as `toldSubjects`, is read rightly by whichever emitter renders
-        it.
+    * **The walk's joined-table route is deleted.** `done` (2027-01-01). The walk holds a participant
+      on a table of its own as no participant of its interface: `TypeBuilder.buildParticipantList`
+      skips it, and it is classified as an ordinary table type with its own `$project`, which is what
+      the store's lookups call, its alias namespace bare as before. `ParticipantRef.JoinedTableBound`,
+      the `ParticipantRef.TableBacked` capability it shared with `TableBound`, and
+      `TypeBuilder.resolveJoinedTableParticipant` with its three walk refusals are deleted; the store
+      resolves the join on its own terms and refuses as `PARTICIPANT_JOIN_UNRESOLVED`,
+      `PARTICIPANT_JOIN_AMBIGUOUS`, `PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN` and
+      `PARTICIPANT_REFERENCE_ON_SHARED_TABLE`, so a join the store accepts (a foreign key covering a
+      unique constraint of the participant's table, or one no inherited field's `@reference` names) is
+      no longer refused by the walk. Ruling M's interim filter, `DiscriminatedPageQuery.pageOnlyParticipants`
+      and the page-only filter in `GraphQLRewriteGenerator.capturedFrom`, goes with the refusal it
+      silenced, which also removes round 5's fault (it hid every walk error at such a type).
+      `DiscriminatedPageQuery.joinedRoutes` is not deleted but widened, on the principles architect's
+      reading that the runtime type resolver still needs every value's member: it is
+      `DiscriminatedPageQuery.discriminatorRoutes`, read off `graphitron_discriminated_participant`
+      for every member of every discriminated container, and the schema class routes from it alone,
+      the walk's half of the routing deleted. `JoinedTableReprojection`, `LaunchSource`,
+      `DiscriminatedTableFragments`, `BatchedRowsFragments.joinedDetailJoins` and
+      `discriminatedReentrySource` went in earlier landings (Alf, 2027-01-01: "Delete" for the
+      reprojection). R752 is discarded with it; R1253 is unaffected. Checked: the union root
+      `scenarios/discriminated-root-order`'s `toldSubjects` over `Person` and `AppAccount` never took
+      the joined branch (a union has no interface table) and reads as before; the test tier and the
+      execution tier pass with routing from the store.
   * **L5. A multi-table page is a narrow `UNION ALL`, then its participants' lookups** `done` (audit 2026-12-30: `ParticipantsPage.root` renders it), on
     "A root over several tables is rendered from its own query" and the participant decision in "The
     projection units are rendered from the store". An interface or union whose members live on tables of
@@ -3462,8 +3453,8 @@ Recorded as each node lands.
   `LaunchSource.DiscriminatedTable.Branch.JoinedDetail`, `BatchedRowsFragments.joinedDetailJoins`,
   `TypeBuilder.resolveJoinedTableParticipant` and its diagnostic wording "has no base-resident field
   carrying @reference to name the base->detail join", `DiscriminatedPageQuery.pageOnlyParticipants`,
-  `DiscriminatedPageQuery.joinedRoutes` and the page-only filter in
-  `GraphQLRewriteGenerator.capturedFrom`.
+  `DiscriminatedPageQuery.joinedRoutes` (widened into `discriminatorRoutes`), the page-only filter in
+  `GraphQLRewriteGenerator.capturedFrom`, and `ParticipantRef.TableBacked`.
 
 * _lookup_ for a re-read of a handed record or a payload's keys: a lift.
 * _load_ for restarting a child's query from its parents' keys: that is a lift; the load is the

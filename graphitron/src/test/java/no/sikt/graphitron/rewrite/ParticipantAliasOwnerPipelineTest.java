@@ -242,11 +242,10 @@ class ParticipantAliasOwnerPipelineTest {
     @Test
     void mixedParticipation_theInheritedReferenceIsClaimedByTheCrossTableParticipantPass() {
         // Where the mixed shape actually goes, which is not where the alias namespace's write/read
-        // agreement guard looks. The TableBound / JoinedTableBound fork is per interface, so a type
-        // can be a single-table participant of one discriminated interface and a joined-table
-        // participant of another. That would put a qualified alias on a coordinate whose joined
-        // route writes the unqualified one; the reprojection fold carries a deferral for exactly
-        // that disagreement.
+        // agreement guard looks. Whether a type is held as a participant is decided per interface, so
+        // a type can be a single-table participant of one discriminated interface and a participant
+        // on a table of its own of another, which the walk holds as no participant and whose own
+        // projection keeps the bare namespace.
         //
         // It has no population today, and this is why: the participant cross-table pass runs for
         // the interface whose base *is* the type's own table, and it claims every single-hop

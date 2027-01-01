@@ -221,10 +221,10 @@ public sealed interface GraphitronType
      * errors on a classified non-table implementor and its fall-through errors on a directiveless
      * one, so {@link ParticipantRef.Unbound} is unreachable here (unlike on the directiveless
      * {@link InterfaceType} / {@link UnionType} siblings, where {@code @error} and nesting members
-     * do land there). The arm covers both table-backed shapes: a participant whose data lives on
-     * the shared base is {@link ParticipantRef.TableBound}, one declaring its own detail
-     * {@code @table} is {@link ParticipantRef.JoinedTableBound}, so consumers that mean "every
-     * participant is table-backed" must not narrow to the former alone.
+     * do land there). A participant whose data lives on the shared base is
+     * {@link ParticipantRef.TableBound}; one declaring a {@code @table} of its own is not held here
+     * at all, the store resolving its join and routing its rows, so this list is not every member
+     * of the interface.
      */
     record TableInterfaceType(
         String name,

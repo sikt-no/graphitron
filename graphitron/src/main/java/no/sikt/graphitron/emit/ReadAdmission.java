@@ -22,9 +22,7 @@ import static org.jooq.impl.DSL.selectOne;
  * refused before generation, so no accepted graph holds one back. Which it selects, one type's
  * projection or participants, is no part of the answer ({@link PageValues.Selection}). Every site
  * deciding such a read asks this answer and nothing else: the root read ({@link RootQuery}, through
- * {@link DiscriminatedPageQuery#admits}), the keyed page of a child connection ({@link ChildLoadQuery}),
- * the launchers that step aside for both, and the participants the walk no longer reads
- * ({@link DiscriminatedPageQuery#pageOnlyParticipants}).
+ * {@link DiscriminatedPageQuery#admits}) and the keyed page of a child connection ({@link ChildLoadQuery}).
  *
  * <p>Every child taking keys off its parent's value to query by is a read stated here, whatever the
  * parent's value is: a row graphitron selected, records a producer handed over, a write's payload

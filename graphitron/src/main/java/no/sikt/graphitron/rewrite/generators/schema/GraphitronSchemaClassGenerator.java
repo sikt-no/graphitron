@@ -17,7 +17,6 @@ import no.sikt.graphitron.rewrite.model.GraphitronType.InterfaceType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.NodeType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.TableInterfaceType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.UnionType;
-import no.sikt.graphitron.rewrite.model.ParticipantRef;
 import no.sikt.graphitron.rewrite.model.ScalarResolution;
 
 import javax.lang.model.element.Modifier;
@@ -108,6 +107,9 @@ public final class GraphitronSchemaClassGenerator {
      * build's {@code _entities} then resolves through. Each {@code @error} type's constant construct
      * fields, as {@code constructs} states them, are registered to the fetcher its fetchers class renders.
      * Whether the graph has the node fetcher is read off {@code store}, none where it is null.
+     * {@code discriminatorRoutes} is, per discriminated interface, the member each value of its
+     * discriminating column names, as {@link no.sikt.graphitron.emit.DiscriminatedPageQuery#discriminatorRoutes}
+     * reads it: an interface with none gets no type resolver here.
      */
     public static List<TypeSpec> generate(GraphitronSchema schema, GraphQLSchema assembled,
                                           List<no.sikt.graphitron.emit.PublishedTypeQuery.PublishedType> publishedTypes,
@@ -116,7 +118,7 @@ public final class GraphitronSchemaClassGenerator {
                                           List<ClassName> registrars, ClassName generatedScalars,
                                           java.util.Set<String> generatedScalarNames, boolean entityDispatch,
                                           no.sikt.graphitron.emit.ConstructEmission constructs,
-                                          Map<String, Map<String, String>> joinedRoutes,
+                                          Map<String, Map<String, String>> discriminatorRoutes,
                                           java.util.Set<String> errorContainers,
                                           no.sikt.graphitron.emit.ErrorFieldQuery.Rows errorFields,
                                           no.sikt.graphitron.model.read.StoreHandle store) {
@@ -184,14 +186,7 @@ public final class GraphitronSchemaClassGenerator {
             .sorted(Map.Entry.comparingByKey())
             .forEach(e -> {
                 var tit = (TableInterfaceType) e.getValue();
-                var routes = new java.util.LinkedHashMap<String, String>();
-                tit.participants().stream()
-                    .filter(p -> p instanceof ParticipantRef.TableBacked tb && tb.discriminatorValue() != null)
-                    .map(p -> (ParticipantRef.TableBacked) p)
-                    .forEach(p -> routes.putIfAbsent(p.discriminatorValue(), p.typeName()));
-                // A participant on a table of its own the page read looks up, which the walk does not
-                // hold as a participant, routes by its value all the same.
-                joinedRoutes.getOrDefault(tit.name(), Map.of()).forEach(routes::putIfAbsent);
+                var routes = discriminatorRoutes.getOrDefault(tit.name(), Map.of());
                 if (routes.isEmpty()) return;
                 resolved.add(tit.name());
                 var cb = CodeBlock.builder();

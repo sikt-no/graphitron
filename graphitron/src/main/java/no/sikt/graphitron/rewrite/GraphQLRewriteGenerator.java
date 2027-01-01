@@ -408,19 +408,11 @@ public class GraphQLRewriteGenerator {
         var childLoads = store == null || !storeFacts.violations().isEmpty()
             ? no.sikt.graphitron.emit.ChildLoadQuery.Loads.none()
             : no.sikt.graphitron.emit.ChildLoadQuery.read(store);
-        // A participant on a table of its own whose every occurrence is a query root the page read
-        // takes, or a child connection the store loads, is looked up by its join's key, the walk not
-        // reading it, so the walk's refusal at the type is not asked either.
-        var pageOnly = store == null || !storeFacts.violations().isEmpty()
-            ? java.util.Set.<String>of()
-            : no.sikt.graphitron.emit.DiscriminatedPageQuery.pageOnlyParticipants(store,
-                no.sikt.graphitron.emit.RootQuery.read(store), childLoads.coordinates());
         // A child connection the store loads is the store's too, at every occurrence of its field.
         var walkErrors = new GraphitronSchemaValidator(coordinate -> services.owns(coordinate)
                 || childLoadAt(childLoads, coordinate)).validate(schema).stream()
             .filter(error -> !storeOwned.contains(error.coordinate()))
             .filter(error -> error.coordinate() == null || !silenced.contains(error.coordinate()))
-            .filter(error -> error.coordinate() == null || !pageOnly.contains(error.coordinate()))
             .toList();
         var fused = new ArrayList<>(walkErrors);
         fused.addAll(storeFacts.violations());
@@ -920,7 +912,7 @@ public class GraphQLRewriteGenerator {
                 ErrorRouterClassGenerator.mappingsNames(outputPackage));
             case SCHEMA_CLASS -> GraphitronSchemaClassGenerator.generate(schema, assembled, publishedTypes, typesWithFetchers, outputPackage,
                 federationLink, registrars, generatedScalars, generatedScalarNames, entityDispatch,
-                constructs, store == null ? Map.of() : no.sikt.graphitron.emit.DiscriminatedPageQuery.joinedRoutes(store),
+                constructs, store == null ? Map.of() : no.sikt.graphitron.emit.DiscriminatedPageQuery.discriminatorRoutes(store),
                 errorMappings.containerNames(), errorFields, store);
             case FACADE -> GraphitronFacadeGenerator.generate(schema, outputPackage, federationLink,
                 no.sikt.graphitron.model.schema.OneOfDirectiveSdl.usesOneOf(assembled), sessionIdentity, vouches,
