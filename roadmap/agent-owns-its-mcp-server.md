@@ -100,6 +100,26 @@ Facts the plan can lean on, not choices:
 - Search by meaning is two tools, `catalog.search` and `docs.search`, over one embedder (`BgeEmbedder`, langchain4j's `bge-small-en-v15-q`, an English model bundled in its jar) and a Lucene HNSW store. On the classpath that is `onnxruntime` 88.6 MB, the model's jar 23.4 MB and `tokenizers` 17.8 MB, about 130 MB against `lucene-core`'s 4.3 MB, with native libraries loaded through JNI (sizes of the jars in a local repository, 2026-12-29). Everything else the server answers is jOOQ over the store.
 - The audit `roadmap/audits/2026-11-11-what-a-capture-costs-by-store.md` measured one graph's capture into an empty and a populated store; nothing has measured a whole multi-module consumer.
 
+## What R1310's server did on fs-plattform
+
+2027-01-01, with the server built from trunk at `5ba8891040` (jOOQ 3.21.10) and started from its jar in an unrelated directory, against fs-plattform's `main` at `11058db8d5`, whose poms pin graphitron `10.0.0-RC66`. Each module was built first with its tests skipped. One server captured them by path, one after another, into one store.
+
+[cols="3,2,1,1,1"]
+|===
+|Subgraph |Execution named |Seconds |Errors |Warnings
+
+|`fskode-subgraph` |`generate` |19 |3 |15
+|`opptak-subgraph` |none, then `generate` |50, then 37 |88 |719
+|`utdanningsregisteret-graphql-spec` |`generate` |41 |45 |46
+|`sis-graphql-spec` |none |refused |- |-
+|===
+
+- The store then held 75, 1360 and 324 types for the three, asked across them in one `store.query`, and `schema` without a graph was refused with their names. Standard output carried only the protocol.
+- `fskode-subgraph` without an execution was refused, naming `generate`; `opptak-subgraph`, whose second execution adds nothing, was captured without one. A second capture of a graph replaced it in place.
+- `sis-graphql-spec` was refused before capture: its `<plugin><dependencies>` bring `org.jooq.pro:jooq:3.20.11` beside the server's 3.21.10. A project is captured by today's graphitron only where its plugin block agrees with today's jOOQ; sis meets the same refusal when it takes a graphitron on 3.21.
+- The errors are what today's graphitron says of schemas written for RC66, the breaking changes since included; they are not judged here.
+- Not tried: `hendelseslogg` and `tilgangsstyring`, whose local databases on this machine are older than their changelogs; `kompetanse`, whose database needs secrets this machine does not hold; `kreg`; `node-subgraph` and `supergraph`, which carry no graphitron execution of their own.
+
 ## Open questions
 
 To be researched before the plan is written, not answered here:

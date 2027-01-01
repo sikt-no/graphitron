@@ -23,8 +23,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1259` | Simplifying the capture model: graphitron reads graphql anchors, not graphql entries | Spec | 2026-12-11 | [plan](simplifying-the-capture-model.md) |
 | `R877` | The graphitron-model house cleaning party: relation descriptions are argument transcripts, so nobody reads them and the same fact gets a second relation | Spec | 2026-10-29 <sub>created 2026-08-29</sub> | [plan](graphitron-model-house-cleaning.md) |
 | `R872` | The keys say what a source owns, and the gatherer decides how to refresh it | Spec | 2026-09-25 <sub>created 2026-08-28</sub> | [plan](warm-capture-empties-unpartitioned-catalog-relations.md) |
-| `R1310` | An agent can capture any Maven project's graph and ask about it, from any directory <sub>blocked by: [store-query-mcp-tool](store-query-mcp-tool.md)</sub> | In Review | 2026-12-31 <sub>created 2026-12-30</sub> | [plan](mcp-captures-any-project.md) |
-| `R776` | An agent cannot run SQL against the fact store, only the queries we anticipated | In Review | 2026-12-31 <sub>created 2026-08-21</sub> | [plan](store-query-mcp-tool.md) |
 | `R1168` | An error handler that an earlier handler shadows is reported, as a warning or an error <sub>blocked by: [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)</sub> | Spec | 2026-12-31 <sub>created 2026-11-11</sub> | [plan](shadowed-error-handler-is-reported.md) |
 | `R1205` | An unrouted @nodeId argument under a field-level @condition(override: true) is refused, though the override suppresses the predicate a route would serve | Spec | 2026-12-01 <sub>created 2026-11-23</sub> | [plan](unrouted-nodeid-under-field-level-override-refused.md) |
 | `R1099` | Inputs navigate through output fields, and argMapping names its source <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Spec | 2026-11-03 <sub>created 2026-10-24</sub> | [plan](input-navigation-through-output-fields.md) |
@@ -707,8 +705,6 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R616` [**Landed-note SHA citations die when a branch is rebased before its gate**](collapsed-plan-sha-citations.md) — Backlog, process
 - `R1157` [**A Done entry that leads with prose escapes the board-or-changelog check and the revive retraction**](changelog-prose-first-entries-escape-the-invariant.md) — Backlog, bug
 - `R857` [**A dev round refreshes what the edit touched**](refresh-what-the-edit-touched.md) — Spec, dx, blocked by [warm-capture-empties-unpartitioned-catalog-relations](warm-capture-empties-unpartitioned-catalog-relations.md)
-- `R1310` [**An agent can capture any Maven project's graph and ask about it, from any directory**](mcp-captures-any-project.md) — In Review, architecture, blocked by [store-query-mcp-tool](store-query-mcp-tool.md)
-- `R776` [**An agent cannot run SQL against the fact store, only the queries we anticipated**](store-query-mcp-tool.md) — In Review, dx
 - `R913` [**An agent re-reads every diagnostic to learn what one edit changed**](mcp-diagnostics-delta-and-capture-notification.md) — Backlog, mcp
 - `R1283` [**An agent's own MCP server holds the whole supergraph its reactor builds**](agent-owns-its-mcp-server.md) — Spec, architecture
 - `R1284` [**Capture a set of Maven modules with the running graphitron, whatever version they configure**](capture-modules-with-the-running-version.md) — Spec, dx, blocked by [graph-name-shared-by-two-executions](graph-name-shared-by-two-executions.md)
