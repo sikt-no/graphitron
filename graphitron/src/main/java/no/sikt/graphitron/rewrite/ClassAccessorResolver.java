@@ -1,7 +1,6 @@
 package no.sikt.graphitron.rewrite;
 
 import no.sikt.graphitron.rewrite.model.AccessorProbe;
-import no.sikt.graphitron.rewrite.model.AccessorResolution;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Member;
@@ -10,14 +9,13 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
 /**
  * Resolves an SDL field's accessor against its parent's backing Java class. The single home for the
  * SDL-field-to-Java-accessor name rules, the {@code is}-prefix gate, the member filter, and the
- * per-kind parameter-shape rules: every consumer shares the {@link #enumerate} candidate model, so
+ * parameter-shape rule: every consumer shares the {@link #enumerate} candidate model, so
  * a fix to a rule lands once.
  *
  * <p>The rule is the class's form, as the fact store's read slots state it ({@code CodeCapture}'s
@@ -28,15 +26,10 @@ import java.util.Set;
  * each is reported as a near miss naming what would be (Alf, 2026-11-17). On a record the
  * components are what is read in this version; a getter on a record may be admitted later.
  *
- * <p>Two reductions consume one candidate model:
- * <ul>
- *   <li>{@link #resolve}: the property-read reduction; given an expected return type and argument
- *       shape, the first name+shape+return match wins.</li>
- *   <li>{@link #probe}: the discovery-direction reduction; no expected return, the first
- *       name+shape match grounds a backing class. Used by the binding walk.</li>
- * </ul>
- * The record-source reduction ({@code FieldBuilder.collectAccessorMatches}) consumes
- * {@link #enumerate} directly, requesting zero-arg methods only.
+ * <p>{@link #probe}, the discovery-direction reduction the binding walk uses, takes the first
+ * name+shape match to ground a backing class. The record-source reduction
+ * ({@code FieldBuilder.collectAccessorMatches}) consumes {@link #enumerate} directly, asking for
+ * zero-argument methods only.
  *
  * <p>Part of the rewrite's reflection roster ({@code ServiceCatalog}, {@code FieldBuilder}'s
  * payload-errors path); see
@@ -45,55 +38,19 @@ import java.util.Set;
  */
 public final class ClassAccessorResolver {
 
-    private static final Class<?> DATA_FETCHING_ENVIRONMENT;
-    static {
-        try {
-            // nameability: exempt (probes the plugin's own graphql-java API, no author-written name)
-            DATA_FETCHING_ENVIRONMENT = Class.forName("graphql.schema.DataFetchingEnvironment");
-        } catch (ClassNotFoundException e) {
-            throw new IllegalStateException("graphql-java DataFetchingEnvironment not on classpath", e);
-        }
-    }
-
     private ClassAccessorResolver() {}
-
-    /**
-     * The candidate kinds a consumer of {@link #enumerate} accepts. The enumeration is parametric in
-     * this set so each reduction sees only the arms it can consume: the property-read reduction and
-     * the probe accept both, while the record-source reduction accepts
-     * {@link #PER_ARGUMENT_METHOD} only (an env-taking or per-argument candidate is
-     * unrepresentable in its view: {@code KeyLift.Accessor} emits {@code parent.method()}
-     * with no environment or arguments), so a candidate it structurally cannot emit is never produced
-     * rather than filtered out by a local rule that could drift.
-     */
-    public enum CandidateKind {
-        /** A method whose parameters match the expected per-argument shape (arity + per-argument
-         *  assignability). A zero-argument method is the empty case of this kind. */
-        PER_ARGUMENT_METHOD,
-        /** A method taking a single {@code DataFetchingEnvironment}. */
-        FULL_ENVIRONMENT_METHOD
-    }
-
-    /**
-     * The two graphql-java argument-injection forms a candidate accessor may match.
-     */
-    public sealed interface ParamShape permits FullEnvironment, PerArgument {}
-
-    /** The accessor takes a single {@code DataFetchingEnvironment} parameter. */
-    public record FullEnvironment() implements ParamShape {}
 
     /**
      * The accessor takes one parameter per SDL argument, in declared order. {@code List.of()}
      * for SDL fields with no arguments — a zero-param method is the per-arg form's empty case.
      */
-    public record PerArgument(List<ArgShape> args) implements ParamShape {
+    public record PerArgument(List<ArgShape> args) {
         public PerArgument { args = List.copyOf(args); }
     }
 
     /**
      * One SDL argument's projection onto the resolver's parameter-assignability check:
-     * {@code name} is the SDL argument name (used by the emitter as the key for
-     * {@code env.getArgument(name)} when emitting the accessor call); {@code javaType} is the
+     * {@code name} is the SDL argument name; {@code javaType} is the
      * argument's resolved Java type (used here to check the candidate method's declared parameter
      * is type-compatible). An {@link Object} {@code javaType} marks the argument as unresolvable at
      * the calling phase and degrades that position to an arity-only check (see {@link #paramsMatch}).
@@ -103,33 +60,28 @@ public final class ClassAccessorResolver {
     /**
      * One entry in the ordered candidate stream {@link #enumerate} produces. {@link Accepted} is a
      * member that passed the name rule, the {@code is}-gate, the member filter, and the parameter-shape
-     * rule for one of the requested {@link CandidateKind}s. {@link NearMiss} is a member that
-     * name-matched (and passed the member filter) but failed a gate — the reason feeds
-     * {@link #resolve}'s diagnostic and {@link #probe}'s no-match reason ledger. {@link Absent} is a
+     * rule. {@link NearMiss} is a member that name-matched (and passed the member filter) but failed
+     * a gate; the reason feeds {@link #probe}'s no-match reason ledger. {@link Absent} is a
      * bare/getter name with no member at all.
      */
     public sealed interface Candidate permits Candidate.Accepted, Candidate.NearMiss, Candidate.Absent {
         /**
          * {@code member} is the resolved {@link Method}; {@code memberName} its name;
-         * {@code prefixed} is {@code true} for a {@code get}/{@code is} bean accessor and {@code false}
-         * for a record component (drives the {@link AccessorResolution} arm); {@code genericReturnType}
-         * is the member's generic return type.
+         * {@code genericReturnType} is the member's generic return type.
          */
-        record Accepted(Member member, String memberName, boolean prefixed, Type genericReturnType) implements Candidate {}
+        record Accepted(Member member, String memberName, Type genericReturnType) implements Candidate {}
         record NearMiss(String reason) implements Candidate {}
         record Absent(String reason) implements Candidate {}
     }
 
     /**
-     * The shared candidate enumeration: given a backing class, an accessor base name, the accepted
-     * kinds, and the expected argument shape, produces the ordered stream of candidates under the
+     * The shared candidate enumeration: given a backing class, an accessor base name, and the expected argument shape, produces the ordered stream of candidates under the
      * class's rule: a record's component, or another class's {@code get} and {@code is} getters. The
      * name rules, the {@code is}-gate (an {@code is<Name>}
      * member is a candidate only when its own return type is {@code boolean}/{@code Boolean}), the
      * member filter (public, non-static, non-bridge, non-synthetic, not declared by {@code Object}),
-     * and the per-kind parameter-shape rule are single-sourced here; each consumer's only per-call
-     * input is its accepted kind set. Return-type assignability is <em>not</em> applied here (it is
-     * {@link #resolve}'s expectation-checked concern).
+     * and the parameter-shape rule are single-sourced here. Return-type assignability is
+     * <em>not</em> applied here: the store judges what a member returns.
      *
      * <p>A name has at most one zero-argument candidate accepted returning anything but a boolean: a
      * record has one component of a name, and on any other class {@code is<Name>} is accepted only
@@ -140,8 +92,7 @@ public final class ClassAccessorResolver {
     public static List<Candidate> enumerate(
             Class<?> backingClass,
             String accessorBaseName,
-            Set<CandidateKind> kinds,
-            ParamShape expectedArgs) {
+            PerArgument expectedArgs) {
 
         // An empty base name (e.g. an empty @field(name:) override) can name no member; there are no
         // candidates and no gated near-miss.
@@ -152,13 +103,13 @@ public final class ClassAccessorResolver {
         String getterName = "get" + capitalised;
         String isName = "is" + capitalised;
 
-        // One name slot: the candidate name, whether it is a bean-prefixed accessor, and whether it
-        // is the is<Name> slot (which the is-gate applies to).
-        record Slot(String name, boolean prefixed, boolean isSlot) {}
+        // One name slot: the candidate name, and whether it is the is<Name> slot (which the is-gate
+        // applies to).
+        record Slot(String name, boolean isSlot) {}
         boolean record = backingClass.isRecord();
         List<Slot> slots = record
-            ? List.of(new Slot(camel, false, false))
-            : List.of(new Slot(getterName, true, false), new Slot(isName, true, true));
+            ? List.of(new Slot(camel, false))
+            : List.of(new Slot(getterName, false), new Slot(isName, true));
         var components = record
             ? java.util.Arrays.stream(backingClass.getRecordComponents()).map(RecordComponent::getName)
                 .collect(java.util.stream.Collectors.toSet())
@@ -183,12 +134,8 @@ public final class ClassAccessorResolver {
                     continue;
                 }
                 anyNameMatch = true;
-                if (kinds.contains(CandidateKind.FULL_ENVIRONMENT_METHOD) && isFullEnvironment(m)) {
-                    out.add(new Candidate.Accepted(m, m.getName(), slot.prefixed(), m.getGenericReturnType()));
-                    continue;
-                }
-                if (kinds.contains(CandidateKind.PER_ARGUMENT_METHOD) && paramsMatch(m, expectedArgs)) {
-                    out.add(new Candidate.Accepted(m, m.getName(), slot.prefixed(), m.getGenericReturnType()));
+                if (paramsMatch(m, expectedArgs)) {
+                    out.add(new Candidate.Accepted(m, m.getName(), m.getGenericReturnType()));
                     continue;
                 }
                 out.add(new Candidate.NearMiss("found `" + describeMethod(m)
@@ -224,53 +171,6 @@ public final class ClassAccessorResolver {
     }
 
     /**
-     * Resolves the accessor on {@code backingClass} that matches {@code accessorBaseName}'s
-     * candidate-name set, parameter shape, and return type. First name+shape+return match wins.
-     *
-     * @return a {@link AccessorResolution.Resolved} arm carrying the resolved
-     *     {@link Method}, or {@link AccessorResolution.Rejected} with an
-     *     actionable diagnostic listing each candidate tried and why it was rejected.
-     */
-    public static AccessorResolution resolve(
-            Class<?> backingClass,
-            String accessorBaseName,
-            Type expectedReturnJavaType,
-            ParamShape expectedArgs) {
-
-        var candidates = enumerate(backingClass, accessorBaseName,
-            EnumSet.of(CandidateKind.PER_ARGUMENT_METHOD, CandidateKind.FULL_ENVIRONMENT_METHOD),
-            expectedArgs);
-
-        String returnMismatch = null;
-        var otherReasons = new ArrayList<String>();
-        for (Candidate c : candidates) {
-            switch (c) {
-                case Candidate.Accepted a -> {
-                    Method m = (Method) a.member();
-                    if (isAssignable(expectedReturnJavaType, m.getGenericReturnType())) {
-                        return a.prefixed()
-                            ? new AccessorResolution.GetterPrefixed(m)
-                            : new AccessorResolution.BareName(m);
-                    }
-                    if (returnMismatch == null) {
-                        returnMismatch = "found `" + describeMethod(m) + "`, but return type "
-                            + simpleTypeName(m.getGenericReturnType())
-                            + " is not assignable to " + simpleTypeName(expectedReturnJavaType);
-                    }
-                }
-                case Candidate.NearMiss nm -> otherReasons.add(nm.reason());
-                case Candidate.Absent ab -> otherReasons.add(ab.reason());
-            }
-        }
-
-        var parts = new ArrayList<String>();
-        if (returnMismatch != null) parts.add(returnMismatch);
-        parts.addAll(otherReasons);
-        return new AccessorResolution.Rejected("no accessor on `" + backingClass.getName()
-            + "` matched SDL field — tried: " + String.join("; ", parts));
-    }
-
-    /**
      * The discovery-direction reduction: resolves which member the SDL field reads on
      * {@code backingClass} without an expected return type. First name+shape match in candidate
      * order grounds. Used by the binding walk to ground a child backing class and to name the
@@ -284,11 +184,9 @@ public final class ClassAccessorResolver {
     public static AccessorProbe probe(
             Class<?> backingClass,
             String accessorBaseName,
-            ParamShape expectedArgs) {
+            PerArgument expectedArgs) {
 
-        var candidates = enumerate(backingClass, accessorBaseName,
-            EnumSet.of(CandidateKind.PER_ARGUMENT_METHOD, CandidateKind.FULL_ENVIRONMENT_METHOD),
-            expectedArgs);
+        var candidates = enumerate(backingClass, accessorBaseName, expectedArgs);
 
         var nearMisses = new ArrayList<String>();
         for (Candidate c : candidates) {
@@ -318,26 +216,19 @@ public final class ClassAccessorResolver {
         return m.getDeclaringClass() != Object.class;
     }
 
-    private static boolean isFullEnvironment(Method m) {
-        var params = m.getParameterTypes();
-        return params.length == 1 && params[0] == DATA_FETCHING_ENVIRONMENT;
-    }
-
     /**
      * A method's parameter list matches the {@code expected} per-argument shape when it has the same
      * arity as {@code expected.args()} with each declared parameter type assignable from the
      * corresponding {@link ArgShape#javaType()}. An {@link Object} {@code javaType} (an argument the
      * calling phase could not resolve to a concrete Java type) degrades that position to an arity-only
      * check: arity stays authoritative in both phases, while per-argument type assignability is
-     * best-effort in the walk and strictest at emission. The full-environment form is a separate
-     * {@link CandidateKind}, matched in {@link #enumerate}, not here.
+     * the store's to judge.
      */
-    private static boolean paramsMatch(Method m, ParamShape expected) {
-        if (!(expected instanceof PerArgument pa)) return false;
+    private static boolean paramsMatch(Method m, PerArgument expected) {
         var params = m.getGenericParameterTypes();
-        if (params.length != pa.args().size()) return false;
+        if (params.length != expected.args().size()) return false;
         for (int i = 0; i < params.length; i++) {
-            Type argType = pa.args().get(i).javaType();
+            Type argType = expected.args().get(i).javaType();
             if (rawClass(argType) == Object.class) continue; // unresolvable argument: arity-only
             if (!isAssignable(params[i], argType)) {
                 return false;
@@ -352,12 +243,9 @@ public final class ClassAccessorResolver {
     }
 
     /**
-     * Whether a value of type {@code source} can flow into a slot of type {@code target}. The
-     * resolver uses this in two directions: (a) the candidate method's return type vs. the SDL
-     * field's expected Java type, and (b) the candidate method's parameter types vs. the SDL
-     * argument's expected Java type. Both reduce to "is the source's raw class assignable to
-     * the target's raw class" — the spec's argument-resolution rules are nominal-type-based, not
-     * generic-aware, so we erase to raw classes here.
+     * Whether a value of type {@code source}, an SDL argument's expected Java type, can flow into a
+     * parameter of type {@code target}: "is the source's raw class assignable to the target's raw
+     * class", erased, since the check is nominal and not generic-aware.
      */
     private static boolean isAssignable(Type target, Type source) {
         Class<?> targetRaw = rawClass(target);
@@ -409,19 +297,14 @@ public final class ClassAccessorResolver {
         return sb.toString();
     }
 
-    private static String describeParamShape(ParamShape s) {
-        return switch (s) {
-            case FullEnvironment ignored -> "single-DataFetchingEnvironment";
-            case PerArgument pa -> {
-                if (pa.args().isEmpty()) yield "zero arguments";
-                var sb = new StringBuilder("(");
-                for (int i = 0; i < pa.args().size(); i++) {
-                    if (i > 0) sb.append(", ");
-                    sb.append(simpleTypeName(pa.args().get(i).javaType()));
-                }
-                sb.append(")");
-                yield sb.toString();
-            }
-        };
+    private static String describeParamShape(PerArgument pa) {
+        if (pa.args().isEmpty()) return "zero arguments";
+        var sb = new StringBuilder("(");
+        for (int i = 0; i < pa.args().size(); i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(simpleTypeName(pa.args().get(i).javaType()));
+        }
+        sb.append(")");
+        return sb.toString();
     }
 }

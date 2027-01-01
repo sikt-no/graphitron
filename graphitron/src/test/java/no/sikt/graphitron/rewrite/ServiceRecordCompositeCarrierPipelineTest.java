@@ -32,30 +32,8 @@ class ServiceRecordCompositeCarrierPipelineTest {
         }
         """;
 
-    @Test
-    void noErrorsField_dataFieldUsesDirectEnvelope() {
-        // Without an errors field the producer returns the composite list bare (no Outcome wrapper),
-        // so the passthrough reads env.getSource() directly: the DIRECT envelope.
-        var schema = TestSchemaHelper.buildSchema(TABLES + """
-            type CreateFilmsPayload {
-                results: [CreateFilmsResult]
-            }
-            type Query { x: String }
-            type Mutation {
-                createFilms: CreateFilmsPayload
-                    @service(service: {className: "no.sikt.graphitron.rewrite.TestServiceStub", method: "createFilmsWithActors"})
-            }
-            """);
-
-        var data = schema.field("CreateFilmsPayload", "results");
-        assertThat(data).isInstanceOf(ChildField.RecordCompositeField.class);
-        assertThat(((ChildField.RecordCompositeField) data).envelope())
-            .isEqualTo(no.sikt.graphitron.rewrite.model.SourceEnvelope.DIRECT);
-    }
-
     /**
-     * The casing-mismatch sibling of {@link #listArrival_classifiesPayloadResultAndDataField}: the
-     * same record-composite carrier with the result type's {@code @table} children declared
+     * The record-composite carrier in another casing than the catalog's, its {@code @table} children declared
      * {@code @table(name: "FILM")} / {@code @table(name: "ACTOR")} against the lowercase Sakila
      * {@code film} / {@code actor} catalog names (a schema written in legacy Oracle-style UPPERCASE
      * against a lowercase Postgres jOOQ catalog). The table-name comparison in

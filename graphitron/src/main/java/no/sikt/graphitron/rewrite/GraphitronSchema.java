@@ -6,14 +6,12 @@ import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.rewrite.model.OutputField;
 import no.sikt.graphitron.rewrite.model.Presence;
-import no.sikt.graphitron.rewrite.model.ReachableSourceShape;
 import no.sikt.graphitron.rewrite.model.TenantScopes;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import no.sikt.graphitron.model.diagnostics.BuildWarning;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 
@@ -37,12 +35,6 @@ import no.sikt.graphitron.model.diagnostics.ValidationError;
  * {@link ValidationError} stream it emits, so a verdict read after the walk equals the verdict
  * classification produced. Empty for every test-constructed schema and every error-free build.
  *
- * <p>{@link #reachableSourceShapes} is the per-{@link FieldCoordinates} reachable-source-shape
- * fact ({@code MixedSourceReachIndex}), computed once post-walk. It carries an entry only for a
- * coordinate reached through more than one source shape; single-reach coordinates are absent and
- * derive their singleton on read. The dispatch emitter and the validator's shape-set rule both
- * read it, so neither re-derives the union. Empty for every single-source schema.
- *
  * <p>{@link #tenantScopes} is the catalog-wide tenant-scope classification
  * ({@link TenantScopeClassifier}), computed once at catalog load from the configured
  * {@code <tenantColumn>} element. The validator's tenant drain and the tenant-routing emitters
@@ -62,7 +54,6 @@ public record GraphitronSchema(
     List<BuildWarning> warnings,
     ContextArgumentClassifier.Classification contextArguments,
     List<ValidationError> diagnostics,
-    Map<FieldCoordinates, Set<ReachableSourceShape>> reachableSourceShapes,
     TenantScopes tenantScopes,
     TenantBindingIndex tenantBindings,
     ConnectionSynthesisRelation connectionSynthesis,
@@ -119,7 +110,7 @@ public record GraphitronSchema(
      */
     public GraphitronSchema(Map<String, GraphitronType> types, Map<FieldCoordinates, GraphitronField> fields) {
         this(types, fields, groupByType(fields), Map.of(), List.of(),
-            ContextArgumentClassifier.classify(List.of()), List.of(), Map.of(),
+            ContextArgumentClassifier.classify(List.of()), List.of(),
             TenantScopes.None.INSTANCE, TenantBindingIndex.EMPTY,
             ConnectionSynthesisRelation.EMPTY, OperationMemberRelation.EMPTY,
             DeliveryFactRelation.EMPTY);
@@ -136,7 +127,6 @@ public record GraphitronSchema(
                             Map<String, EntityResolution> entitiesByType,
                             List<BuildWarning> warnings,
                             List<ValidationError> diagnostics,
-                            Map<FieldCoordinates, Set<ReachableSourceShape>> reachableSourceShapes,
                             TenantScopes tenantScopes,
                             TenantBindingIndex tenantBindings,
                             ConnectionSynthesisRelation connectionSynthesis,
@@ -145,7 +135,7 @@ public record GraphitronSchema(
                             List<no.sikt.graphitron.emit.FillQuery.ContextKey> contextKeys) {
         this(types, fields, groupByType(fields), Map.copyOf(entitiesByType), List.copyOf(warnings),
             ContextArgumentClassifier.classify(contextKeys), List.copyOf(diagnostics),
-            Map.copyOf(reachableSourceShapes), tenantScopes, tenantBindings,
+            tenantScopes, tenantBindings,
             connectionSynthesis, operationMembers, deliveryFacts);
     }
 
@@ -224,31 +214,6 @@ public record GraphitronSchema(
     /** {@link #deliveryOf(FieldCoordinates)} keyed by type/field name. */
     public no.sikt.graphitron.rewrite.model.DeliveryFact deliveryOf(String typeName, String fieldName) {
         return deliveryOf(FieldCoordinates.coordinates(typeName, fieldName));
-    }
-
-    /**
-     * The set of source shapes proven to reach {@code coord}. Returns the reified union for a
-     * coordinate reached through more than one shape; for a single-reach coordinate (absent from the
-     * stored index) derives the singleton from the parent type's classification. Returns an empty set
-     * for a coordinate that is not a source-shape-dispatched member field (a root field, or a column
-     * on a {@code @table} parent). Never {@code null}.
-     */
-    public Set<ReachableSourceShape> reachableSourceShapes(FieldCoordinates coord) {
-        var stored = reachableSourceShapes.get(coord);
-        if (stored != null) {
-            return stored;
-        }
-        return switch (types.get(coord.getTypeName())) {
-            case GraphitronType.NestingType ignored -> Set.of(ReachableSourceShape.NESTING_RECORD);
-            case GraphitronType.JooqRecordCarrier ignored -> Set.of(ReachableSourceShape.JOOQ_RECORD_CARRIER);
-            case GraphitronType.ResultType ignored -> Set.of(ReachableSourceShape.CLASS_BACKED_ACCESSOR);
-            case null, default -> Set.of();
-        };
-    }
-
-    /** {@link #reachableSourceShapes(FieldCoordinates)} keyed by type/field name. */
-    public Set<ReachableSourceShape> reachableSourceShapes(String typeName, String fieldName) {
-        return reachableSourceShapes(FieldCoordinates.coordinates(typeName, fieldName));
     }
 
     /**

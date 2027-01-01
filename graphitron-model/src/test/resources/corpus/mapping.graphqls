@@ -1,9 +1,9 @@
 type FilmStats {
-  count: Int @classified(operations: [], target: Single, targetShape: Field, sourceShape: Record)
+  count: Int
 }
 
 type FilmDetails {
-  stats: FilmStats @classified(operations: [], target: Single, targetShape: Field, sourceShape: Record)
+  stats: FilmStats
 }
 
 type Film @table(name: "film") {

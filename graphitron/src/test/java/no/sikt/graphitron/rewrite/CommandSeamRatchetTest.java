@@ -133,8 +133,10 @@ class CommandSeamRatchetTest {
      * fetcher generator's input-rows dispatch on the walk's lookup source went.
      * Lowered 49 to 48 when an {@code @error} type's fields came to be read from the store: the schema
      * class generator's filter on the classified type went.
+     * Lowered 48 to 29 when every field read off what its parent holds came to be read from the store:
+     * the fetcher emitter's and the registrations emitter's record-read arms went.
      */
-    private static final int GENERATOR_LEAF_INSTANCEOF_SITES = 48;
+    private static final int GENERATOR_LEAF_INSTANCEOF_SITES = 29;
 
     /**
      * {@code case} patterns in {@code generators/} naming a leaf of the seven hierarchies.
@@ -195,8 +197,10 @@ class CommandSeamRatchetTest {
      * their own whole: the four child interface and union leaves' fetcher dispatch arms went.
      * Lowered 34 to 33 (2026-12-31) when the store took the @splitQuery @pivot: the batched pivot
      * leaf's row-keyed parent-input arm went.
+     * Lowered 33 to 31 when every field read off what its parent holds came to be read from the store:
+     * the record-read leaves' two fetcher dispatch arms went.
      */
-    private static final int GENERATOR_LEAF_CASE_PATTERNS = 33;
+    private static final int GENERATOR_LEAF_CASE_PATTERNS = 31;
 
     /**
      * Leaf references ({@code instanceof} plus {@code case}) inside {@code plan/}: the relocation
@@ -370,8 +374,10 @@ class CommandSeamRatchetTest {
      * producer's per-leaf arms went, and the launcher's cross-table terms with them.
      * Lowered 59 to 57 (2026-12-31) when the store took the @splitQuery @pivot: the launcher's two
      * batched pivot arms went.
+     * Lowered 57 to 55 when the same reads came from the store: the fetcher edge producer's two
+     * record-read arms went.
      */
-    private static final int PLAN_LEAF_REFERENCES = 57;
+    private static final int PLAN_LEAF_REFERENCES = 55;
 
     /**
      * The seven sealed hierarchies whose leaf names count as emit dispatch. This is the wide

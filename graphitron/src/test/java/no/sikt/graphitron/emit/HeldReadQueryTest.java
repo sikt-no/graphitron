@@ -101,7 +101,7 @@ class HeldReadQueryTest {
 
     @Test
     void aFieldNestedInRecordsOfTwoTablesReadsEachItsOwnColumn() throws Exception {
-        var rows = FACTS.read("undecided/nested-in-records-of-two-tables", graph -> HeldReadQuery.read(graph.handle()));
+        var rows = FACTS.read("scenarios/nested-in-records-of-two-tables", graph -> HeldReadQuery.read(graph.handle()));
         assertThat(rows.at("LanguageStamp", "languageId")).extracting(Occurrence::coordinate, Occurrence::value)
             .containsExactly(
                 tuple("Query.filmStamped.stamp.deep.languageId",

@@ -31,10 +31,9 @@ import java.util.List;
  * <p>The walk's preconditions are validator facts: a nesting field is never list-wrapped (the
  * list-wrapper rejection on nesting fields in
  * {@link no.sikt.graphitron.rewrite.GraphitronSchemaValidator}), so no list-element step sits
- * mid-chain; nesting under a record-carrier source is refused by the store
- * ({@link no.sikt.graphitron.rewrite.model.ReachableSourceShape#REJECTED}), and in the
- * {@link no.sikt.graphitron.rewrite.model.ReachableSourceShape#DISPATCHED} mix the class-backed
- * arm never takes the {@code Record} read. Federation {@code _entities},
+ * mid-chain; a type nested in one place and handed over as a jOOQ record in another is refused by
+ * the store as {@code RESULT_SHAPES_CONFLICT}, and where it is handed over as an object the read off
+ * the object never asks for a path. Federation {@code _entities},
  * {@code Query.node(s)}, interface parents and the connection {@code node} / {@code nodes} steps
  * stop the walk on their own, since none of them is a nesting coordinate.
  *

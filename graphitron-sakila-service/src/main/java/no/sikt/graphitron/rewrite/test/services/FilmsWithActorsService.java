@@ -14,7 +14,7 @@ import java.util.List;
  * {@code List<ActorRecord>}), driving the two-level record-composite carrier through compile-spec and
  * execute-spec. The service hand-runs the SELECTs so the round-trip exercises the real shape: the
  * service returns {@code List<FilmWithActors>} → the carrier's data field
- * ({@code ChildField.RecordCompositeField}) projects them straight off {@code env.getSource()} (no
+ * hands them over straight off {@code env.getSource()} (no
  * re-fetch) → graphql-java maps each composite onto the intermediate result type, whose
  * {@code @field}-mapped {@code @table} children ({@code film} / {@code actors}) re-fetch through the
  * record-backed accessor path off the composite's {@code filmRecord()} / {@code actorRecords()}.

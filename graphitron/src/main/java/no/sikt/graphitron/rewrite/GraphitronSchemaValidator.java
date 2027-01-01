@@ -17,7 +17,6 @@ import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.TableBackedType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.TableType;
 import no.sikt.graphitron.model.jooq.TableRef;
-import no.sikt.graphitron.rewrite.model.ValueLocator;
 import no.sikt.graphitron.rewrite.model.WhereFilter;
 import java.util.ArrayList;
 import java.util.List;
@@ -401,8 +400,6 @@ public class GraphitronSchemaValidator {
             case no.sikt.graphitron.rewrite.model.ChildField.PivotSpecField f          -> {} // what no pivot can be the store refuses
             case no.sikt.graphitron.rewrite.model.ChildField.PivotSlotField f          -> {} // readName-only leaf
             case no.sikt.graphitron.rewrite.model.ChildField.SingleRecordIdField f -> {} // Narrow ScalarReturnType + SourceKey compact-constructor invariants (ResultRowWalk, Wrap.TableRecord) pin the structural shape; admission-time checks (encoder-pins-to-producer-table, @node resolution) live in the serviceEmitted classifier branch
-            case no.sikt.graphitron.rewrite.model.ChildField.RecordCompositeField f    -> {} // Narrow ResultReturnType + non-null fqClassName / envelope compact-constructor invariants pin the structural shape; the near-miss rejections (mismatched producer, a @field child neither @table-backed nor a resolvable composite accessor, the re-leveled cardinality mismatch) fire at classify time as UnclassifiedField (accessor-mismatch / the composite-carrier cardinality reject; a mismatched producer is the store's TYPE_BACKING_CONTESTED), surfaced via validateUnclassifiedField
-            case no.sikt.graphitron.rewrite.model.ChildField.RecordReadField f         -> requireLocatorFitsParent(f, types);
             case no.sikt.graphitron.rewrite.model.ChildField.ComputedField f           -> validateComputedField(f, errors);
             case no.sikt.graphitron.rewrite.model.ChildField.ErrorsField f             -> {} // structural; @error type checks already ran at classify time
             case no.sikt.graphitron.rewrite.model.InputField.ColumnBackedField f     -> {} // column resolution guaranteed by the builder; arity/extraction invariants enforced by the record ctor
@@ -991,42 +988,6 @@ public class GraphitronSchemaValidator {
         }
         return ((JoinStep.HasTargetTable) joinPath.get(joinPath.size() - 1)).targetTable();
     }
-    /**
-     * The record-read leaf's cross-axis invariant: each {@link ValueLocator} arm is only
-     * admissible under the parent source-object shape whose cast the emitter's corresponding
-     * read arm performs ({@code FetcherEmitter.recordReadBinding}). The leaf cannot carry the
-     * parent classification, so a compact constructor cannot see this. The classifier picks the
-     * arm from the very parent verdict checked here, so a mismatch is a classifier bug and throws.
-     * {@link ValueLocator.DefaultRead} is unconstrained: graphitron locates nothing, so no cast
-     * depends on the parent shape.
-     */
-    private static void requireLocatorFitsParent(no.sikt.graphitron.rewrite.model.ChildField.RecordReadField field,
-            Map<String, GraphitronType> types) {
-        var parent = types.get(field.parentTypeName());
-        // A parent demoted after its fields classified is reported by the unclassified-type pass.
-        if (!(parent instanceof GraphitronType.ResultType)) return;
-        String incompatible = switch (field.locator()) {
-            case ValueLocator.TypedColumn ignored ->
-                parent instanceof GraphitronType.JooqTableRecordType jtrt && jtrt.table() != null
-                    ? null
-                    : "a TypedColumn locator requires a jOOQ table-record-backed parent with a resolved table";
-            case ValueLocator.JavaAccessor ignored ->
-                parent instanceof GraphitronType.JavaRecordType
-                        || parent instanceof GraphitronType.PojoResultType.Backed
-                    ? null
-                    : "a JavaAccessor locator requires a class-backed parent (Java record or POJO)";
-            case ValueLocator.ByName ignored ->
-                parent instanceof GraphitronType.JooqRecordCarrier
-                    ? null
-                    : "a ByName locator requires a jOOQ-record-carrier parent";
-            case ValueLocator.DefaultRead ignored -> null;
-        };
-        if (incompatible != null) {
-            throw new IllegalStateException("'" + field.qualifiedName() + "': " + incompatible
-                + "; parent type '" + field.parentTypeName() + "' classifies as "
-                + parent.getClass().getSimpleName());
-        }
-    }
 
     private void validateComputedField(no.sikt.graphitron.rewrite.model.ChildField.ComputedField field, List<ValidationError> errors) {
         // An @externalField writing a @reference path is the store's EXTERNAL_FIELD_PATH_UNSUPPORTED.
@@ -1084,11 +1045,9 @@ public class GraphitronSchemaValidator {
      * <p>The dispatch-partition coverage test does not catch this: it pins a global property (every
      * leaf lands in one dispatch-status set), whereas this guarantee is contextual (this leaf,
      * <em>when it is an immediate child of a wrapper outcome type</em>, resolves through a real
-     * fetcher). A child resolves through {@code PropertyDataFetcher} in two ways, both rejected here:
-     * it is an {@link GraphitronField.UnclassifiedField} (no registration, so graphql-java installs
-     * its default), or its emitted value is {@code PropertyDataFetcher.fetching} per
-     * {@link FetcherEmitter#resolvesViaPropertyDataFetcher} (a property/record read on a
-     * no-backing parent). {@code UnclassifiedField} is the only
+     * fetcher). A child resolves through {@code PropertyDataFetcher} where it is an
+     * {@link GraphitronField.UnclassifiedField}: no registration, so graphql-java installs its
+     * default. {@code UnclassifiedField} is the only
      * unregistered leaf that can sibling an errors field on an object type (the other
      * {@code NOT_DISPATCHED_LEAVES} are {@code InputField} leaves, which only attach to input
      * objects); stubbed variants are already rejected by {@link #validateVariantIsImplemented}.
@@ -1096,14 +1055,10 @@ public class GraphitronSchemaValidator {
     private void validateOutcomeChildArmSwitch(GraphitronSchema schema, List<ValidationError> errors) {
         for (var f : schema.fields().values()) {
             if (!(f instanceof ChildField.ErrorsField ef)) continue;
-            var parentType = schema.type(ef.parentTypeName());
-            GraphitronType.ResultType resultType =
-                parentType instanceof GraphitronType.ResultType rt ? rt : null;
             for (var sib : schema.fieldsOf(ef.parentTypeName())) {
                 if (sib == ef) continue;
                 if (sib instanceof ChildField.ErrorsField) continue;
-                boolean unregistered = sib instanceof GraphitronField.UnclassifiedField;
-                if (unregistered || FetcherEmitter.resolvesViaPropertyDataFetcher(sib, resultType)) {
+                if (sib instanceof GraphitronField.UnclassifiedField) {
                     errors.add(new ValidationError(
                         ef.qualifiedName(),
                         Rejection.structural("Field '" + ef.qualifiedName()

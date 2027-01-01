@@ -15,15 +15,12 @@ import no.sikt.graphitron.rewrite.model.QueryField;
 import no.sikt.graphitron.rewrite.model.ChildField.ColumnBackedReferenceField;
 import no.sikt.graphitron.rewrite.model.ChildField.ComputedField;
 import no.sikt.graphitron.rewrite.model.ChildField.NestingField;
-import no.sikt.graphitron.rewrite.model.ChildField.RecordReadField;
 import no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField;
 import no.sikt.graphitron.rewrite.model.ChildField.TableField;
 import no.sikt.graphitron.rewrite.model.ChildField.TableInterfaceField;
-import no.sikt.graphitron.rewrite.model.AccessorResolution;
 import no.sikt.graphitron.model.diagnostics.Arity;
 import no.sikt.graphitron.rewrite.model.KeyLift;
 import no.sikt.graphitron.rewrite.model.CallSiteCompaction;
-import no.sikt.graphitron.rewrite.model.ValueLocator;
 import no.sikt.graphitron.rewrite.model.SourceKey;
 import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.rewrite.model.FieldWrapper;
@@ -2080,54 +2077,12 @@ class GraphitronSchemaBuilderTest {
 
     // ===== Fields on record-backed parents =====
 
-    /** The resolved accessor's own method name, for locator assertions. */
-    private static String accessorMemberName(AccessorResolution.Resolved accessor) {
-        return switch (accessor) {
-            case AccessorResolution.GetterPrefixed gp -> gp.method().getName();
-            case AccessorResolution.BareName bn -> bn.method().getName();
-        };
-    }
-
     /**
      * Child field on a record-backed parent. One case per variant the builder can produce from
      * this shape. Covers the <em>Child Fields (on record-backed parent)</em> table in
      * {@code code-generation-triggers.adoc}.
      */
     enum NonTableParentCase implements ClassificationCase {
-        RECORD_READ_ON_RESULT_TYPE(
-            "record-backed (ResultType) parent — scalar field → RecordReadField with the field-name accessor",
-            """
-            type FilmDetails { title: String }
-            type Film @table(name: "film") { details: FilmDetails }
-            type Query {
-                film: Film
-                prodFilmDetails: FilmDetails @service(service: {className: "no.sikt.graphitron.codereferences.dummyreferences.DummyService", method: "makeDetailsProps"})
-            }
-            """,
-            schema -> {
-                var f = (RecordReadField) schema.field("FilmDetails", "title");
-                var ja = (ValueLocator.JavaAccessor) f.locator();
-                assertThat(accessorMemberName(ja.accessor())).isEqualTo("title");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(RecordReadField.class); }
-        },
-
-        RECORD_READ_EXPLICIT_NAME(
-            "record-backed parent + @field(name:) — the locator resolves against the explicit name",
-            """
-            type FilmDetails { title: String @field(name: "film_title") }
-            type Film @table(name: "film") { details: FilmDetails }
-            type Query {
-                film: Film
-                prodFilmDetails: FilmDetails @service(service: {className: "no.sikt.graphitron.codereferences.dummyreferences.DummyService", method: "makeDetailsProps"})
-            }
-            """,
-            schema -> {
-                var f = (RecordReadField) schema.field("FilmDetails", "title");
-                var ja = (ValueLocator.JavaAccessor) f.locator();
-                assertThat(accessorMemberName(ja.accessor())).isEqualTo("film_title");
-            }),
-
         // The bare `record-backed parent + @table return (no @lookupKey) -> BatchedTableField`
         // verdict lives in the spec-by-example corpus (FilmDetails.language in the `record-table`
         // corpus document). This enum keeps the slot-asserting record-table cases below
@@ -2197,10 +2152,6 @@ class GraphitronSchemaBuilderTest {
             @Override public Set<Class<?>> variants() { return Set.of(BatchedTableField.class); }
         },
 
-        // The bare `record-backed parent + non-table object return -> RecordReadField` verdict
-        // lives in the spec-by-example corpus (FilmDetails.stats in the `mapping` corpus
-        // document). This enum keeps the slot-asserting record cases above.
-
         RECORD_TABLE_FIELD_SINGLE_CARDINALITY(
             "record-backed parent + @table return + single cardinality → BatchedTableField (R61 lifted Invariant #10)",
             """
@@ -2225,9 +2176,8 @@ class GraphitronSchemaBuilderTest {
 
         // The `@table parent + record-backed child type` shape is the mixed-source reach: the child
         // type is projected as a NestingField off the @table parent and also read through its
-        // producer, served by a run-time source-shape dispatch. Coverage lives in
-        // MixedSourceNestedTypeReadsTest (positive) and MixedSourceNestingReachValidationTest
-        // (negatives), not as a single-shape classification here.
+        // producer, served by a run-time source-shape dispatch the store states, HeldReadQueryTest's
+        // subject, not as a single-shape classification here.
 
         // @splitQuery on a record-backed parent field is a structural no-op (the record handoff
         // already opens a new DataLoader-backed scope), which the store warns as
@@ -2353,9 +2303,8 @@ class GraphitronSchemaBuilderTest {
      * A single-valued enum field read from a text column passes its read through the enum's
      * {@code knownOrNull} helper ({@link CallSiteCompaction.EnumKnownOrNull}), so a column value
      * the enum does not name resolves to {@code null} rather than to a serialization error. Each
-     * row pins one carrier's compaction: the three database-read construction sites take the arm,
-     * and every read whose value is not a text column's, or not a database read at all, stays
-     * {@link CallSiteCompaction.Direct}.
+     * row pins one carrier's compaction: the two projections of a text column take the arm, and one
+     * whose value is not a text column's stays {@link CallSiteCompaction.Direct}.
      */
     enum EnumReadCompactionCase implements ClassificationCase {
         COLUMN_FIELD_OVER_TEXT_COLUMN(
@@ -2382,55 +2331,6 @@ class GraphitronSchemaBuilderTest {
             """,
             schema -> assertThat(((ColumnBackedReferenceField) schema.field("Inventory", "filmTextRating")).compaction())
                 .isInstanceOf(CallSiteCompaction.EnumKnownOrNull.class)),
-
-        RECORD_READ_TYPED_COLUMN(
-            "enum-typed RecordReadField with a TypedColumn locator on a jOOQ table-record parent -> EnumKnownOrNull",
-            TEXT_RATING_ENUM + """
-            type FilmRow { textRating: TextRating @field(name: "text_rating") }
-            type Holder { film: FilmRow }
-            type Query {
-                holder: Holder @service(service: {className: "no.sikt.graphitron.codereferences.dummyreferences.DummyService", method: "makeFilmRecordHolder"})
-            }
-            """,
-            schema -> {
-                var f = (RecordReadField) schema.field("FilmRow", "textRating");
-                assertThat(f.locator()).isInstanceOf(ValueLocator.TypedColumn.class);
-                assertThat(f.compaction()).isInstanceOf(CallSiteCompaction.EnumKnownOrNull.class);
-            }),
-
-        RECORD_READ_BY_NAME(
-            "enum-typed RecordReadField with a ByName locator (no static type) -> EnumKnownOrNull",
-            TEXT_RATING_ENUM + """
-            type Reader { textRating: TextRating @field(name: "text_rating") }
-            type Query {
-                read: Reader @service(service: {className: "no.sikt.graphitron.codereferences.dummyreferences.DummyService", method: "makePlainJooqRecord"})
-            }
-            """,
-            schema -> {
-                var f = (RecordReadField) schema.field("Reader", "textRating");
-                assertThat(f.locator()).isInstanceOf(ValueLocator.ByName.class);
-                assertThat(f.compaction()).isInstanceOf(CallSiteCompaction.EnumKnownOrNull.class);
-            }),
-
-        RECORD_READ_ON_OUTCOME_PARENT(
-            "enum-typed RecordReadField on an outcome payload (the inline success-arm read) -> EnumKnownOrNull",
-            TEXT_RATING_ENUM + """
-            type ValidationErr @error(handlers: [{handler: VALIDATION}]) { path: [String!]! message: String! }
-            union SakError = ValidationErr
-            type FilmRecordPayload {
-                textRating: TextRating @field(name: "TEXT_RATING")
-                errors: [SakError]
-            }
-            type Query {
-                film: FilmRecordPayload
-                    @service(service: {className: "no.sikt.graphitron.rewrite.TestServiceStub", method: "getFilm"})
-            }
-            """,
-            schema -> {
-                var f = (RecordReadField) schema.field("FilmRecordPayload", "textRating");
-                assertThat(f.locator()).isInstanceOf(ValueLocator.TypedColumn.class);
-                assertThat(f.compaction()).isInstanceOf(CallSiteCompaction.EnumKnownOrNull.class);
-            }),
 
         STRING_OVER_TEXT_COLUMN(
             "the same column read as String -> Direct",
@@ -2459,33 +2359,7 @@ class GraphitronSchemaBuilderTest {
             type Query { film: Film }
             """,
             schema -> assertThat(((ColumnBackedField) schema.field("Film", "length")).compaction())
-                .isInstanceOf(CallSiteCompaction.Direct.class)),
-
-        LIST_VALUED_ENUM(
-            "a list-valued enum field -> Direct; nulling an element would change the list's shape",
-            TEXT_RATING_ENUM + """
-            type FilmRow { textRating: [TextRating] @field(name: "text_rating") }
-            type Holder { film: FilmRow }
-            type Query {
-                holder: Holder @service(service: {className: "no.sikt.graphitron.codereferences.dummyreferences.DummyService", method: "makeFilmRecordHolder"})
-            }
-            """,
-            schema -> assertThat(((RecordReadField) schema.field("FilmRow", "textRating")).compaction())
-                .isInstanceOf(CallSiteCompaction.Direct.class)),
-
-        JAVA_ACCESSOR_READ(
-            "an enum read through an accessor on a class-backed parent -> Direct; developer code supplies the value",
-            TEXT_RATING_ENUM + """
-            type FilmDetailsRating { rating: TextRating }
-            type Query {
-                details: FilmDetailsRating @service(service: {className: "no.sikt.graphitron.codereferences.dummyreferences.DummyService", method: "makeFilmDetailsRating"})
-            }
-            """,
-            schema -> {
-                var f = (RecordReadField) schema.field("FilmDetailsRating", "rating");
-                assertThat(f.locator()).isInstanceOf(ValueLocator.JavaAccessor.class);
-                assertThat(f.compaction()).isInstanceOf(CallSiteCompaction.Direct.class);
-            });
+                .isInstanceOf(CallSiteCompaction.Direct.class));
 
         final String sdl;
         final Consumer<GraphitronSchema> assertions;

@@ -18,8 +18,6 @@ public sealed interface ChildField extends OutputField
             ChildField.TableTargetField,
             ChildField.NestingField,
             ChildField.PivotSpecField, ChildField.PivotSlotField,
-            ChildField.RecordReadField,
-            ChildField.RecordCompositeField,
             ChildField.ComputedField,
             ChildField.SingleRecordIdField,
             ChildField.ErrorsField {
@@ -61,8 +59,6 @@ public sealed interface ChildField extends OutputField
             case BatchedTableField f -> f.sourceShape();
             // Record-backed parents (DTO batching, @service / DML payload carriers): the source is a
             // producer-handed domain record.
-            case RecordReadField ignored -> SourceShape.Record;
-            case RecordCompositeField ignored -> SourceShape.Record;
             case SingleRecordIdField ignored -> SourceShape.Record;
             case ErrorsField ignored -> SourceShape.Record;
         };
@@ -80,16 +76,11 @@ public sealed interface ChildField extends OutputField
             case TableInterfaceField f -> OutputField.wrap(f.returnType().wrapper(), new TargetShape.Table());
             case BatchedTableInterfaceField f -> OutputField.wrap(f.returnType().wrapper(), new TargetShape.Table());
             case NestingField f -> OutputField.wrap(f.returnType().wrapper(), new TargetShape.Table());
-            // Java-side shapes: listOrSingle (never Connection, mapping stays flat Record / Field).
-            case RecordReadField f -> OutputField.listOrSingle(f.returnType().wrapper(), new TargetShape.Field());
-            // Composite carrier data field: the element is a record-backed result type
-            // (not a scalar Field, not a @table), distinguishing this leaf from RecordReadField.
-            case RecordCompositeField f -> OutputField.listOrSingle(f.returnType().wrapper(), new TargetShape.Record());
             // The pivot projects one graphitron-built record per parent (never a list; the
             // classifier rejects list returns), so the target is Single(Record) on both deliveries.
             case PivotField ignored -> OutputField.single(new TargetShape.Record());
             case BatchedPivotField ignored -> OutputField.single(new TargetShape.Record());
-            // A slot is a scalar read off that record: the Java scalar side, like RecordReadField.
+            // A slot is a scalar read off that record: the Java scalar side.
             case PivotSlotField ignored -> OutputField.single(new TargetShape.Field());
             // @externalField inlines a jOOQ Field<X> into the parent SELECT; the shape stays Column.
             case ComputedField f -> OutputField.listOrSingle(f.returnType().wrapper(), new TargetShape.Column());
@@ -824,11 +815,6 @@ public sealed interface ChildField extends OutputField
      * resolve different tokens. The emitted read is the same by-name generic-{@code Record} read
      * nesting children emit, which is what lets one registered fetcher per slot coordinate serve
      * both the pivot subselect's {@code Record} and a compatible nesting parent's record.
-     *
-     * <p>A {@link RecordReadField} reuse was considered and rejected: that leaf's meaning is a
-     * read off a {@link GraphitronType.ResultType}-classified parent whose {@link ValueLocator}
-     * arm the classifier resolved, neither of which a slot has. The dedicated leaf forks on
-     * identity in the sealed dispatch instead.
      */
     record PivotSlotField(
         String parentTypeName,
@@ -848,165 +834,6 @@ public sealed interface ChildField extends OutputField
          */
         @Override public DomainReturnType domainReturnType() {
             return new DomainReturnType.NoClaim();
-        }
-    }
-
-    /**
-     * A value read off a record-backed parent's in-memory source object: the scalar / enum /
-     * non-table-object field on a {@code @service} or DML payload carrier, DTO, or
-     * {@code @error} type. The read mechanism lives on the sealed {@link #locator()}; read
-     * sites switch on its arm identity and consult the parent {@link GraphitronType.ResultType}
-     * only for the cast target. Arm/parent-shape compatibility is a validate-time rule (see
-     * {@link ValueLocator}), which is what keeps the emitter's per-arm casts guard-free.
-     *
-     * <p>{@code returnType} covers both classification triggers: the scalar/enum SDL return
-     * carries a {@link ReturnTypeRef.ScalarReturnType}, the non-table object return the
-     * resolved {@link ReturnTypeRef.ResultReturnType}. {@link #target()} mirrors the field's
-     * own SDL wrapper unconditionally ({@code listOrSingle(returnType.wrapper(), Field)}), so
-     * a list-shaped scalar such as an {@code @error} type's {@code path: [String!]!} models
-     * {@code List} like every other wrapper-carrying leaf.
-     *
-     * <p>{@link #compaction()} is the wire direction, the same slot the column-backed carriers
-     * carry: {@link CallSiteCompaction.Direct} where the read's value is the field's value,
-     * {@link CallSiteCompaction.EnumKnownOrNull} where it is an enum's text value read off a jOOQ
-     * record (a typed-column or by-name read only, by the constructor invariant below), and
-     * {@link CallSiteCompaction.NodeIdEncodeKeys} where the field carries
-     * {@code @nodeId(typeName:)} and the read's value is a node key to encode. The read is one
-     * value, so the encode arm here is single-key by construction; a composite-key node type at a
-     * read coordinate is refused at classify time, and the constructor invariant below is the
-     * backstop rather than the author-facing statement. Beyond the enum wrap's restriction, which
-     * of the four locator arms produced the value is independent of the direction, which is why
-     * one slot serves all four.
-     */
-    record RecordReadField(
-        String parentTypeName,
-        String name,
-        SourceLocation location,
-        ReturnTypeRef returnType,
-        ValueLocator locator,
-        CallSiteCompaction compaction
-    ) implements ChildField {
-        public RecordReadField {
-            java.util.Objects.requireNonNull(returnType, "returnType");
-            java.util.Objects.requireNonNull(locator, "locator");
-            java.util.Objects.requireNonNull(compaction, "compaction");
-            if (compaction instanceof CallSiteCompaction.NodeIdEncodeKeys enc
-                    && enc.encodeMethod().paramSignature().size() != 1) {
-                throw new IllegalArgumentException(
-                    "RecordReadField '" + name + "' encodes from a read, which yields one value, so"
-                    + " the node key must be a single column; got arity "
-                    + enc.encodeMethod().paramSignature().size());
-            }
-            // The enum wraps are for database reads only: a typed column or a by-name read off a
-            // jOOQ record. An accessor or a default read yields developer code's value, which
-            // the classifier never wraps; emission relies on that and has no arm for it.
-            if ((compaction instanceof CallSiteCompaction.EnumKnownOrNull
-                        || compaction instanceof CallSiteCompaction.EnumLiteral)
-                    && !(locator instanceof ValueLocator.TypedColumn || locator instanceof ValueLocator.ByName)) {
-                throw new IllegalArgumentException(
-                    "RecordReadField '" + name + "' carries " + compaction.getClass().getSimpleName()
-                    + ", which only a TypedColumn or ByName read takes; got " + locator.getClass().getSimpleName());
-            }
-        }
-        /**
-         * Forks on {@link #returnType()}, not on the locator arm:
-         * <ul>
-         *   <li>{@link ReturnTypeRef.ResultReturnType}:
-         *       {@link DomainReturnType#claimForResultReturn}, following the consumer-level
-         *       identity precedent {@link TableField#domainReturnType()} sets. Derived from
-         *       the leaf's return type rather than from the reflected accessor handle, so a
-         *       covariant accessor declaration or a raw generic return cannot mint a false
-         *       conflict; the two are held equal upstream, where
-         *       {@code FieldBuilder.resolveRecordAccessor} passes the SDL type's bound class as
-         *       {@code ClassAccessorResolver}'s expected return and a component whose accessor
-         *       does not yield it never reaches this leaf.</li>
-         *   <li>{@link ReturnTypeRef.ScalarReturnType}: the column type under a
-         *       {@link ValueLocator.TypedColumn} locator, and {@link DomainReturnType.NoClaim}
-         *       under the others, where no fact in the model names what the read yields.</li>
-         * </ul>
-         *
-         * <p>An encode compaction answers ahead of both arms, on the column-backed carriers' own
-         * terms: what reaches the consumer is the encoded {@code String}, whatever the read
-         * yielded, so the claim is about the wire value and not about the locator.
-         */
-        @Override public DomainReturnType domainReturnType() {
-            if (compaction instanceof CallSiteCompaction.NodeIdEncodeKeys) {
-                return new DomainReturnType.Plain(STRING_CLASS);
-            }
-            return switch (returnType) {
-                case ReturnTypeRef.ResultReturnType r -> DomainReturnType.claimForResultReturn(r);
-                case ReturnTypeRef.ScalarReturnType ignored -> switch (locator) {
-                    case ValueLocator.TypedColumn tc -> new DomainReturnType.Plain(CatalogRefs.columnType(tc.column()));
-                    case ValueLocator.JavaAccessor ignored2 -> new DomainReturnType.NoClaim();
-                    case ValueLocator.ByName ignored2 -> new DomainReturnType.NoClaim();
-                    case ValueLocator.DefaultRead ignored2 -> new DomainReturnType.NoClaim();
-                };
-                // A @table-typed return classifies as a table-read leaf and a polymorphic one as
-                // an interface / union leaf; neither arm reaches this one.
-                case ReturnTypeRef.TableBoundReturnType ignored -> new DomainReturnType.NoClaim();
-                case ReturnTypeRef.PolymorphicReturnType ignored -> new DomainReturnType.NoClaim();
-            };
-        }
-    }
-
-    /**
-     * The single data field on an {@code @service} record-composite carrier payload. The
-     * {@code @service} method returns a consumer-authored composite (a POJO bundling several
-     * jOOQ records, e.g. one {@code FilmRecord} plus a {@code List<ActorRecord>}) as
-     * {@code List<Composite>} (list arrival) or one {@code Composite} (single arrival),
-     * optionally wrapped in the typed {@code Outcome} when the payload carries an errors field.
-     * This data field is a <em>source passthrough projection</em>: its fetcher reads the
-     * producer's in-memory record(s) straight off {@code env.getSource()} (narrowing
-     * {@code Outcome.Success.value()} under {@link SourceEnvelope#OUTCOME_SUCCESS}) and returns
-     * them verbatim, with no DataLoader, no re-fetch, and no SQL. graphql-java then maps each
-     * composite element onto the data field's element SDL type, whose {@code @field}-mapped
-     * {@code @table} children resolve through the record-backed accessor path off the composite.
-     *
-     * <p>Sibling of the record-sourced {@link BatchedTableField} arm (a PK-keyed re-fetch) and
-     * {@link RecordReadField} (a scalar / accessor read): its {@link #target()} is
-     * {@code listOrSingle(Record)} (the element is a record-backed result type, not a
-     * {@code @table} and not a scalar {@code Field}) and its {@link #domainReturnType()} is the
-     * per-element composite class, there being no single table to name. Carries no
-     * {@code SourceKey} / {@code LoaderRegistration} (a passthrough, not a batched load) and no
-     * {@code MethodRef} (the producing {@code @service} call is on the parent mutation field,
-     * not on this data field, distinguishing it from a child {@code @service} field).
-     *
-     * <p>{@code returnType} is the data field's element result type
-     * ({@link ReturnTypeRef.ResultReturnType}), carrying the arrival cardinality on its
-     * {@code wrapper()} and the composite's binary class name on its {@code fqClassName()}.
-     * {@code envelope} is the source-envelope fork ({@code DIRECT} for a bare producer return,
-     * {@code OUTCOME_SUCCESS} for an errors-bearing carrier returning the typed {@code Outcome}
-     * wrapper), carried on the leaf rather than recomputed at emit because the passthrough
-     * fetcher and the {@code OutcomeChildArmSwitch} validator both read it. The sibling errors
-     * field is an {@link ErrorsField}.
-     */
-    record RecordCompositeField(
-        String parentTypeName,
-        String name,
-        SourceLocation location,
-        ReturnTypeRef.ResultReturnType returnType,
-        SourceEnvelope envelope
-    ) implements ChildField {
-        public RecordCompositeField {
-            java.util.Objects.requireNonNull(returnType, "returnType");
-            java.util.Objects.requireNonNull(envelope, "envelope");
-            if (returnType.fqClassName() == null) {
-                throw new IllegalArgumentException(
-                    "RecordCompositeField requires a non-null returnType.fqClassName() (the composite "
-                    + "class the producer returns); the element result type must have bound on the "
-                    + "result axis before this leaf is built");
-            }
-        }
-        /**
-         * The per-element composite class, minted through
-         * {@link DomainReturnType#claimForBacking} rather than spelled here: a nested composite
-         * class spelled {@code Outer$Nested} by {@code ClassName.bestGuess} and
-         * {@code Outer.Nested} by the shared mint are unequal {@link ClassName}s, which is the
-         * false-conflict defect the single mint exists to prevent. The compact constructor pins
-         * the non-null backing class, so the claim is never a no-claim here.
-         */
-        @Override public DomainReturnType domainReturnType() {
-            return DomainReturnType.claimForBacking(returnType);
         }
     }
 
@@ -1061,7 +888,7 @@ public sealed interface ChildField extends OutputField
      * {@code ErrorList.errors} off the {@code Outcome} the producing fetcher returned, null on the
      * success arm, and every sibling projects {@code Success.value} (pinned by
      * {@code GraphitronSchemaValidator.validateOutcomeChildArmSwitch}). An errors-shaped field on
-     * a type no producer returns is a {@link RecordReadField}, read off the value like any other.
+     * a type no producer returns is read off the value like any other, by the store.
      */
     record ErrorsField(
         String parentTypeName,

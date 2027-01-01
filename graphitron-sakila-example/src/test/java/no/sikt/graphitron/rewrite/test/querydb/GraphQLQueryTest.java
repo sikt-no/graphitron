@@ -4566,8 +4566,7 @@ class GraphQLQueryTest {
     @SuppressWarnings("unchecked")
     @Test
     void recordTableField_recordRead_resolvedFromSameRecord() {
-        // title is a RecordReadField on FilmDetails; its ByName locator reads DSL.field("title")
-        // which extracts from the same Film Record passed through by the NestingField.
+        // FilmDetails is nested in the film's own row, so title is read off the same Film record.
         Map<String, Object> data = execute(
             "{ films { filmDetails { title } } }");
         List<Map<String, Object>> films = (List<Map<String, Object>>) data.get("films");
@@ -11512,7 +11511,7 @@ class GraphQLQueryTest {
     //
     // createFilmsWithActors returns List<FilmWithActors> — a consumer composite bundling one FilmRecord
     // plus a List<ActorRecord>. The payload's `results` data field is a source-passthrough projection of
-    // that list (RecordCompositeField — no re-fetch); the intermediate result type's @field-mapped
+    // that list (no re-fetch); the intermediate result type's @field-mapped
     // @table children re-fetch Film / Actor through the record-backed accessor path off the composite's
     // filmRecord() / actorRecords(). A filmId of -1 throws, exercising the Outcome error arm.
 

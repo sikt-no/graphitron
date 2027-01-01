@@ -9,20 +9,16 @@ import com.palantir.javapoet.WildcardTypeName;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.rewrite.generators.util.LightFetcherClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.NodeIdEncoderClassGenerator;
-import no.sikt.graphitron.rewrite.model.AccessorResolution;
 import no.sikt.graphitron.rewrite.model.CallSiteCompaction;
-import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.rewrite.model.ErrorArmAnswer;
 import no.sikt.graphitron.rewrite.model.FieldWrapper;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
-import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.rewrite.model.ResultKeyAliasedField;
 import no.sikt.graphitron.rewrite.model.SourceEnvelope;
 import no.sikt.graphitron.rewrite.model.SourceKey;
 import no.sikt.graphitron.model.jooq.TableRef;
-import no.sikt.graphitron.rewrite.model.ValueLocator;
 
 import java.util.List;
 
@@ -46,9 +42,6 @@ public final class FetcherEmitter {
 
     private static final ClassName DATA_FETCHING_ENV = ClassName.get("graphql.schema", "DataFetchingEnvironment");
     private static final ClassName RECORD = ClassName.get("org.jooq", "Record");
-
-    /** The default source binding for an inline read: {@code env.getSource()}. */
-    private static final CodeBlock ENV_SOURCE = CodeBlock.of("env.getSource()");
 
     private FetcherEmitter() {}
 
@@ -128,156 +121,6 @@ public final class FetcherEmitter {
     }
 
     /**
-     * Whether {@code field} would resolve to graphql-java's {@code PropertyDataFetcher} (a property
-     * read off the source object) rather than a graphitron-emitted fetcher. Under an
-     * {@code Outcome} wrapper this is a silent runtime hole: the read would land on the
-     * {@code Outcome} object itself rather than arm-switching. The emit-time source is a
-     * {@code RecordReadField} whose {@link ValueLocator.DefaultRead} locator located nothing
-     * (a class-backed parent with no loadable backing, or an errors-shaped field on a type no
-     * producer catches into), which emits {@code PropertyDataFetcher.fetching} in
-     * {@link #bindRaw}. The validator consults
-     * this predicate so it keys on the emitter's own dispositions rather than re-deriving them.
-     * The live case is pinned by {@code FetcherPipelineTest} wiring assertions.
-     *
-     * <p>Covers only the {@code PropertyDataFetcher} (registration-escape) family, the invariant
-     * {@code validateOutcomeChildArmSwitch} enforces, not every non-arm-switching emit path:
-     * a {@code ComputedField} or other {@code LightFetcher}-backed leaf needs a SELECT-projected
-     * parent and so is inventory-absent under a class-backed {@code @service} payload, which is
-     * the scope boundary the arm-switch validator draws.
-     *
-     * <p>An {@code UnclassifiedField} (no registration at all, so graphql-java installs its
-     * default {@code PropertyDataFetcher}) is the third source, but it is absence-of-registration
-     * rather than an emitted value, so the validator checks it separately.
-     */
-    public static boolean resolvesViaPropertyDataFetcher(
-            GraphitronField field, GraphitronType.ResultType resultType) {
-        return field instanceof ChildField.RecordReadField rrf
-            && rrf.locator() instanceof ValueLocator.DefaultRead;
-    }
-
-    /**
-     * Builds the {@code DataFetcher} value expression for {@code field}.
-     *
-     * @param schema        the classified schema, for the facts a leaf's read needs beyond its own
-     *                      components (a single table child's null contract over its return type)
-     * @param field         the classified field
-     * @param fetchersClass the {@code <TypeName>Fetchers} class that owns the method reference
-     *                      for unclassified / catch-all fields; may be {@code null} for nested
-     *                      object types without their own fetchers class
-     * @param parentTable   the parent type's resolved jOOQ table (for column-backed fields), or
-     *                      {@code null} when the parent is not table-backed
-     * @param resultType    the parent type's class backing, or {@code null}
-     * @param outputPackage the base output package (e.g. {@code no.sikt.graphql})
-     * @param parentSource  the parent-source binding minted once per type by
-     *                      {@link ParentSourceBinding#of}. On the
-     *                      {@link ParentSourceBinding.OutcomeRecord} arm this field is an immediate
-     *                      child of an outcome type flipped to the {@code Outcome} wrapper
-     *                      transport: its fetcher receives an {@code Outcome} as
-     *                      {@code env.getSource()}, so a data-channel field's read must unwrap
-     *                      {@code Success} first and resolve the field's
-     *                      {@link ErrorArmAnswer} on the {@code ErrorList} arm ({@code null}, or
-     *                      {@code []} for a non-null list).
-     *                      The errors field itself is exempt (it reads {@code ErrorList.errors()}
-     *                      directly via its {@code WrapperArm} transport).
-     */
-    public static FetcherBinding bind(
-            GraphitronSchema schema, GraphitronField field, ClassName fetchersClass,
-            TableRef parentTable, GraphitronType.ResultType resultType,
-            String outputPackage, ParentSourceBinding parentSource) {
-        // Immediate children of a flipped Outcome payload: inline-resolved data fields arm-switch
-        // here; the errors field (WrapperArm transport, handled by bindRaw) and DataLoader/
-        // method-backed data fields (their generated fetcher method arm-switches internally) fall
-        // through. The fork is on a structural fact the model already carries (inline value vs.
-        // method reference), not a parallel allow-list of variants.
-        if (parentSource instanceof ParentSourceBinding.OutcomeRecord
-                && isInlineArmSwitchedDataField(field)) {
-            return armSwitchedInlineDataFetcher(field, fetchersClass, resultType, outputPackage, parentSource);
-        }
-        return bindRaw(schema, field, fetchersClass, parentTable, resultType, outputPackage);
-    }
-
-    /**
-     * The dual-source-shape dispatch fetcher for a coordinate reached both as a nesting projection of a
-     * {@code @table} parent (source is a generic {@link org.jooq.Record}) and as a field of a class-backed
-     * result (source is the producer's reflected backing object). graphql-java wires one datafetcher per
-     * coordinate, so the two single-arm reads compose into one reified method that dispatches at run time
-     * on {@code source instanceof org.jooq.Record}: the {@code Record} arm is the by-typed-column read
-     * against the representative parent table ({@code recordArm}), the else arm is the record-backed
-     * accessor read. Pattern {@code instanceof} is valid in the Java 17 output target.
-     *
-     * <p>Two invariants a dual-shape coordinate carries that a single-arm one does not: it always
-     * registers its fetcher even where the accessor arm alone would be equivalent to graphql-java's default
-     * {@code PropertyDataFetcher} (the default cannot read a jOOQ {@code Record} column); and it keeps the
-     * env-dependent registration form when the accessor arm injects the environment
-     * ({@link #isEnvDependentAccessorRead}). The result type is always a class-backed
-     * {@code JavaRecordType} / {@code PojoResultType.Backed}: the {@code JooqRecordCarrier} + nesting mix is
-     * refused by the store ({@link no.sikt.graphitron.rewrite.model.ReachableSourceShape#REJECTED}),
-     * so it never reaches this emitter.
-     */
-    public static FetcherBinding bindDualShape(
-            GraphitronField accessorField, ChildField recordArm,
-            ClassName fetchersClass, TableRef nestingParentTable,
-            GraphitronType.ResultType resultType, String outputPackage) {
-        AccessorResolution.Resolved accessor =
-            accessorField instanceof ChildField.RecordReadField rrf
-                    && rrf.locator() instanceof ValueLocator.JavaAccessor ja
-                ? ja.accessor()
-                : null;
-        String fqClassName = (resultType instanceof GraphitronType.JavaRecordType jrt)
-            ? jrt.fqClassName()
-            : ((GraphitronType.PojoResultType.Backed) resultType).fqClassName();
-        var backingClass = ClassName.bestGuess(fqClassName);
-        boolean envDependent = isEnvDependentAccessorRead(accessorField);
-        CodeBlock accessorRead = recordBackedAccessorRead(backingClass, accessor, CodeBlock.of("source"));
-        CodeBlock columnRead = dualShapeRecordArmRead(recordArm, nestingParentTable);
-        var body = CodeBlock.builder();
-        if (envDependent) {
-            body.add("$T source = env.getSource();\n", Object.class);
-        }
-        body.add("if (source instanceof $T rec) {\n", RECORD)
-            .indent().add("return $L;\n", columnRead).unindent()
-            .add("}\n")
-            .add("return $L;\n", accessorRead);
-        return envDependent
-            ? envDependent(accessorField.name(), fetchersClass, body.build())
-            : sourceOnly(accessorField.name(), fetchersClass, outputPackage, body.build());
-    }
-
-    /**
-     * The nesting-arm column read for a dual-shape dispatch, off the pattern-bound {@code rec} record:
-     * {@code rec.get(Tables.X.COL)} through {@link #plainValueRead}, or the NodeId-encoded projection when the
-     * column field carries an encode compaction. Mirrors {@link #bindRaw}'s {@code ColumnBackedField} arm,
-     * differing only in the source subject (the narrowed {@code rec} local rather than {@code ((Record) source)}).
-     */
-    private static CodeBlock dualShapeRecordArmRead(ChildField recordArm, TableRef parentTable) {
-        // A pivot-edge representative reads its slot by derived name off the pivot record; the
-        // by-name form works identically against a compatible nesting parent's row, so a
-        // pivot-first representative serves both generic-Record sources.
-        if (recordArm instanceof ChildField.PivotSlotField slot) {
-            return plainValueRead(CodeBlock.of("rec.get($T.field($T.name($S)))", DSL, DSL, slot.readName()),
-                slot.compaction(), slot);
-        }
-        var cf = (ChildField.ColumnBackedField) recordArm;
-        return switch (cf.compaction()) {
-            case CallSiteCompaction.NodeIdEncodeKeys enc -> {
-                var encode = CodeBlock.builder()
-                    .add("$T.$L(", enc.encodeMethod().encoderClass(), enc.encodeMethod().methodName());
-                for (int i = 0; i < cf.columns().size(); i++) {
-                    if (i > 0) encode.add(", ");
-                    encode.add("rec.get($T.$L.$L)",
-                        CatalogRefs.constantsClass(parentTable), parentTable.javaFieldName(), cf.columns().get(i).javaName());
-                }
-                yield encode.add(")").build();
-            }
-            // A plain value implies arity 1 (the carrier's constructor invariant).
-            case CallSiteCompaction.PlainValue value -> plainValueRead(
-                CodeBlock.of("rec.get($T.$L.$L)",
-                    CatalogRefs.constantsClass(parentTable), parentTable.javaFieldName(), cf.columns().get(0).javaName()),
-                value, cf);
-        };
-    }
-
-    /**
      * The value a plain-value read hands graphql-java: {@code read} itself under
      * {@link CallSiteCompaction.Direct}, and {@code read} passed through the enum's generated
      * {@code knownOrNull} helper under {@link CallSiteCompaction.EnumKnownOrNull}, with the field's
@@ -294,132 +137,6 @@ public final class FetcherEmitter {
             case CallSiteCompaction.EnumLiteral e -> CodeBlock.of("$T.$L($L)",
                 ClassName.bestGuess(e.helperClassFqcn()), CallSiteCompaction.EnumLiteral.METHOD, read);
         };
-    }
-
-    /**
-     * The inline-resolved data-channel shapes that can appear as an immediate child of a
-     * class-backed {@code Outcome} payload. Each is resolved here by {@link #bindRaw} as a read of
-     * the field's own source; under the wrapper transport that read is repointed at
-     * {@code success.value()} (see {@link #armSwitchedInlineDataFetcher}). The read is
-     * reified into a named {@code <Type>Fetchers} method rather than emitted as an inline lambda.
-     *
-     * <p>The errors field is excluded (it reads {@code ErrorList.errors} via its
-     * {@code WrapperArm} transport). DataLoader/method-backed fields are excluded because their
-     * generated fetcher method owns the arm-switch; the registration site emits a plain method
-     * reference for them. A {@link ValueLocator.DefaultRead} record read is excluded because
-     * nothing was located, so there is no inline read to repoint at {@code success.value()};
-     * that combination under an outcome parent is rejected at validate time
-     * ({@code validateOutcomeChildArmSwitch} via {@link #resolvesViaPropertyDataFetcher}). This
-     * names the shapes whose read is resolved <em>here</em> as a narrowable source read, a
-     * structural property of the emit path, not an allow-list.
-     */
-    private static boolean isInlineArmSwitchedDataField(GraphitronField field) {
-        return field instanceof ChildField.NestingField
-            || (field instanceof ChildField.RecordReadField rrf
-                && !(rrf.locator() instanceof ValueLocator.DefaultRead));
-    }
-
-    /**
-     * An inline-resolved data-channel child of a flipped outcome type reads off
-     * {@code Success.value()} of the non-null {@code Outcome} source and resolves its
-     * {@link ErrorArmAnswer} on the {@code ErrorList} arm. Both halves come from the
-     * {@link ParentSourceBinding} producer: the prelude narrows the subject and escapes with the
-     * answer as a plain value, and the success-arm read is the
-     * field's <em>own</em> read, source-bound to the binding's source expression instead of the
-     * subject; record-backed accessors go via the shared {@link #recordBackedAccessorRead} (the
-     * same helper {@link #recordReadBinding} uses), so there is no parallel accessor taxonomy.
-     */
-    private static FetcherBinding armSwitchedInlineDataFetcher(
-            GraphitronField field, ClassName fetchersClass,
-            GraphitronType.ResultType resultType, String outputPackage,
-            ParentSourceBinding parentSource) {
-        boolean envDependent = isEnvDependentAccessorRead(field);
-        CodeBlock subject = envDependent ? ENV_SOURCE : CodeBlock.of("source");
-        // The success read first: it owns the throw for the unreachable nesting arm, the one shape
-        // here that is not a record read and so has no answer to consult.
-        CodeBlock successReturn = inlineSuccessReturn(field, resultType, parentSource.sourceExpr(subject));
-        var answer = ErrorArmAnswer.of(((ChildField.RecordReadField) field).returnType().wrapper());
-        CodeBlock body = CodeBlock.builder()
-            .add(parentSource.prelude(subject, field.qualifiedName(), answer,
-                new ParentSourceBinding.EscapeForm.Plain()))
-            .add(successReturn)
-            .build();
-        return envDependent
-            ? envDependent(field.name(), fetchersClass, body)
-            : sourceOnly(field.name(), fetchersClass, outputPackage, body);
-    }
-
-    /**
-     * Whether {@code field}'s read needs the {@code DataFetchingEnvironment}. Only a class-backed
-     * accessor that injects the environment (a method with parameters: the full-env or per-argument
-     * forms in {@link #methodCallValue}) does; jOOQ-record column reads, field reads, and zero-arg
-     * accessors are source-only. The accessor lives on the {@link ValueLocator.JavaAccessor} arm,
-     * whose parent-shape compatibility is validate-time-checked, so no parent cross-check is
-     * needed here.
-     */
-    private static boolean isEnvDependentAccessorRead(GraphitronField field) {
-        if (!(field instanceof ChildField.RecordReadField rrf)
-                || !(rrf.locator() instanceof ValueLocator.JavaAccessor ja)) {
-            return false;
-        }
-        return switch (ja.accessor()) {
-            case AccessorResolution.GetterPrefixed gp -> gp.method().getParameterTypes().length > 0;
-            case AccessorResolution.BareName bn -> bn.method().getParameterTypes().length > 0;
-        };
-    }
-
-    /**
-     * The success-arm value expression: the field's own read, source-bound to {@code sourceExpr}
-     * (the {@link ParentSourceBinding}'s source expression, {@code success.value()} on the outcome
-     * arm). The read shape is an exhaustive switch over the record-read leaf's {@link ValueLocator},
-     * mirroring {@link #bindRaw} / {@link #recordReadBinding} so there is no parallel taxonomy:
-     * a jOOQ-record column {@code get} or a class-backed accessor call (a nesting field never
-     * reaches here, its parent being table-bound). The parent {@code resultType} is consulted only for the cast target, per
-     * arm, under the validate-time-checked arm/parent-shape compatibility.
-     *
-     * <p>An encode compaction changes the by-name read's shape for the same reason it does in
-     * {@link #recordReadBinding}: an untyped {@code get} yields {@code Object}, which no
-     * {@code encode<TypeName>} signature takes. The wrapping itself, encode or plain value, goes
-     * through {@link #encodedReadReturn}.
-     */
-    private static CodeBlock inlineSuccessReturn(
-            GraphitronField field, GraphitronType.ResultType resultType, CodeBlock sourceExpr) {
-        if (field instanceof ChildField.NestingField) {
-            // Unreachable: a nesting field is classified only on table parents, whose binding is
-            // ParentSourceBinding.TableRow, never the outcome arm that routes here.
-            throw new IllegalStateException(
-                "inline success-projection arm-switch: nesting field " + field.qualifiedName()
-                + " under an outcome parent; nesting fields classify only on table parents");
-        }
-        var rrf = (ChildField.RecordReadField) field;
-        CodeBlock read = switch (rrf.locator()) {
-            case ValueLocator.TypedColumn tc -> {
-                var table = ((GraphitronType.JooqTableRecordType) resultType).table();
-                yield CodeBlock.of("(($T) $L).get($T.$L.$L)",
-                    RECORD, sourceExpr, CatalogRefs.constantsClass(table), table.javaFieldName(), tc.column().javaName());
-            }
-            case ValueLocator.ByName bn -> switch (rrf.compaction()) {
-                case CallSiteCompaction.PlainValue ignored ->
-                    CodeBlock.of("(($T) $L).get($T.field($S))", RECORD, sourceExpr, DSL, bn.sqlName());
-                case CallSiteCompaction.NodeIdEncodeKeys encode ->
-                    CodeBlock.of("(($T) $L).get($T.field($S, $T.class))",
-                        RECORD, sourceExpr, DSL, bn.sqlName(), encodeKeyType(encode));
-            };
-            case ValueLocator.JavaAccessor ja -> {
-                String javaBackingFqcn =
-                    resultType instanceof GraphitronType.JavaRecordType jrt ? jrt.fqClassName()
-                    : ((GraphitronType.PojoResultType.Backed) resultType).fqClassName();
-                yield recordBackedAccessorRead(
-                    ClassName.bestGuess(javaBackingFqcn), ja.accessor(), sourceExpr);
-            }
-            // Unreachable: isInlineArmSwitchedDataField excludes DefaultRead reads, and the
-            // outcome-parent combination is rejected at validate time
-            // (validateOutcomeChildArmSwitch via resolvesViaPropertyDataFetcher).
-            case ValueLocator.DefaultRead ignored -> throw new IllegalStateException(
-                "inline success-projection arm-switch: DefaultRead locator on "
-                + field.qualifiedName() + " has no inline read");
-        };
-        return encodedReadReturn(read, rrf.compaction(), rrf);
     }
 
     private static ClassName successClass(String outputPackage) {
@@ -499,10 +216,19 @@ public final class FetcherEmitter {
             .build();
     }
 
-    private static FetcherBinding bindRaw(
-            GraphitronSchema schema, GraphitronField field, ClassName fetchersClass,
-            TableRef parentTable, GraphitronType.ResultType resultType,
-            String outputPackage) {
+    /**
+     * Builds the {@code DataFetcher} value expression for {@code field}.
+     *
+     * @param field         the classified field
+     * @param fetchersClass the {@code <TypeName>Fetchers} class that owns the method reference
+     *                      for unclassified / catch-all fields; may be {@code null} for nested
+     *                      object types without their own fetchers class
+     * @param parentTable   the parent type's resolved jOOQ table (for column-backed fields), or
+     *                      {@code null} when the parent is not table-backed
+     * @param outputPackage the base output package (e.g. {@code no.sikt.graphql})
+     */
+    public static FetcherBinding bind(
+            GraphitronField field, ClassName fetchersClass, TableRef parentTable, String outputPackage) {
         if (field instanceof ChildField.NestingField) {
             // The method is the store's, rendered beside its unit's (NestingFetchers): the registration alone.
             return new FetcherBinding.Inline(CodeBlock.of("new $T<>($T::$L)",
@@ -516,12 +242,6 @@ public final class FetcherEmitter {
             return envDependent(field.name(), fetchersClass,
                 buildSingleRecordIdFetcherValue(serviceIdCarrier, outputPackage));
         }
-        if (field instanceof ChildField.RecordCompositeField composite) {
-            // @service record-composite carrier: narrow Outcome.Success then return the producer's
-            // composite(s) straight off env.getSource(); no re-fetch, no DataLoader.
-            return envDependent(field.name(), fetchersClass,
-                buildRecordCompositeFetcherValue(composite, outputPackage));
-        }
         if (field instanceof ChildField.ErrorsField) {
             // An outcome's errors read its Outcome's error arm. On the Success arm resolve null
             // (not List.of()) to honour the errors field's SDL nullability on the wire; the
@@ -529,9 +249,6 @@ public final class FetcherEmitter {
             return sourceOnly(field.name(), fetchersClass, outputPackage,
                 CodeBlock.of("return source instanceof $T<?> errorList ? errorList.errors() : null;\n",
                     errorListClass(outputPackage)));
-        }
-        if (field instanceof ChildField.RecordReadField rrf) {
-            return recordReadBinding(rrf, resultType, fetchersClass, outputPackage);
         }
         if (field instanceof ChildField.ColumnBackedField cf && parentTable != null) {
             return switch (cf.compaction()) {
@@ -752,202 +469,5 @@ public final class FetcherEmitter {
             body.add(");\n");
         }
         return body.build();
-    }
-
-    /**
-     * Data-fetcher value for a {@link ChildField.RecordCompositeField}: the source-passthrough
-     * projection of an {@code @service} carrier's composite record(s). Uses
-     * {@link #emitRecordSourceLocal}'s envelope fork to bind the typed {@code source} local to
-     * {@code List<Composite>} or {@code Composite}, then returns it unchanged. No database access
-     * and no DataLoader: graphql-java maps each element onto the data field's element result
-     * type, whose {@code @field}-mapped {@code @table} children resolve through their own
-     * record-backed fetchers. The {@code ErrorList} arm, and a {@code Success} carrying
-     * {@code null}, return the field's {@link ErrorArmAnswer}: {@code null} for a nullable field,
-     * the empty list for a non-null list.
-     */
-    private static CodeBlock buildRecordCompositeFetcherValue(
-            ChildField.RecordCompositeField field, String outputPackage) {
-        boolean isList = field.returnType().wrapper().isList();
-        boolean outcomeWrapped =
-            field.envelope() == SourceEnvelope.OUTCOME_SUCCESS;
-        ClassName compositeClass = ClassName.bestGuess(field.returnType().fqClassName());
-        TypeName sourceType = isList
-            ? ParameterizedTypeName.get(ClassName.get("java.util", "List"), compositeClass)
-            : compositeClass;
-        var body = CodeBlock.builder();
-        emitRecordSourceLocal(body, sourceType, outcomeWrapped, outputPackage, field.qualifiedName(),
-            ErrorArmAnswer.of(field.returnType().wrapper()));
-        body.add("    return source;\n");
-        return body.build();
-    }
-
-    /**
-     * Binding for a {@code RecordReadField}: an exhaustive switch over the leaf's
-     * {@link ValueLocator}. jOOQ-record parents read a column off the source (source-only,
-     * wrapped in {@code LightFetcher}); class-backed parents read the pre-resolved accessor:
-     * source-only for field reads and zero-arg accessors, env-dependent when the accessor
-     * injects the environment; a {@link ValueLocator.DefaultRead} registers graphql-java's own
-     * {@code PropertyDataFetcher} explicitly. The accessor read itself goes through the shared
-     * {@link #recordBackedAccessorRead} (the same helper the arm-switch path uses), so the
-     * accessor switch lives in one place. Each arm's parent-shape cast is guaranteed by the
-     * validator's record-read gating rule, not construction-site coincidence.
-     *
-     * <p>The compaction wraps whichever value the arm read, through {@link #encodedReadReturn}.
-     * Two arms change shape to feed an encode rather than being wrapped as-is: the by-name read
-     * asks for the key column's type instead of returning {@code Object}, and the default read has
-     * to run graphql-java's property machinery itself rather than handing the registration a bare
-     * {@code PropertyDataFetcher}, there being nowhere else to apply the encode. The enum wrap
-     * never meets a default read (the carrier's constructor invariant).
-     */
-    private static FetcherBinding recordReadBinding(
-            ChildField.RecordReadField field, GraphitronType.ResultType resultType,
-            ClassName fetchersClass, String outputPackage) {
-        var compaction = field.compaction();
-        return switch (field.locator()) {
-            case ValueLocator.TypedColumn tc -> {
-                var table = ((GraphitronType.JooqTableRecordType) resultType).table();
-                var read = CodeBlock.of("(($T) source).get($T.$L.$L)",
-                    RECORD, CatalogRefs.constantsClass(table), table.javaFieldName(), tc.column().javaName());
-                yield sourceOnly(field.name(), fetchersClass, outputPackage,
-                    encodedReadReturn(read, compaction, field));
-            }
-            case ValueLocator.ByName bn -> {
-                var read = switch (compaction) {
-                    case CallSiteCompaction.PlainValue ignored ->
-                        CodeBlock.of("(($T) source).get($T.field($S))", RECORD, DSL, bn.sqlName());
-                    case CallSiteCompaction.NodeIdEncodeKeys encode ->
-                        CodeBlock.of("(($T) source).get($T.field($S, $T.class))",
-                            RECORD, DSL, bn.sqlName(), encodeKeyType(encode));
-                };
-                yield sourceOnly(field.name(), fetchersClass, outputPackage,
-                    encodedReadReturn(read, compaction, field));
-            }
-            case ValueLocator.JavaAccessor ja -> {
-                String fqClassName = (resultType instanceof GraphitronType.JavaRecordType jrt)
-                    ? jrt.fqClassName()
-                    : ((GraphitronType.PojoResultType.Backed) resultType).fqClassName();
-                var backingClass = ClassName.bestGuess(fqClassName);
-                if (isEnvDependentAccessorRead(field)) {
-                    yield envDependent(field.name(), fetchersClass, encodedReadReturn(
-                        recordBackedAccessorRead(backingClass, ja.accessor(), ENV_SOURCE), compaction, field));
-                }
-                yield sourceOnly(field.name(), fetchersClass, outputPackage, encodedReadReturn(
-                    recordBackedAccessorRead(backingClass, ja.accessor(), CodeBlock.of("source")), compaction, field));
-            }
-            // Graphitron located nothing: register graphql-java's default property machinery
-            // explicitly, keyed on the located name.
-            case ValueLocator.DefaultRead dr -> {
-                var propertyDataFetcher = ClassName.get("graphql.schema", "PropertyDataFetcher");
-                yield switch (compaction) {
-                    case CallSiteCompaction.Direct ignored -> new FetcherBinding.Inline(
-                        CodeBlock.of("$T.fetching($S)", propertyDataFetcher, dr.name()));
-                    // Unreachable: RecordReadField's constructor admits the enum wraps only on a
-                    // typed-column or by-name read.
-                    case CallSiteCompaction.EnumKnownOrNull ignored -> throw new IllegalStateException(
-                        "record read " + field.qualifiedName() + ": EnumKnownOrNull on a DefaultRead locator");
-                    case CallSiteCompaction.EnumLiteral ignored -> throw new IllegalStateException(
-                        "record read " + field.qualifiedName() + ": EnumLiteral on a DefaultRead locator");
-                    case CallSiteCompaction.NodeIdEncodeKeys encode -> throwingEnvDependent(field.name(), fetchersClass,
-                        encodedReadReturn(
-                            CodeBlock.of("($T) $T.fetching($S).get(env)",
-                                encodeKeyType(encode), propertyDataFetcher, dr.name()),
-                            encode, field));
-                };
-            }
-        };
-    }
-
-    /**
-     * The {@code return} statement for a record read under its compaction. A plain value returns
-     * the read through {@link #plainValueRead}. The encoded form binds the read to a local of the
-     * key column's own declared type, which is what makes the four arms feed one
-     * {@code encode<TypeName>} signature: a boxing or widening conversion applies at the
-     * assignment, and a read that genuinely cannot feed the encode is a javac error naming both
-     * types at the one line that names them. The null test is on the value rather than the id: a
-     * read yielding nothing is an absent field, never an id encoding the absence.
-     */
-    private static CodeBlock encodedReadReturn(CodeBlock read, CallSiteCompaction compaction, GraphitronField field) {
-        return switch (compaction) {
-            case CallSiteCompaction.PlainValue value -> CodeBlock.of("return $L;\n", plainValueRead(read, value, field));
-            case CallSiteCompaction.NodeIdEncodeKeys encode -> CodeBlock.builder()
-                .add("$T key = $L;\n", encodeKeyType(encode), read)
-                .add("return key == null ? null : $T.$L(key);\n",
-                    encode.encodeMethod().encoderClass(), encode.encodeMethod().methodName())
-                .build();
-        };
-    }
-
-    /**
-     * The sole key column's type on a read-side encode. Single-key by the carrier's constructor
-     * invariant, a read yielding one value.
-     */
-    private static com.palantir.javapoet.TypeName encodeKeyType(CallSiteCompaction.NodeIdEncodeKeys encode) {
-        return CatalogRefs.columnType(encode.encodeMethod().paramSignature().get(0));
-    }
-
-    /**
-     * An env-dependent reified binding whose body may throw: the default-read encode calls
-     * {@code PropertyDataFetcher.get}, which declares {@code Exception}, and {@code DataFetcher.get}
-     * declares it too, so the method reference is still a {@code DataFetcher}.
-     */
-    private static FetcherBinding throwingEnvDependent(String name, ClassName fetchersClass, CodeBlock body) {
-        var method = MethodSpec.methodBuilder(name)
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(Object.class)
-            .addParameter(DATA_FETCHING_ENV, "env")
-            .addException(Exception.class)
-            .addCode(body)
-            .build();
-        return new FetcherBinding.Reified(method, CodeBlock.of("$T::$L", fetchersClass, name));
-    }
-
-    /**
-     * The value expression reading a class-backed accessor off a source object. The
-     * source is supplied as a {@link CodeBlock} ({@code env.getSource()} on the normal path,
-     * {@code success.value()} on the outcome arm-switch), so this one helper serves both the
-     * normal {@link #recordReadBinding} lambda and the arm-switch ternary. Both arms are method
-     * accessors, delegating to {@link #methodCallValue} for the zero-arg / full-environment /
-     * per-argument injection forms.
-     */
-    private static CodeBlock recordBackedAccessorRead(
-            ClassName backingClass, AccessorResolution.Resolved accessor, CodeBlock sourceExpr) {
-        return switch (accessor) {
-            case AccessorResolution.GetterPrefixed gp -> methodCallValue(backingClass, gp.method(), sourceExpr);
-            case AccessorResolution.BareName bn -> methodCallValue(backingClass, bn.method(), sourceExpr);
-        };
-    }
-
-    /**
-     * Emits the method-call value expression for a resolved accessor, read off {@code sourceExpr}.
-     * Three injection forms: zero-arg ({@code .name()}), full-environment ({@code .name(env)} when
-     * the method takes a single {@code DataFetchingEnvironment}), or per-argument
-     * ({@code .name(($T) env.getArgument($S), …)}, using the method's reflected parameter names
-     * as the SDL argument keys, which holds when the consumer compiles with {@code -parameters}).
-     * The {@code env} reference for the full-environment and per-argument forms is supplied by
-     * the enclosing lambda, independent of where the source object is read from.
-     */
-    private static CodeBlock methodCallValue(
-            ClassName backingClass, java.lang.reflect.Method method, CodeBlock sourceExpr) {
-        var paramTypes = method.getParameterTypes();
-        if (paramTypes.length == 0) {
-            return CodeBlock.of("(($T) $L).$L()", backingClass, sourceExpr, method.getName());
-        }
-        if (paramTypes.length == 1 && "graphql.schema.DataFetchingEnvironment".equals(paramTypes[0].getName())) {
-            return CodeBlock.of("(($T) $L).$L(env)", backingClass, sourceExpr, method.getName());
-        }
-        var parameters = method.getParameters();
-        var argsBuilder = CodeBlock.builder();
-        for (int i = 0; i < parameters.length; i++) {
-            if (i > 0) argsBuilder.add(", ");
-            if (!parameters[i].isNamePresent()) {
-                throw new IllegalStateException(
-                    "Cannot emit per-argument injection for " + method
-                    + ": compile the backing class with -parameters so SDL argument names are preserved.");
-            }
-            argsBuilder.add("($T) env.getArgument($S)",
-                ClassName.get(parameters[i].getType()), parameters[i].getName());
-        }
-        return CodeBlock.of("(($T) $L).$L($L)",
-            backingClass, sourceExpr, method.getName(), argsBuilder.build());
     }
 }

@@ -72,65 +72,6 @@ class FetcherPipelineTest {
         assertThat(classes).contains("QueryFetchers");
     }
 
-    // ===== record-backed parent: RecordReadField =====
-    //
-    // The @externalField hands back a FilmCardData (a Java record), so FilmCardWrapper is backed by
-    // it and RecordExample by the RecordExampleType its example() component returns.
-
-    private static final String RECORD_READ_SDL = """
-            type RecordExample { fieldA: String }
-            type FilmCardWrapper { example: RecordExample }
-            type Inventory @table(name: "inventory") {
-                filmCardData: FilmCardWrapper
-                    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions"})
-            }
-            type Query { inventory: Inventory }
-            """;
-
-    @Test
-    void recordType_producesAFetchersClass() {
-        var classes = generate(RECORD_READ_SDL);
-        assertThat(classes).contains("RecordExampleFetchers");
-    }
-
-    @Test
-    void scalarRecordRead_onRecordType_hasWiringEntry() {
-        var bodies = fetcherBodies(RECORD_READ_SDL);
-        assertThat(TypeSpecAssertions.wiringFor(bodies, "RecordExample", "fieldA")).isPresent();
-    }
-
-    @Test
-    void scalarRecordRead_onRecordType_reifiesReadMethod() {
-        var fetchers = findSpec("RecordExampleFetchers", RECORD_READ_SDL);
-        // The scalar record read is reified as a named source-only method on the class.
-        assertThat(fetchers.methodSpecs()).extracting(MethodSpec::name).contains("fieldA");
-    }
-
-    @Test
-    void scalarRecordRead_onBackedRecord_wrapsAccessorReadInLightFetcher() {
-        // A reflection-backed record type reads its scalar field through the (zero-arg) record
-        // accessor, reified as a named source-only method and registered wrapped in LightFetcher
-        // (COLUMN_FETCHER kind), not an inline lambda.
-        var bodies = fetcherBodies(RECORD_READ_SDL);
-        assertThat(TypeSpecAssertions.wiringFor(bodies, "RecordExample", "fieldA"))
-            .contains(DataFetcherKind.COLUMN_FETCHER);
-        assertThat(findSpec("RecordExampleFetchers", RECORD_READ_SDL).methodSpecs())
-            .extracting(MethodSpec::name).contains("fieldA");
-    }
-
-    @Test
-    void objectRecordRead_onRecordType_hasWiringEntry() {
-        var bodies = fetcherBodies(RECORD_READ_SDL);
-        assertThat(TypeSpecAssertions.wiringFor(bodies, "FilmCardWrapper", "example")).isPresent();
-    }
-
-    @Test
-    void objectRecordRead_onRecordType_reifiesReadMethod() {
-        var fetchers = findSpec("FilmCardWrapperFetchers", RECORD_READ_SDL);
-        // The object record read is reified as a named source-only method on the class.
-        assertThat(fetchers.methodSpecs()).extracting(MethodSpec::name).contains("example");
-    }
-
     // ===== record-backed parent — BatchedTableField =====
 
     private static final String RECORD_TABLE_SDL = """

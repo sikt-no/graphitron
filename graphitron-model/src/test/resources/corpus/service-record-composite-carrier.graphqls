@@ -21,7 +21,6 @@ type CreateFilmsResult @classifiedType(as: JavaRecordType) {
 type CreateFilmsPayload @classifiedType(as: JavaRecordType) {
   "A source-passthrough projection of the producer's in-memory composite list: no re-fetch and no DataLoader. The payload names the per-element composite class, with the arrival cardinality carried here."
   results: [CreateFilmsResult]
-    @classified(operations: [], target: List, targetShape: Record, sourceShape: Record)
   errors: [CreateFilmsErr]
 }
 type Mutation {

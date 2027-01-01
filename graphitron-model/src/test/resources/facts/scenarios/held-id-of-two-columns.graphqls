@@ -1,0 +1,24 @@
+# The own id of a held record whose node's key has two columns is encoded from both, off the record.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node(keyColumns: ["film_id", "language_id"]) { id: ID! }
+
+type Inventory @table(name: "inventory") {
+  holder: Holder @externalField(reference: {
+    className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions", method: "filmCardData"})
+}
+type Holder { film: FilmCard }
+type FilmCard {
+  own: ID @nodeId(typeName: "Film")
+}
+
+type Query {
+  node(id: ID!): Node
+  inventories: [Inventory!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_held_read", rows: """
+  coordinate,                answered_by
+  Inventory.holder.film,     MEMBER
+  Inventory.holder.film.own, NODE_ID
+  """)

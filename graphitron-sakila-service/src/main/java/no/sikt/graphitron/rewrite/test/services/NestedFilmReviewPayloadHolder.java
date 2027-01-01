@@ -27,12 +27,8 @@ public final class NestedFilmReviewPayloadHolder {
     /**
      * Nested record payload carrying <em>only</em> its {@code errors} component.
      *
-     * <p>Deliberately no scalar/property data field: a scalar read off the backing record routes
-     * through {@code FetcherEmitter.recordReadBinding} / {@code inlineSuccessRead}, which cast
-     * via {@code ClassName.bestGuess(fqClassName)} (they hold only a binary string, no reflected
-     * {@code Class<?>}) and would spell the non-compiling {@code Outer$Nested} for a nested record.
-     * Errors-only keeps this fixture compiling as a witness for the two sites named on the
-     * enclosing class, independent of those read paths.
+     * <p>Deliberately no other data field, so this fixture is a witness for the two sites named on
+     * the enclosing class alone.
      */
     public record Payload(List<?> errors) {}
 }

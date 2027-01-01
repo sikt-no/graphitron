@@ -87,8 +87,10 @@ class LeafRatchetTest {
      * 21 to 20: the id-from-RETURNING leaf deleted, a DELETE's payload being emitted from the store.
      * 20 to 16 (2026-12-30): the child interface and union leaves and their batched halves deleted;
      * the store owns a child over participants on tables of their own whole.
+     * 16 to 14: the two record-read leaves deleted, every field read off what its parent holds being
+     * emitted from the store.
      */
-    private static final int CHILD_FIELD_LEAVES = 16;
+    private static final int CHILD_FIELD_LEAVES = 14;
 
     /**
      * Installed at 4 (census 2026-08-02, unchanged from the 2026-08-01 baseline).

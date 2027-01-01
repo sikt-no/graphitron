@@ -41,7 +41,7 @@ class RejectionResidueDrainageTest {
      */
     private static final Set<String> RESIDUE_LEAVES = Set.of(
         "Rejection.AuthorError.UnknownName", "Rejection.AuthorError.Structural",
-        "Rejection.AuthorError.AccessorMismatch", "Rejection.AuthorError.RecordBindingMultiProducer",
+        "Rejection.AuthorError.RecordBindingMultiProducer",
         "Rejection.AuthorError.MultiProducerDomainTypeDisagreement",
         "Rejection.AuthorError.SortEnumMissingOrder",
         "Rejection.AuthorError.TenantColumnTypeDisagreement", "Rejection.AuthorError.NoTenantBinding",

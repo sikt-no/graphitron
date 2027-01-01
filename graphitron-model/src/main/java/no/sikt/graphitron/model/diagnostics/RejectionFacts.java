@@ -144,7 +144,6 @@ public final class RejectionFacts {
             case Rejection.AuthorError.UnknownName u ->
                 new TypedColumns(null, u.attemptKind().name(), u.attempt(), null, List.of());
             case Rejection.AuthorError.Structural ignored -> NONE;
-            case Rejection.AuthorError.AccessorMismatch ignored -> NONE;
             case Rejection.AuthorError.RecordBindingMultiProducer ignored -> NONE;
             case Rejection.AuthorError.MultiProducerDomainTypeDisagreement ignored -> NONE;
             case Rejection.AuthorError.SortEnumMissingOrder ignored -> NONE;

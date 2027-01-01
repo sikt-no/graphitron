@@ -11,11 +11,6 @@ import java.lang.reflect.Type;
  * ({@link no.sikt.graphitron.rewrite.RecordBindingResolver}) to ground child backing classes and to
  * name the resolved accessor on {@link ProducerBinding.ParentAccessor}, and by the carrier
  * discrimination as a pure presence probe.
- *
- * <p>A distinct sub-taxonomy from {@link AccessorResolution}, not a reuse of it: the probe has no
- * expected-return input and no arm-kind discrimination for the walk to switch on (the walk peels the
- * generic return type itself and does not care whether the member was a bare accessor, a getter, or a
- * field), so reusing {@link AccessorResolution} would carry arms the consumer cannot receive.
  */
 public sealed interface AccessorProbe permits AccessorProbe.Grounded, AccessorProbe.NoMatch {
 

@@ -107,7 +107,6 @@ public sealed interface DeliveryFact {
                  ChildField.TableInterfaceField _,
                  ChildField.NestingField _,
                  ChildField.PivotField _, ChildField.PivotSlotField _,
-                 ChildField.RecordReadField _, ChildField.RecordCompositeField _,
                  ChildField.ComputedField _, ChildField.SingleRecordIdField _,
                  ChildField.ErrorsField _ ->
                 Inline.INSTANCE;

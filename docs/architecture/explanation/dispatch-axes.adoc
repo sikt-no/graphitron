@@ -41,7 +41,7 @@ record LoaderRegistration(
 )
 ----
 
-The values together describe one DataLoader-backed source side. Splitting them at these seams is what makes the boundary cases representable: a `@service`-backed field has a `SourceKey` and no `KeyLift` (its key extraction is the wrap-driven read the `Sources` signature authors); the carrier passthrough leaves (`SingleRecordIdField`, `RecordCompositeField`) carry a first-class `SourceEnvelope` and no `LoaderRegistration` (no DataLoader at all).
+The values together describe one DataLoader-backed source side. Splitting them at these seams is what makes the boundary cases representable: a `@service`-backed field has a `SourceKey` and no `KeyLift` (its key extraction is the wrap-driven read the `Sources` signature authors); the carrier passthrough leaf (`SingleRecordIdField`) carries a first-class `SourceEnvelope` and no `LoaderRegistration` (no DataLoader at all).
 
 On the merged batched leaves the lift is total: a table-parent `@splitQuery` field carries `KeyLift.FkColumns`, a genuine member of the axis — the key tuple is projected off the held jOOQ record by column, exactly the mechanism `FkColumns` names on a record-backed parent. A total `lift` removes an absence case and tells no lie; that the Table arm's emit path is still wrap-driven (`GeneratorUtils.buildKeyExtraction`) while only the constructor's `checkResidueAgreement` consumes the stored lift today is deliberate provisioning for the unified fetcher, not a second meaning. The parent-backing fact itself is the leaf's stored `SourceShape` — it cannot be recovered from the lift, since `FkColumns` is legitimately carried by both a table-row parent and a jOOQ-record-backed result parent.
 
@@ -67,7 +67,7 @@ The three arms name how the batch key is lifted off the parent's held object, an
 
 === `SourceEnvelope`: carrier read-site fork
 
-`DIRECT` vs `OUTCOME_SUCCESS`: whether a carrier data field reads `env.getSource()` verbatim or narrows the error-channel `Outcome.Success` first. Minted once per leaf at classification from the same structural signal (an errors-shaped payload field) that gives the producer its `ErrorChannel.Mapped` channel, and carried first-class on the two envelope-forking leaves (`SingleRecordIdField`, `RecordCompositeField`). The batched re-fetch and polymorphic paths never carry it; there the generator derives the same fork once per type into `ParentSourceBinding` (this envelope's type-level twin, pairing the narrowing prelude with the source expression as one value), which every parent-reading fetcher builder consumes.
+`DIRECT` vs `OUTCOME_SUCCESS`: whether a carrier data field reads `env.getSource()` verbatim or narrows the error-channel `Outcome.Success` first. Minted once per leaf at classification from the same structural signal (an errors-shaped payload field) that gives the producer its `ErrorChannel.Mapped` channel, and carried first-class on the envelope-forking leaf (`SingleRecordIdField`). The batched re-fetch and polymorphic paths never carry it; there the generator derives the same fork once per type into `ParentSourceBinding` (this envelope's type-level twin, pairing the narrowing prelude with the source expression as one value), which every parent-reading fetcher builder consumes.
 
 === `Container` + `Dispatch`: DataLoader identity
 

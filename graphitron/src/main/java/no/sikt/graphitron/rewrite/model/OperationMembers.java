@@ -155,10 +155,6 @@ public final class OperationMembers {
             shape(Set.of(Kind.PIVOT, Kind.JOIN), Set.of())),
         Map.entry(ChildField.PivotSlotField.class,
             shape(Set.of(), Set.of())),
-        Map.entry(ChildField.RecordReadField.class,
-            shape(Set.of(), Set.of())),
-        Map.entry(ChildField.RecordCompositeField.class,
-            shape(Set.of(), Set.of())),
         Map.entry(ChildField.ComputedField.class,
             shape(Set.of(Kind.SELECT), Set.of(Kind.JOIN))),
         Map.entry(ChildField.SingleRecordIdField.class,
@@ -224,8 +220,6 @@ public final class OperationMembers {
             // The DataFetcher's existence is the fact; empty is a value. ---
             case ChildField.NestingField _ -> List.of();
             case ChildField.PivotSlotField _ -> List.of();
-            case ChildField.RecordReadField _ -> List.of();
-            case ChildField.RecordCompositeField _ -> List.of();
             case ChildField.SingleRecordIdField _ -> List.of();
             case ChildField.ErrorsField _ -> List.of();
         };

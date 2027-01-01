@@ -2371,10 +2371,8 @@ type FilmReviewPayload {
 # (computeMutationServiceRecordReturnType). Before R370 it emitted NestedFilmReviewPayloadHolder$Payload
 # and failed javac; after, it spells NestedFilmReviewPayloadHolder.Payload and compiles.
 #
-# Errors-only on purpose: a scalar data field (e.g. a reviewId) would be read off the backing record
-# through FetcherEmitter.recordReadBinding / inlineSuccessRead, whose own bestGuess cast is the
-# no-Class-in-hand emit-site defect scoped to R412 (not R370). Keeping the payload errors-only isolates
-# this witness to the two in-hand sites so it compiles without depending on R412.
+# Errors-only on purpose: a scalar data field would be read off the backing record by its own fetcher,
+# and this type witnesses the service's fetcher alone.
 type NestedFilmReviewPayload {
     errors: [FilmReviewError]
 }
@@ -2382,7 +2380,7 @@ type NestedFilmReviewPayload {
 # R329 fixture (service-record-composite-payload-carrier.md): the two-level @service record-composite
 # carrier. FilmsWithActorsService.create returns List<FilmWithActors> (one FilmRecord + a
 # List<ActorRecord> per element); the payload's `results` data field is a source-passthrough projection
-# of that list (a RecordCompositeField — no re-fetch, no DataLoader), and the intermediate result type's
+# of that list (no re-fetch, no DataLoader), and the intermediate result type's
 # @field-mapped @table children re-fetch Film / Actor through the record-backed accessor path off the
 # composite's filmRecord() / actorRecords() accessors. The errors field rides the Outcome WrapperArm.
 type FilmsWithActorsError @error(handlers: [{
@@ -7705,7 +7703,7 @@ type Mutation {
     # R329 fixture (service-record-composite-payload-carrier.md): a two-level @service carrier whose
     # producer returns List<FilmWithActors> — a consumer composite bundling one FilmRecord plus a
     # List<ActorRecord>. The payload's data field (FilmsWithActorsPayload.results) is a source-passthrough
-    # projection of the producer's composite list (RecordCompositeField, no re-fetch); the intermediate
+    # projection of the producer's composite list (no re-fetch); the intermediate
     # result type's @field-mapped @table children (film / actors) re-fetch through the record-backed
     # accessor path off the composite's filmRecord() / actorRecords(). A filmId of -1 throws, exercising
     # the Outcome error arm (data renders null, errors populated). See FilmsWithActorsService.create.

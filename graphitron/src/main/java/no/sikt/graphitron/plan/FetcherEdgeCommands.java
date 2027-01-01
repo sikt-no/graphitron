@@ -163,8 +163,6 @@ public final class FetcherEdgeCommands {
             case ChildField.ColumnBackedReferenceField ignored -> null;
             case ChildField.ParticipantColumnReferenceField ignored -> null;
             case ChildField.ComputedField ignored -> null;
-            case ChildField.RecordCompositeField ignored -> null;
-            case ChildField.RecordReadField ignored -> null;
             case ChildField.SingleRecordIdField ignored -> null;
             case ChildField.ErrorsField ignored -> null;
         };

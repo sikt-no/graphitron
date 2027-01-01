@@ -33,8 +33,8 @@ import java.util.Set;
  * per-type predicate keys on the {@code WrapperArm} transport specifically; its classify-time
  * sibling,
  * {@code FieldBuilder.carrierPayloadHasErrorsField} (any errors-shaped payload field, the signal
- * that mints {@link no.sikt.graphitron.rewrite.model.SourceEnvelope} on the two envelope-carrying
- * leaves), answers a broader question on a narrower population. The two agree wherever both
+ * that mints {@link no.sikt.graphitron.rewrite.model.SourceEnvelope} on the envelope-carrying
+ * leaf), answers a broader question on a narrower population. The two agree wherever both
  * apply because the wrapper transport is granted exactly to producer-returned payloads (root
  * {@code @service}, DML and {@code @routine} carriers) whose SDL carries an errors-shaped field;
  * this binding is the type-level derivation of the same fork
@@ -225,18 +225,15 @@ public sealed interface ParentSourceBinding {
      * the batched builders and polymorphic emitters consume this binding (after the deletion of
      * the source-defaulting {@code GeneratorUtils.buildRecordParentKeyExtraction} overload,
      * obtaining a binding is how those builders get a source expression at all, so the compiler
-     * enforces consumption); the inline reads arm-switch through
-     * {@code FetcherEmitter.bind}'s fork onto the same producer; the three
-     * {@link no.sikt.graphitron.rewrite.model.SourceEnvelope}-carrying leaves answer the same
-     * question through their classify-time envelope, this binding's leaf-level twin.
+     * enforces consumption); the {@link no.sikt.graphitron.rewrite.model.SourceEnvelope}-carrying
+     * leaf answers the same question through its classify-time envelope, this binding's leaf-level
+     * twin.
      */
     Set<Class<? extends GraphitronField>> BINDING_SEAM_LEAVES = Set.of(
         ChildField.BatchedTableField.class,
         ChildField.BatchedTableInterfaceField.class,
-        ChildField.RecordReadField.class,
         ChildField.NestingField.class,
-        ChildField.SingleRecordIdField.class,
-        ChildField.RecordCompositeField.class);
+        ChildField.SingleRecordIdField.class);
 
     /**
      * Leaves whose fetcher reads no parent backing object: root fetchers (the source is the

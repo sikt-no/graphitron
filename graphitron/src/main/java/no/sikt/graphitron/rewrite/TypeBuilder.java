@@ -103,7 +103,6 @@ class TypeBuilder {
 
     private final BuildContext ctx;
     private final ServiceCatalog svc;
-    private final Map<String, Class<?>> recordBackingClasses = new LinkedHashMap<>();
     /**
      * The reflection-driven SDL-to-backing-class binding resolver. Populated by
      * {@link #prepareForWalk()} before per-type classification; consulted by
@@ -128,17 +127,6 @@ class TypeBuilder {
     TypeBuilder(BuildContext ctx, ServiceCatalog svc) {
         this.ctx = ctx;
         this.svc = svc;
-    }
-
-    /**
-     * Backing classes for reflection-bound result and input types, keyed by GraphQL type name.
-     * Populated by the {@link RecordBindingResolver} walk before per-type classification runs; the
-     * schema builder threads each loaded class through {@link FieldBuilder#classifyField} so the
-     * per-field accessor resolver does not re-load. Classifier-time scratch state; does not
-     * survive into the persisted model.
-     */
-    Map<String, Class<?>> recordBackingClasses() {
-        return recordBackingClasses;
     }
 
     /**
@@ -203,14 +191,6 @@ class TypeBuilder {
     void prepareForWalk() {
         bindings = new RecordBindingResolver(ctx, svc);
         bindings.resolveAll();
-        // Side-effect: populate recordBackingClasses for downstream field-classification threading.
-        for (var named : ctx.schema.getAllTypesAsList()) {
-            if (named.getName().startsWith("__")) continue;
-            bindings.resolveResult(named.getName()).ifPresent(cls ->
-                recordBackingClasses.put(named.getName(), cls));
-            bindings.resolveInput(named.getName()).ifPresent(cls ->
-                recordBackingClasses.putIfAbsent(named.getName(), cls));
-        }
         // Build the fixed-point reverse indices the field pass reads. Derived from SDL + catalog
         // via the same producers classification uses (buildTableType / buildTableInterfaceType),
         // not from the registry, so they may be built before the walk.
@@ -395,10 +375,9 @@ class TypeBuilder {
      * object whose only competing type-level verdict is a {@link GraphitronType.ResultType}. Such
      * a type is reached both as a nesting projection and via its producer; the embedding edge
      * builds the {@code NestingField} while the type's own visit registers the {@code ResultType},
-     * so the registration gate stays {@link #isDirectivelessNestingTarget}. The per-coordinate
-     * legality of the resulting shape-set union is decided post-walk over
-     * {@link GraphitronSchema#reachableSourceShapes}, not here. Registry-free, so the edge decides
-     * independently of any sibling edge's registration.
+     * so the registration gate stays {@link #isDirectivelessNestingTarget}. Which of the two may meet
+     * is the store's to say. Registry-free, so the edge decides independently of any sibling edge's
+     * registration.
      */
     boolean isNestingEdgeTarget(String name) {
         if (isDirectivelessNestingTarget(name)) return true;

@@ -23,7 +23,6 @@ import no.sikt.graphitron.rewrite.model.KeyLift;
 import no.sikt.graphitron.rewrite.model.SourceKey;
 import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
 import no.sikt.graphitron.rewrite.model.ChildField;
-import no.sikt.graphitron.rewrite.model.ChildField.PivotSpecField;
 import no.sikt.graphitron.rewrite.model.ErrorArmAnswer;
 import no.sikt.graphitron.rewrite.model.ErrorChannel;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
@@ -120,15 +119,6 @@ public class TypeFetcherGenerator {
             no.sikt.graphitron.emit.ConstructEmission constructs,
             no.sikt.graphitron.emit.NestingFetchers nestingFetchers,
             no.sikt.graphitron.emit.HeldReadQuery.Rows heldReads) {
-        // First-occurrence-wins index of the NestingField embedding each nesting-reached type, so a
-        // mixed-source type's ResultType TypeSpec can pair each dual-shape coordinate with its
-        // nesting-arm column read. Built over the same schema.fields() iteration order
-        // FetcherRegistrationsEmitter uses, so the reference site and the method site agree on the
-        // representative parent. Deliberately a different order than the reach fold's (see
-        // NestingReach's javadoc): this index answers per-coordinate pairing, not membership.
-        var nestingByType = new LinkedHashMap<String, ChildField.NestingField>();
-        schema.fields().values().forEach(f -> indexNestingByType(f, nestingByType));
-
         // Membership is the row set (the type-unit relation's two fetchers kinds); this method
         // renders one class per row. The plain rows fork on the row's type classification: the
         // fetcher-hosting variants keep the full dispatch build, and an unclassified name is a
@@ -150,7 +140,7 @@ public class TypeFetcherGenerator {
             if (type instanceof GraphitronType.TableType || type instanceof GraphitronType.NodeType
                     || type instanceof GraphitronType.RootType || type instanceof GraphitronType.ResultType) {
                 result.add(generateForType(schema, row.typeName(), assembled, outputPackage,
-                    nestingByType.get(row.typeName()), launchers, routineWrites, rootFrames,
+                    launchers, routineWrites, rootFrames,
                     errorChannels, outboxes, recordAccessors, services, childLoads, sessionUnits,
                     connectionKeyShape, constructs, nestingFetchers, heldReads));
             } else if (reach.wiringFor(row.typeName()) == null
@@ -175,7 +165,7 @@ public class TypeFetcherGenerator {
                 // tenant binding the fold assigned it exactly as a field of the enclosing @table
                 // type does; in a single-tenant build both read as the single-tenant form.
                 result.add(generateTypeSpec(row.typeName(), wiring.returnType().table(), null, nestedFields,
-                    assembled, outputPackage, schema, null,
+                    assembled, outputPackage, schema,
                     nestingReachedLaunchers(nestedFields, outputPackage, launchers),
                     // The run's own rows rather than one derived from these fields: a
                     // nesting-reached type's children are never mutation roots, so every lookup
@@ -215,27 +205,6 @@ public class TypeFetcherGenerator {
             runLaunchers.facets());
     }
 
-    /** First-occurrence-wins index of the {@code NestingField} embedding each nesting-reached type. */
-    private static void indexNestingByType(GraphitronField field, Map<String, ChildField.NestingField> out) {
-        // A pivot edge reaches its projection type with the same generic-Record shape a nesting
-        // edge does; it joins this index through a synthetic wiring carrier (see
-        // pivotWiring) so a pivot-first representative feeds the same dual-shape seam.
-        if (field instanceof PivotSpecField p) {
-            out.putIfAbsent(p.spec().projectionTypeName(), pivotWiring(p));
-            return;
-        }
-        if (!(field instanceof ChildField.NestingField nf)) {
-            return;
-        }
-        out.putIfAbsent(nf.returnType().returnTypeName(), nf);
-        nf.nestedFields().forEach(child -> indexNestingByType(child, out));
-    }
-
-    /** See {@link no.sikt.graphitron.rewrite.NestingReach#pivotWiring}. */
-    private static ChildField.NestingField pivotWiring(ChildField.PivotSpecField field) {
-        return no.sikt.graphitron.rewrite.NestingReach.pivotWiring(field);
-    }
-
     /**
      * Every root read in the frame that the walk classifies had its frame asked for by the fetcher that
      * renders it: one left over is a fetcher the store states and nothing emits. A root the walk does
@@ -257,7 +226,6 @@ public class TypeFetcherGenerator {
     }
 
     private static TypeSpec generateForType(GraphitronSchema schema, String typeName, graphql.schema.GraphQLSchema assembled, String outputPackage,
-            ChildField.NestingField dualWiring,
             no.sikt.graphitron.plan.LauncherRelation launchers,
             no.sikt.graphitron.emit.RoutineWriteQuery.Rows routineWrites,
             no.sikt.graphitron.emit.RootFrame.Rows rootFrames,
@@ -284,38 +252,8 @@ public class TypeFetcherGenerator {
         TableRef parentTable = type instanceof GraphitronType.TableBackedType tbt ? tbt.table() : null;
         GraphitronType.ResultType resultType = type instanceof GraphitronType.ResultType rt ? rt : null;
         return generateTypeSpec(typeName, parentTable, resultType, fields, assembled, outputPackage, schema,
-            dualWiring, launchers, routineWrites, rootFrames, errorChannels, outboxes, recordAccessors,
+            launchers, routineWrites, rootFrames, errorChannels, outboxes, recordAccessors,
             services, childLoads, sessionUnits, connectionKeyShape, constructs, nestingFetchers, heldReads);
-    }
-
-    /**
-     * The reified source-shape dispatch method for a coordinate whose shape set is the dual
-     * {@code {generic Record, class-backed accessor}}, or {@code null} when single-reach (the caller
-     * falls back to {@link FetcherEmitter#bind}). Pairs the accessor arm ({@code field}) with the nesting
-     * arm's {@code ColumnBackedField} from {@code dualWiring}, via the same {@link FetcherEmitter#bindDualShape}
-     * call {@code FetcherRegistrationsEmitter} uses, so the emitted method and the reference agree.
-     */
-    private static FetcherEmitter.FetcherBinding dualShapeBinding(GraphitronSchema schema, String typeName,
-            GraphitronField field, ClassName fetchersClass, GraphitronType.ResultType resultType,
-            String outputPackage, ChildField.NestingField dualWiring) {
-        if (dualWiring == null || resultType == null || schema == null
-                || !no.sikt.graphitron.rewrite.model.ReachableSourceShape.requiresDispatch(
-                    schema.reachableSourceShapes(typeName, field.name()))) {
-            return null;
-        }
-        ChildField columnArm = null;
-        for (var f : dualWiring.nestedFields()) {
-            if ((f instanceof ChildField.ColumnBackedField || f instanceof ChildField.PivotSlotField)
-                    && f.name().equals(field.name())) {
-                columnArm = f;
-                break;
-            }
-        }
-        if (columnArm == null) {
-            return null;
-        }
-        return FetcherEmitter.bindDualShape(field, columnArm, fetchersClass,
-            dualWiring.returnType().table(), resultType, outputPackage);
     }
 
     // Fetcher-specific constants (cross-generator constants come from GeneratorUtils via static import)
@@ -348,8 +286,6 @@ public class TypeFetcherGenerator {
         MutationField.MutationRoutineWriteRecordField.class,
         ChildField.BatchedTableField.class,
         ChildField.BatchedPivotField.class,
-        ChildField.RecordReadField.class,
-        ChildField.RecordCompositeField.class,
         ChildField.SingleRecordIdField.class,
         QueryField.QueryTableInterfaceField.class,
         ChildField.TableInterfaceField.class,
@@ -443,7 +379,6 @@ public class TypeFetcherGenerator {
             graphql.schema.GraphQLSchema assembled,
             String outputPackage) {
         return generateTypeSpec(typeName, parentTable, resultType, fields, assembled, outputPackage, null,
-            null,
             no.sikt.graphitron.plan.LauncherCommands.produceWithoutSchema(fields, outputPackage,
                 no.sikt.graphitron.command.CarrierDsl.ENV_ACQUIRED),
             // Empty, and that is the overload's shape rather than a gap: the routine-write rows
@@ -462,7 +397,6 @@ public class TypeFetcherGenerator {
             GraphitronType.ResultType resultType, List<GraphitronField> fields,
             String outputPackage, no.sikt.graphitron.emit.ErrorChannelRelation errorChannels) {
         return generateTypeSpec(typeName, parentTable, resultType, fields, null, outputPackage, null,
-            null,
             no.sikt.graphitron.plan.LauncherCommands.produceWithoutSchema(fields, outputPackage,
                 no.sikt.graphitron.command.CarrierDsl.ENV_ACQUIRED),
             no.sikt.graphitron.emit.RoutineWriteQuery.Rows.empty(),
@@ -484,11 +418,10 @@ public class TypeFetcherGenerator {
             graphql.schema.GraphQLSchema assembled,
             String outputPackage,
             GraphitronSchema graphitronSchema,
-            ChildField.NestingField dualWiring,
             no.sikt.graphitron.plan.LauncherRelation launchers,
             no.sikt.graphitron.emit.RoutineWriteQuery.Rows routineWrites) {
         return generateTypeSpec(typeName, parentTable, resultType, fields, assembled, outputPackage,
-            graphitronSchema, dualWiring, launchers, routineWrites,
+            graphitronSchema, launchers, routineWrites,
             no.sikt.graphitron.emit.ErrorChannelRelation.empty());
     }
 
@@ -497,12 +430,11 @@ public class TypeFetcherGenerator {
             graphql.schema.GraphQLSchema assembled,
             String outputPackage,
             GraphitronSchema graphitronSchema,
-            ChildField.NestingField dualWiring,
             no.sikt.graphitron.plan.LauncherRelation launchers,
             no.sikt.graphitron.emit.RoutineWriteQuery.Rows routineWrites,
             no.sikt.graphitron.emit.ErrorChannelRelation errorChannels) {
         return generateTypeSpec(typeName, parentTable, resultType, fields, assembled, outputPackage,
-            graphitronSchema, dualWiring, launchers, routineWrites, errorChannels,
+            graphitronSchema, launchers, routineWrites, errorChannels,
             no.sikt.graphitron.emit.OutboxQuery.Rows.empty(),
             no.sikt.graphitron.emit.RecordAccessorQuery.Rows.empty(),
             no.sikt.graphitron.emit.ServiceEmission.none());
@@ -520,7 +452,6 @@ public class TypeFetcherGenerator {
             graphql.schema.GraphQLSchema assembled,
             String outputPackage,
             GraphitronSchema graphitronSchema,
-            ChildField.NestingField dualWiring,
             no.sikt.graphitron.plan.LauncherRelation launchers,
             no.sikt.graphitron.emit.RoutineWriteQuery.Rows routineWrites,
             no.sikt.graphitron.emit.ErrorChannelRelation errorChannels,
@@ -528,7 +459,7 @@ public class TypeFetcherGenerator {
             no.sikt.graphitron.emit.RecordAccessorQuery.Rows recordAccessors,
             no.sikt.graphitron.emit.ServiceEmission services) {
         return generateTypeSpec(typeName, parentTable, resultType, fields, assembled, outputPackage,
-            graphitronSchema, dualWiring, launchers, routineWrites, no.sikt.graphitron.emit.RootFrame.Rows.empty(),
+            graphitronSchema, launchers, routineWrites, no.sikt.graphitron.emit.RootFrame.Rows.empty(),
             errorChannels, outboxes, recordAccessors, services, no.sikt.graphitron.emit.ChildLoadQuery.Loads.none(),
             java.util.Set.of(), no.sikt.graphitron.emit.ConnectionKeyShape.none(), no.sikt.graphitron.emit.ConstructEmission.none(),
             no.sikt.graphitron.emit.NestingFetchers.none(), no.sikt.graphitron.emit.HeldReadQuery.Rows.none());
@@ -545,7 +476,6 @@ public class TypeFetcherGenerator {
             graphql.schema.GraphQLSchema assembled,
             String outputPackage,
             GraphitronSchema graphitronSchema,
-            ChildField.NestingField dualWiring,
             no.sikt.graphitron.plan.LauncherRelation launchers,
             no.sikt.graphitron.emit.RoutineWriteQuery.Rows routineWrites,
             no.sikt.graphitron.emit.RootFrame.Rows rootFrames,
@@ -796,11 +726,6 @@ public class TypeFetcherGenerator {
                     "Graphitron generator bug (batched pivot child dispatch): " + f.qualifiedName()
                     + " reaches the schema walk; the store loads every @splitQuery @pivot, whose path is one"
                     + " foreign key hop the store refuses any other shape of");
-                case ChildField.RecordReadField ignored         -> { /* locator read reified by FetcherEmitter.bind, collected below */ }
-                // The @service record-composite carrier's data field: the Outcome/source
-                // narrowing + verbatim projection of the producer's composite record(s) is reified by
-                // FetcherEmitter.bind into a named (DataFetchingEnvironment env) method, collected below.
-                case ChildField.RecordCompositeField ignored    -> { /* source passthrough reified by FetcherEmitter.bind, collected below */ }
                 case ChildField.ComputedField ignored           -> { /* alias-pickup read reified by FetcherEmitter.bind; projected via the type's $project unit */ }
                 case ChildField.ErrorsField ignored             -> { /* the Outcome's error arm, reified by FetcherEmitter.bind */ }
                 // Cannot occur — filtered by generateForType before dispatch
@@ -810,19 +735,11 @@ public class TypeFetcherGenerator {
                     throw new AssertionError(field.getClass().getSimpleName() + " in type dispatch: "
                         + field.qualifiedName());
             }
-            // Reify the inline / light reads onto this class. A dual-shape coordinate (reached both as a
-            // nesting projection and a class-backed accessor) reifies the source-shape dispatch method,
-            // paired 1:1 with the reference FetcherRegistrationsEmitter emits from the same bindDualShape
-            // call; every other coordinate reifies through bind(), which returns Reified for exactly the
-            // variants the switch above handles with a no-method arm (column reads, source passthroughs,
-            // the errors transports, the single-record carriers) and Inline for the method-backed ones,
-            // so there is no double-emission.
-            var binding = dualShapeBinding(graphitronSchema, typeName, field, reifiedFetchersClass,
-                resultType, outputPackage, dualWiring);
-            if (binding == null) {
-                binding = FetcherEmitter.bind(graphitronSchema, field, reifiedFetchersClass, parentTable, resultType,
-                    outputPackage, parentSource);
-            }
+            // Reify the inline / light reads onto this class: bind() returns Reified for exactly the
+            // variants the switch above handles with a no-method arm (column reads, the errors
+            // transports, the single-record carriers) and Inline for the method-backed ones, so there is
+            // no double-emission.
+            var binding = FetcherEmitter.bind(field, reifiedFetchersClass, parentTable, outputPackage);
             if (binding instanceof FetcherEmitter.FetcherBinding.Reified reified) {
                 builder.addMethod(reified.method());
             }

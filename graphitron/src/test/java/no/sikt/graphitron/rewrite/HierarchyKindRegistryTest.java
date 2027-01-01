@@ -1,7 +1,6 @@
 package no.sikt.graphitron.rewrite;
 
 import no.sikt.graphitron.rewrite.model.AccessorProbe;
-import no.sikt.graphitron.rewrite.model.AccessorResolution;
 import no.sikt.graphitron.rewrite.model.BodyParam;
 import no.sikt.graphitron.rewrite.model.CallSiteCompaction;
 import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
@@ -45,7 +44,6 @@ import no.sikt.graphitron.rewrite.model.Target;
 import no.sikt.graphitron.rewrite.model.TargetShape;
 import no.sikt.graphitron.rewrite.model.TenantBinding;
 import no.sikt.graphitron.rewrite.model.TenantScopes;
-import no.sikt.graphitron.rewrite.model.ValueLocator;
 import no.sikt.graphitron.rewrite.model.WhereFilter;
 import no.sikt.graphitron.model.diagnostics.WireCoercionError;
 import no.sikt.graphitron.rewrite.test.tier.UnitTier;
@@ -179,10 +177,8 @@ class HierarchyKindRegistryTest {
         // declaring type is a nesting edge target, resolved beside the owner verdict.
         Map.entry(no.sikt.graphitron.rewrite.model.AliasScope.class, HierarchyKind.RESOLVED_VIEW),
         Map.entry(MethodRef.class, HierarchyKind.RESOLVED_VIEW),
-        Map.entry(AccessorResolution.class, HierarchyKind.RESOLVED_VIEW),
         Map.entry(KeyAlternative.class, HierarchyKind.RESOLVED_VIEW),
         Map.entry(ReturnTypeRef.class, HierarchyKind.RESOLVED_VIEW),
-        Map.entry(ValueLocator.class, HierarchyKind.RESOLVED_VIEW),
         Map.entry(InputColumnBinding.class, HierarchyKind.RESOLVED_VIEW),
         Map.entry(InputColumnBindingGroup.class, HierarchyKind.RESOLVED_VIEW),
         Map.entry(DomainReturnType.class, HierarchyKind.RESOLVED_VIEW),
@@ -281,7 +277,7 @@ class HierarchyKindRegistryTest {
             .isEmpty();
         assertThat(discovered.size())
             .as("hierarchies discovered (scan must not be vacuous)")
-            .isGreaterThan(60);
+            .isGreaterThan(50);
     }
 
     @Test

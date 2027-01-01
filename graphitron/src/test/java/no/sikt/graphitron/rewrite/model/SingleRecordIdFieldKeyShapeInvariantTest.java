@@ -21,9 +21,7 @@ import no.sikt.graphitron.model.jooq.TableRef;
  * the two facts share no key-level carrier — so the coupling is re-asserted where they join,
  * {@link ChildField.SingleRecordIdField}'s compact constructor, which requires the typed
  * {@code Wrap.TableRecord} <em>unconditionally</em> (strictly stronger than the retired
- * conditional: this leaf is the only envelope-bearing typed-record read, and its sibling
- * envelope carrier {@link ChildField.RecordCompositeField} is a composite passthrough that
- * holds no key at all).
+ * conditional: this leaf is the only envelope-bearing typed-record read).
  */
 @UnitTier
 class SingleRecordIdFieldKeyShapeInvariantTest {

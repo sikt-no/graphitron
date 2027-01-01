@@ -179,9 +179,6 @@ class RejectionResidueCoverageTest {
             return new Rejection.AuthorError.UnknownName(
                 "summary", Rejection.AttemptKind.COLUMN, "attempt", List.of("candidate"));
         }
-        if (permit == Rejection.AuthorError.AccessorMismatch.class) {
-            return new Rejection.AuthorError.AccessorMismatch("reason");
-        }
         if (permit == Rejection.AuthorError.RecordBindingMultiProducer.class) {
             return new Rejection.AuthorError.RecordBindingMultiProducer(
                 "FilmDetails",

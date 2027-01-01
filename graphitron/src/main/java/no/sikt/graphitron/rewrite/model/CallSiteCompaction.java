@@ -7,13 +7,9 @@ package no.sikt.graphitron.rewrite.model;
  * typed Java value at the call site; compaction writes a typed Java value back into a wire value
  * at the read. Both classify exhaustively at the parse boundary.
  *
- * <p>Carried by every output carrier that produces the field's value itself, which is two
- * families rather than one. The column-backed carriers ({@link ChildField.ColumnBackedField},
- * {@link ChildField.ColumnBackedReferenceField}) have the whole key tuple in scope and wrap it at
- * the SELECT-side projection. {@link ChildField.RecordReadField} is not column-backed at all: its
- * value arrives through one read, so an encode there applies to what the read yielded and the
- * carrier is admissible only for a node type whose key is a single column. That arity demand is a
- * fact about the read and is stated where the resolution is, not here.
+ * <p>Carried by the output carriers that produce the field's value themselves, the column-backed
+ * ones ({@link ChildField.ColumnBackedField}, {@link ChildField.ColumnBackedReferenceField}),
+ * which have the whole key tuple in scope and wrap it at the SELECT-side projection.
  *
  * <ul>
  *   <li>{@link Direct} — plain SELECT-term projection. The column's value is the field's value;

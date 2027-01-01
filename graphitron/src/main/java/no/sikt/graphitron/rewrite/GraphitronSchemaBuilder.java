@@ -505,11 +505,6 @@ public class GraphitronSchemaBuilder {
         var classifiedFields = ctx.fieldRegistry.entries();
         Map<String, EntityResolution> entitiesByType =
             EntityResolutionBuilder.build(ctx.typeRegistry, classifiedFields, rebuiltAssembled);
-        // The reachable-source-shape fold: per-coordinate source-shape union for every type
-        // reached through more than one source shape (a directiveless type reached both as a
-        // nesting projection and as a producer-backed result). Pure fold over the classified
-        // types and fields; the dispatch emitter and the validator's shape-set rule read one fact.
-        var reachableSourceShapes = MixedSourceReachIndex.compute(ctx.types, classifiedFields);
         // The minted operation member relation: the post-walk join of the gathered trigger
         // slots with the shape facts, the production GraphitronSchema.operationMembersOf reads.
         // Computed over the pre-rewrite schema's definition nodes, the same artifact the
@@ -540,7 +535,7 @@ public class GraphitronSchemaBuilder {
         NodeIdDecodeNotReached.sweep(ctx.schema, ctx.fieldRegistry, ctx.decodeLedger());
         var model = new GraphitronSchema(
             ctx.types, Collections.unmodifiableMap(classifiedFields), entitiesByType, ctx.warnings(),
-            ctx.diagnostics(), reachableSourceShapes, ctx.tenantScopes, tenantBindings,
+            ctx.diagnostics(), ctx.tenantScopes, tenantBindings,
             connectionSynthesis, operationMembers, deliveryFacts, ctx.contextKeys);
         return new BuildResult(model, rebuiltAssembled);
     }
@@ -669,7 +664,6 @@ public class GraphitronSchemaBuilder {
         // payload only the store's inserts, updates and deletes return) is a directiveless
         // nesting target and was skipped above; graphql-java's never-traverse-unproduced-fields
         // guarantee makes the missing entries structurally safe.
-        Class<?> parentBackingClass = typeBuilder.recordBackingClasses().get(objType.getName());
         objType.getFieldDefinitions().forEach(fieldDef -> {
             // Land the producer-backed single-record carrier verdict at the producing edge,
             // before the field's own classification: the field's resolveReturnType then sees the
@@ -677,7 +671,7 @@ public class GraphitronSchemaBuilder {
             // carrier's own later visit reads the verdict as its parentType. See
             // registerProducerBackedCarrier for the order-independence and idempotency argument.
             registerProducerBackedCarrier(ctx, typeBuilder, BuildContext.baseTypeName(fieldDef));
-            var classified = fieldBuilder.classifyField(fieldDef, objType.getName(), parentType, parentBackingClass);
+            var classified = fieldBuilder.classifyField(fieldDef, objType.getName(), parentType);
             ctx.fieldRegistry.classify(
                 FieldCoordinates.coordinates(objType.getName(), fieldDef.getName()), classified);
             // A NestingField built here establishes its target (and any deeper nested targets)
@@ -1017,9 +1011,9 @@ public class GraphitronSchemaBuilder {
             // Mixed-source reach: a type embedded as a nesting projection of a @table parent (a nesting
             // producer putting a generic jOOQ Record at env.getSource()) and also read through a class-
             // backed producer (an accessor producer putting the backing object there) legitimately
-            // disagrees on the domain type. The per-coordinate source-shape dispatch handles both shapes,
-            // so this is not a conflict; the unsupported jOOQ-record-carrier + nesting combination is
-            // rejected separately by the validator's shape-set rule over the same reified fact.
+            // disagrees on the domain type. The store's held reads tell the two shapes apart, so this is
+            // not a conflict; a jOOQ record handed over beside a nesting is the store's
+            // RESULT_SHAPES_CONFLICT.
             if (isSupportedMixedSourceReach(ctx, sdlReturn)) continue;
 
             throw new IllegalStateException("type '" + sdlReturn + "' is handed over as " + byDomain
@@ -1032,10 +1026,11 @@ public class GraphitronSchemaBuilder {
      * True when {@code typeName} is the supported mixed-source dual reach: a class-backed
      * {@link GraphitronType.ResultType} ({@code JavaRecordType} / {@code PojoResultType}) that is also
      * embedded as a {@code NestingField} projection of a {@code @table} parent. Such a type is reached
-     * through both a generic jOOQ {@code Record} source and its backing object; the per-coordinate
-     * source-shape dispatch serves both, so a {@link DomainReturnType} disagreement between the two
-     * producers is expected rather than a conflict. The jOOQ-record-carrier variant is deliberately not
-     * matched here (it is not class-backed), so it still reaches the validator's shape-set rejection.
+     * through both a generic jOOQ {@code Record} source and its backing object; the store's held reads
+     * ({@link no.sikt.graphitron.emit.HeldReadQuery}) serve both, so a {@link DomainReturnType}
+     * disagreement between the two producers is expected rather than a conflict. The jOOQ-record-carrier
+     * variant is not matched here, being no class-backed type: the store refuses it as
+     * RESULT_SHAPES_CONFLICT.
      */
     private static boolean isSupportedMixedSourceReach(BuildContext ctx, String typeName) {
         var type = ctx.types.get(typeName);

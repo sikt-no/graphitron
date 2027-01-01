@@ -249,13 +249,16 @@ class ClassifiedDslTest {
             targetShapes.add(row.targetShape());
         }
 
-        // Target wrapper and shape arms are fully exercised (no declared gaps).
+        // Every Target wrapper and shape arm is exercised but Field, a pivot slot's alone: a slot is
+        // no coordinate of its own, the pivot holding it, and PivotClassificationTest classifies it.
         assertThat(targetWrappers)
             .as("every Target wrapper arm must be exercised by the corpus")
             .containsExactlyInAnyOrderElementsOf(ClassifiedHarness.targetWrapperArmSimpleNames());
+        var coordinateShapes = new HashSet<>(ClassifiedHarness.targetShapeArmSimpleNames());
+        assertThat(coordinateShapes.remove("Field")).isTrue();
         assertThat(targetShapes)
-            .as("every TargetShape arm must be exercised by the corpus")
-            .containsExactlyInAnyOrderElementsOf(ClassifiedHarness.targetShapeArmSimpleNames());
+            .as("every TargetShape arm a coordinate has must be exercised by the corpus")
+            .containsExactlyInAnyOrderElementsOf(coordinateShapes);
 
         // Both source shapes are exercised on child fields.
         assertThat(sourceShapes)

@@ -45,9 +45,6 @@ public final class DummyService {
     public static DummyFetcherFixtures.FilmStatsRecord makeFilmStatsRecord() { return unused(); }
     public static DummyFetcherFixtures.FilmDetailsRecord makeFilmDetailsRecord() { return unused(); }
     public static DummyFetcherFixtures.DetailsProps makeDetailsProps() { return unused(); }
-    public static DummyFetcherFixtures.FilmDetailsRating makeFilmDetailsRating() { return unused(); }
-    public static DummyFetcherFixtures.FilmKeyHolder makeFilmKeyHolder() { return unused(); }
-    public static DummyFetcherFixtures.FilmRecordHolder makeFilmRecordHolder() { return unused(); }
 
     // ===== AccessorPayloads.* =====
     public static AccessorPayloads.ListPayload makeAccessorListPayload() { return unused(); }
@@ -66,12 +63,6 @@ public final class DummyService {
 
     // ===== R441EventAccessorPayloads.* (multischema typed-accessor / qualified @table match) =====
     public static R441EventAccessorPayloads.SchemaBEventsPayload makeR441SchemaBEventsPayload() { return unused(); }
-
-    // ===== R88AccessorFixtures.* (method name = "r88" + fixture simple name) =====
-    public static R88AccessorFixtures.ReturnTypeMismatchPojo r88ReturnTypeMismatchPojo() { return unused(); }
-    public static R88AccessorFixtures.ArgumentBearingPojo r88ArgumentBearingPojo() { return unused(); }
-    public static R88AccessorFixtures.FullEnvPojo r88FullEnvPojo() { return unused(); }
-    public static R88AccessorFixtures.CollectionScalarMismatchRecord r88CollectionScalarMismatchRecord() { return unused(); }
 
     // ===== R461AccessorFixtures.* (walk-grounding parents; method name = "r461" + fixture simple name) =====
     public static R461AccessorFixtures.PerArgParent r461PerArgParent() { return unused(); }

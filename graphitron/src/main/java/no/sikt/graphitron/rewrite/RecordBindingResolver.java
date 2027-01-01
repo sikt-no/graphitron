@@ -85,8 +85,7 @@ final class RecordBindingResolver {
     /**
      * Dedicated map for {@link ProducerBinding.ServiceEmitted} observations from
      * {@code @service} mutation fields with payload-returning shapes. A dedicated axis (not
-     * result/input) so the record-binding fold and the {@code recordBackingClasses} pump in
-     * {@link TypeBuilder#prepareForWalk()} ignore it.
+     * result/input) so the record-binding fold ignores it.
      */
     private final Map<String, ProducerBinding.ServiceEmitted> serviceEmittedMemo = new LinkedHashMap<>();
 
@@ -986,8 +985,7 @@ final class RecordBindingResolver {
 
     /**
      * The accessor base name the probe resolves against: the {@code @field(name:)} override when the
-     * field carries it, else the raw SDL field name. Single-sourced with the emission side, which
-     * resolves the same override before calling {@link ClassAccessorResolver#resolve}.
+     * field carries it, else the raw SDL field name.
      */
     private static String accessorBaseName(String rawFieldName, GraphQLDirectiveContainer field) {
         if (field.hasAppliedDirective(DIR_FIELD)) {
@@ -997,12 +995,12 @@ final class RecordBindingResolver {
     }
 
     /**
-     * The probe's {@link ClassAccessorResolver.ParamShape} for a result field: one {@link
+     * The probe's {@link ClassAccessorResolver.PerArgument} for a result field: one {@link
      * ClassAccessorResolver.ArgShape} per SDL argument in declared order. The argument's Java type is
      * resolved by the phase-safe mapper ({@link #phaseSafeArgType}); arity is authoritative,
      * per-arg type assignability is best-effort at this phase.
      */
-    private static ClassAccessorResolver.ParamShape paramShapeFor(GraphQLFieldDefinition field) {
+    private static ClassAccessorResolver.PerArgument paramShapeFor(GraphQLFieldDefinition field) {
         var args = field.getArguments();
         if (args.isEmpty()) return new ClassAccessorResolver.PerArgument(List.of());
         var shapes = new ArrayList<ClassAccessorResolver.ArgShape>(args.size());

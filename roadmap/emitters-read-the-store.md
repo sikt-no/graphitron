@@ -2470,9 +2470,10 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       once the root reads the store's names; TB:936, 948 and 972, raised only where no field reaches
       the interface, are deleted; and a stored "not supported yet" stands for a nested type whose
       field reads or leads differently under two tables (V:924, V:1011) and for `@pivot` over a type
-      a `@routine` also returns (FB:875), support for them coming in landing 5. Not ruled: whether a
-      member without `@table` is refused under a field read from tables, for interfaces as for
-      unions (TB:1080). Run through the whole pipeline, no field in the example, the documents or the
+      a `@routine` also returns (FB:875), support for them coming in landing 5. A member without
+      `@table` is refused under a field read from tables, for unions and interfaces alike, `@error`
+      members exempt (TB:1080; Alf, 2027-01-01: "H. Agree"), a defect at the field and not the type,
+      breaking for an interface, for the next landing. Run through the whole pipeline, no field in the example, the documents or the
       walk's tests generates with one, `@error` types are exempt already, and an interface of a table
       and a plain type does generate, its plain member never answered.
       Left, 75, counted again after landing 3 and R876 C's methods, by line at `e75f52ba07` (FB
@@ -2774,66 +2775,61 @@ the store is not, each emitter's query being its own.
     `ServiceEmission.none()`, used by the walk's own tests alone; `ProjectionCommands.ServiceKeys`
     in `plan`, laying a service's key columns in the walk's projection unit, which goes when
     `ProjectionFlip` does; and the node below.
-  * **A field read off what its parent holds is emitted from the store** `open`, held by the
-    sidekick from 2026-12-30. Measured by it on `f87bf1c32` over every generation in the example's
-    test compile: 276 fields under types the walk classifies `ResultType`, the store owning the
-    fetcher of 170 and the walk writing 106, of two kinds only, 99 `RecordReadField` and 7
-    `RecordCompositeField`, reads of what the parent holds with no query; 6 of the 99 are on a type
-    also reached as a nesting. The store states the class per occurrence
-    (`graphitron_occurrence_source_object`), the way of reading (`graphitron_occurrence_reader`) and
-    the members (`code_read_slot`), read in the schema and not run; only `ProjectionQuery` reads
-    `graphitron_occurrence_reader` today. First a measurement that the store answers for all 106,
-    and for enums, node id encoding, `DefaultRead` and the error channel's arm; what is missing is a
-    fact a stage writes, not something the emitter derives. Then a query and an emitter of its own
-    beside `HandedChildQuery`, which reads another shape and is the R1228 session's, coverage stated
-    to `FetcherOwnership`; and when all 106 are over, `recordReadBinding`, `inlineSuccessReturn` and
-    the two leaves are deleted. Nothing is added to `plan`. Measured on `d3e922cc8` over every fact
-    scenario and the example, accepted schemas only. Of the 106: 78 have the source `OBJECT` alone,
-    the 72 `RecordReadField` each with the class and one member in `code_read_slot`, the 6
-    `RecordCompositeField` with no member and a `graphitron_accessor_path`, not yet checked to be
-    without steps; 17 have the source `TABLE` alone, 16 with their column in
-    `graphitron_occurrence_column` and one a pass-through (`FilmBox.details`); 6 have both, the ones
-    on a type also nested, taken last and with word to the R1228 session; and 5 lack a source at one
-    occurrence or more (`Query.filmKeySummaries.film.filmRef` and `title`,
-    `Query.enumLiteralShelves.film.filmId`, `rating` and `ratingId`), all one shape, a jOOQ record
-    that is a member of an object, where `graphitron_occurrence_reader` has a row and source and
-    column are missing: one fact, written by the stage. `graphitron_scalar_enum_literal` is there
-    and read by `ConstructEmission`, `graphitron_occurrence_node_id` has the row for the one node id
-    field, `DefaultRead` does not occur under a `ResultType` here, and `graphitron_errors_field`
-    tells the error channel's arm apart. Outside the 106, `RecordReadField` is also the leaf of
-    fields on `@error` types, 122 of them and always `DefaultRead`, read by
-    `GraphitronSchema.errorFieldReads`; they go over before the leaf can be deleted, as a part of
-    this node. The order, a landing each, the walk's arms going as they fall out of use: the source
-    `OBJECT`; the missing fact and the source `TABLE`; `@error`; the six on nested types; the leaves
-    deleted. Parts 1 and 2 are in (`51daf1bce`, `d0eeb16a1`, `d003406fd`): `HeldReadQuery` and
-    `HeldReadEmitter` render a field read off what its parent holds, an object's member, a handed
-    record's column or its own node id, or what is held itself where it passes through.
-    `graphitron_occurrence_column_read` states once per occurrence what a column passes through
-    (`VALUE`, `DATABASE_LITERAL`, `KNOWN_NAME`); `EnumLiteralQuery` and `VoucherIssueQuery` read it,
-    and `ConstructEmission` still reads `graphitron_scalar_enum_literal`, asking per component class
-    of a constructor and not per column occurrence, a grain the new fact does not have. Where a
-    field's occurrences read differently, the fetcher finds the occurrence it was reached through.
-    Nothing was added to `plan`. Part 3 and the member defect land with this text. `ErrorFieldQuery` and `ErrorTypeEmitter` render an `@error` type's
-    fetchers class and its registrations, every field a method of the class; the walk's leaf for
-    those fields, `ErrorFieldRead`, `errorFieldReads` and the accessor overrides are deleted, and
-    `ERROR_FIELD_UNREADABLE` refuses a field of an object type no `@construct` builds. The plan's
-    `ErrorFetchersUnit` stays and says which `@error` types get a class, off the walk's reach, which
-    is wider than `graphitron_type_schema_reach`: a type behind a key no router enters
-    (`error-type-behind-an-unresolvable-key`). `MEMBER_TYPE_DISAGREES`, new, and
-    `LIST_OVER_ONE_VALUE`, wider, are raised at `occurrence-values` for a member whose type does not
-    fit its field, so `accessorMismatch` goes with the leaves. Two disagreements left standing, both
-    ruled for the wider reading (Alf, at "Each group of gaps gets its stored defect"): the walk takes a `List` alone under a list field and no `Optional` of an
-    object, where the store takes a set, an array, any `Iterable` and that `Optional`; and the store
-    refuses, `SERVICE_RETURN_MISMATCH`, a payload right under a `@service` encoding a member's key as
-    a node id, which the walk reads. Not judged by the store yet: a `@nodeId` reading a handed
-    record's column of another class than the key's. Open: types read both off a row and off a
-    value handed over, waiting on the R1228 session's swap; getters taking arguments or the
-    environment, waiting on code capture, R876 C's; then the leaves deleted. The store accepts a
-    plain type nested two steps down in records handed over and the walk refuses it (`undecided/nested-in-records-of-two-tables`). From the architect:
-    `HeldReadQuery` and `HandedChildQuery` each settle that a node id is the record's own and divide
-    the fields between them with nothing stored stating the division; it becomes one stored fact per
-    occurrence, written by the sidekick, `HandedChildQuery` reading it once the R1228 session's swap
-    is in.
+  * **A field read off what its parent holds is emitted from the store** `done`. `HeldReadQuery` and
+    `HeldReadEmitter` render every such field: an object's member, a getter taking the field's
+    arguments, the object itself where it passes through, a handed record's column, its own node id
+    or that of the node its foreign key names, the node ids and the errors of everything a producer
+    hands over, and a value a jOOQ record of no table holds under the field's name. The walk's
+    leaves `RecordReadField` and `RecordCompositeField` are deleted, with `recordReadBinding`,
+    `inlineSuccessReturn`, `accessorMismatch`, `MixedSourceReachIndex`, `ReachableSourceShape`,
+    `ValueLocator`, `AccessorResolution` and the walk's half of a getter taking the environment,
+    which the store refuses on every route, `DATA_FETCHING_ENVIRONMENT_PARAMETER`. Nothing was added
+    to `plan`. Measured before the last part, over the example and every fact scenario: the walk
+    wrote eleven fields, six on a type reached both off a row and off an object, four read by a
+    getter with arguments, and one behind a key no router enters. `graphitron_occurrence_held_read`
+    states once per occurrence what answers it (`MEMBER`, `GETTER`, `OBJECT`, `NAME`, `COLUMN`,
+    `NODE_ID`, `RECORD`, `HANDED_NODE_ID`, `ERRORS`), and a field's one fetcher serves every row, by
+    `OccurrenceDispatch` where they differ: a type a `@service` returns may be held by another
+    object too. `HandedChildQuery` and `HandedChildEmitter`, which rendered the last two kinds and
+    hid the other occurrences' reads, are folded in and gone. `graphitron_occurrence_held_value`
+    states what a member or a getter delivers, its class, its elements' and whether one or many, and
+    one rule judges both, with every supertype of the class in `graphitron_held_class_supertype`.
+    Those end at the classes the classpath gives: of Java's own only the throwables are captured, so
+    a `LocalDate` under a scalar of `Temporal` is refused, and lifting that takes capturing the
+    headers of the platform's other classes. Handed is told from selected by
+    `graphitron_occurrence_source_table.basis`, which the child loads and the held reads both ask
+    about the table and not about the reader. `graphitron_field_getter` states which getter takes a
+    field's arguments before the types backed through it are, so a field of the object such a getter
+    returns is judged on that object. An errors field below what a producer hands over is a member
+    as any other is, a table jOOQ generated no record class for no longer claims every
+    `org.jooq.Record` a service answers, and what a handed record alone cannot answer, a value or an
+    id down a path, is refused, `SCALAR_PATH` and `HANDED_ID_OVER_PATH_UNSUPPORTED`, where the
+    generated read asked the record for a column it does not have. A `@field(name:)` beside a
+    `@nodeId` on an output field is refused, `NODE_ID_WITH_FIELD_NAME` (Alf, 2027-01-01: "Agree", on
+    refusing it where the name is ignored), wherever the id is encoded from a row or a
+    `@construct`'s slots; on an object of another class, and on a record of no table, the name is
+    what gives the value and stays. Such a record, one level down from what a `@service` returns,
+    answers its id from the one value it holds under the field's bound name,
+    `record.get(DSL.field(DSL.name("film_id")))`, cast to the class of the node's one key column and
+    encoded, a null answering null; a key of several columns is refused, `MEMBER_TYPE_DISAGREES`.
+    Nothing checks the value's class before the request: the store knows none for it, and a wrong
+    one fails in the cast. Right under the `@service` the same id is refused still, and is to be
+    accepted (Alf, 2027-01-01: "Agree"). Two disagreements stand, both ruled for the wider reading
+    (Alf, at "Each group of gaps gets its stored defect"): the walk took a `List` alone under a list
+    field and no `Optional` of an object, where the store takes a set, an array, any `Iterable` and
+    that `Optional`; and the store refuses, `SERVICE_RETURN_MISMATCH`, a payload right under a
+    `@service` encoding a member's key as a node id. The plan's `ErrorFetchersUnit` stays and says
+    which `@error` types get a class, off the walk's reach, which is wider than
+    `graphitron_type_schema_reach`. Left, read by the architect and not run, both taken first in the
+    next landing of gaps: a type a `@service` returns and an object holds too, which also holds
+    itself, has no occurrence below the field closing the cycle, so its `errors` there finds no arm
+    and throws per request, where it answered `null`; and a `@nodeId(typeId:, keyColumns:)` of another
+    subgraph's node on a handed record of a type with no `@table` gets neither a read nor a defect,
+    `NODE_ID_FOREIGN_NOT_ROW_FIELD` standing aside for a table handed as for one selected, where the
+    build stopped on a throw. Ruled by Alf, 2027-01-01, and to be built there too: a getter's
+    parameter taking an input object as a `Map` is refused ("Agree"), as `INPUT_AS_MAP` refuses it
+    for `@service` and `@condition`; a field of a `@table` type read by a getter with arguments stays
+    refused ("Ok").
   * **The walk's record bindings are the store's type backings** `open`, held by the sidekick from
     2026-12-30. Charted that day, read in the code and not run. `TypeBuilder` alone calls
     `RecordBindingResolver`, some 1090 lines, and takes five answers of it: the class behind a type
@@ -2922,7 +2918,7 @@ the store is not, each emitter's query being its own.
       `NODE_ID_TARGET_AMBIGUOUS` with none or several. A path that ends nowhere draws only its own
       defect, and a path inherited from an interface `NO_ROUTE_TO_TARGET`.
     * **A payload id over a foreign key is delivered** `open`. Ruled 2026-12-15 (Alf) that a
-      foreign-key reference stays allowed, but no emitter delivers it: `HandedChildQuery.fields`
+      foreign-key reference stays allowed, but no emitter delivers it: `HeldReadQuery`
       takes an id only where the node lies over the handed rows' own table, so without a refusal the
       field answers `null` with no error. Deferred meanwhile as `HANDED_ID_OVER_PATH_UNSUPPORTED`
       for `INSERT`, `UPDATE` and `DELETE` (Alf, 2026-12-28: "Ja, vi legger inn unsupported enn så

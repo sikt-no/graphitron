@@ -17,7 +17,6 @@ import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.model.jooq.JooqCatalog;
 import no.sikt.graphitron.model.lint.LintFix;
 import no.sikt.graphitron.model.lint.LintRule;
-import no.sikt.graphitron.rewrite.model.AccessorResolution;
 import no.sikt.graphitron.rewrite.model.AliasOwner;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.ChildField.ColumnBackedField;
@@ -26,9 +25,7 @@ import no.sikt.graphitron.rewrite.model.ChildField.ParticipantColumnReferenceFie
 import no.sikt.graphitron.rewrite.model.ChildField.ComputedField;
 import no.sikt.graphitron.rewrite.model.ChildField.ErrorsField;
 import no.sikt.graphitron.rewrite.model.ChildField.NestingField;
-import no.sikt.graphitron.rewrite.model.ChildField.RecordReadField;
 import no.sikt.graphitron.rewrite.model.SourceShape;
-import no.sikt.graphitron.rewrite.model.ValueLocator;
 import no.sikt.graphitron.rewrite.model.ChildField.TableField;
 import no.sikt.graphitron.rewrite.model.ChildField.TableInterfaceField;
 import no.sikt.graphitron.rewrite.model.AccessorRef;
@@ -644,9 +641,8 @@ class FieldBuilder {
         // target, or a directiveless object that also classifies as a producer-backed ResultType (the
         // mixed-source reach — reached both as this nesting projection and via its producer). For the
         // mixed case the embedding edge builds the NestingField here while the type's own visit registers
-        // the ResultType; the per-coordinate legality of the resulting shape-set union is decided
-        // post-walk over GraphitronSchema.reachableSourceShapes (dispatch vs reject), not here. The
-        // verdict is registry-free, so an edge decides independently of any sibling edge's registration:
+        // the ResultType; which of the two may meet is the store's to say, and its held reads tell them
+        // apart. The verdict is registry-free, so an edge decides independently of any sibling edge's registration:
         // both Film.details and FilmList.details classify FilmDetails the same way without either seeing
         // the other.
         if (ctx.schema.getType(elementTypeName) instanceof GraphQLObjectType graphQLObjectType
@@ -2318,16 +2314,6 @@ class FieldBuilder {
     // ===== Field classification =====
 
     GraphitronField classifyField(GraphQLFieldDefinition fieldDef, String parentTypeName, GraphitronType parentType) {
-        return classifyField(fieldDef, parentTypeName, parentType, null);
-    }
-
-    GraphitronField classifyField(GraphQLFieldDefinition fieldDef, String parentTypeName, GraphitronType parentType,
-            Class<?> parentBackingClass) {
-        return classifyFieldInner(fieldDef, parentTypeName, parentType, parentBackingClass);
-    }
-
-    private GraphitronField classifyFieldInner(GraphQLFieldDefinition fieldDef, String parentTypeName, GraphitronType parentType,
-            Class<?> parentBackingClass) {
         String name = fieldDef.getName();
         SourceLocation location = locationOf(fieldDef);
 
@@ -2423,7 +2409,7 @@ class FieldBuilder {
             return classifyChildFieldOnTableType(fieldDef, parentTypeName, tbt, Set.of());
         }
         if (parentType instanceof ResultType resultType) {
-            return classifyChildFieldOnResultType(fieldDef, parentTypeName, resultType, parentBackingClass);
+            return classifyChildFieldOnResultType(fieldDef, parentTypeName, resultType);
         }
         if (parentType instanceof ErrorType) {
             return new StoreOwnedField(parentTypeName, name, location);
@@ -2870,9 +2856,7 @@ class FieldBuilder {
             return new ErrorsField(parentTypeName, name, location, errorTypes);
         }
         // No producer catches into this type, so the list is the value's own, read like any other.
-        return new ChildField.RecordReadField(parentTypeName, name, location, returnType,
-            new no.sikt.graphitron.rewrite.model.ValueLocator.DefaultRead(name),
-            new no.sikt.graphitron.rewrite.model.CallSiteCompaction.Direct());
+        return new StoreOwnedField(parentTypeName, name, location);
     }
 
     /**
@@ -3153,7 +3137,7 @@ class FieldBuilder {
                     + "." + name + ", which the store refuses as MUTATION_UPSERT before the walk reads it");
             }
             throw new IllegalStateException("@mutation(typeName: " + kind + ") on " + parentTypeName + "." + name
-                + ", which the store owns whole and classifyFieldInner answers before the walk reads it");
+                + ", which the store owns whole and classifyField answers before the walk reads it");
         }
 
         throw new IllegalStateException("mutation field '" + parentTypeName + "." + name + "' carries neither @"
@@ -3264,7 +3248,7 @@ class FieldBuilder {
     }
 
     private GraphitronField classifyChildFieldOnResultType(GraphQLFieldDefinition fieldDef, String parentTypeName,
-            ResultType parentResultType, Class<?> parentBackingClass) {
+            ResultType parentResultType) {
         String name = fieldDef.getName();
         SourceLocation location = locationOf(fieldDef);
 
@@ -3363,43 +3347,10 @@ class FieldBuilder {
             // arms below.
         }
 
-        // The @service record-composite carrier's data field — a source-passthrough projection
-        // of the producer's in-memory composite record(s) (single or list arrival). The parent payload
-        // classifies as a class-backed ResultType (the per-element composite class) via
-        // TypeBuilder.carrierBinding's ClassBacked arm; this field is the carrier's single non-@table
-        // object data field, recognized by the same scanStructuralServiceCarrierPayload RecordElement
-        // Admit the binding consumes (one recognizer, two consumers). Intercepted here, before the
-        // generic object arm below, so the passthrough does not fall through to recordFieldOrUnclassified
-        // — which would reject it for the absence of a same-named accessor on the composite. The
-        // element result type's @field-mapped @table children resolve through the standard
-        // record-backed path; only this data field is the new leaf.
-        if (typeBuilder.carrierBinding(parentTypeName) instanceof TypeBuilder.CarrierBinding.ClassBacked
-                && ctx.scanStructuralServiceCarrierPayload(parentTypeName)
-                    instanceof BuildContext.DmlPayloadScan.Admit compositeAdmit
-                && compositeAdmit.element() instanceof BuildContext.DmlElementKind.RecordElement
-                && compositeAdmit.dataField().getName().equals(name)) {
-            String rawCompositeType = baseTypeName(fieldDef);
-            String compositeElementType = ctx.isConnectionType(rawCompositeType)
-                ? ctx.connectionElementTypeName(rawCompositeType) : rawCompositeType;
-            var compositeReturn = ctx.resolveReturnType(compositeElementType, buildWrapper(fieldDef));
-            if (compositeReturn instanceof ReturnTypeRef.ResultReturnType rrt && rrt.fqClassName() != null) {
-                // The source envelope (DIRECT vs OUTCOME_SUCCESS) is carried on the leaf rather than
-                // recomputed at emit: an errors-bearing carrier routes the producer through the typed
-                // Outcome wrapper, so the passthrough narrows Outcome.Success before projecting.
-                var envelope = carrierPayloadHasErrorsField(parentTypeName)
-                    ? SourceEnvelope.OUTCOME_SUCCESS
-                    : SourceEnvelope.DIRECT;
-                return new ChildField.RecordCompositeField(parentTypeName, name, location, rrt, envelope);
-            }
-        }
-
+        // What a field holds of what its parent was handed, a value of it or the object itself, is the
+        // store's whole.
         if (isScalarOrEnum(fieldDef)) {
-            String columnName = fieldDef.hasAppliedDirective(DIR_FIELD)
-                ? argString(fieldDef, DIR_FIELD, ARG_NAME).orElse(name)
-                : name;
-            return recordReadFieldOrUnclassified(fieldDef, parentTypeName, name, location,
-                ctx.resolveReturnType(baseTypeName(fieldDef), buildWrapper(fieldDef)),
-                columnName, parentResultType, parentBackingClass);
+            return new StoreOwnedField(parentTypeName, name, location);
         }
 
         // Object return type on a result-mapped parent.
@@ -3415,83 +3366,67 @@ class FieldBuilder {
         String parentSqlTableName = parentResultType instanceof GraphitronType.JooqTableRecordType jtr && jtr.table() != null
             ? jtr.table().tableName() : null;
         var resolvedReturnType = ctx.resolveReturnType(elementTypeName, buildWrapper(fieldDef));
-        String targetSqlTableName = resolvedReturnType instanceof ReturnTypeRef.TableBoundReturnType tbt
-            ? tbt.table().tableName() : null;
-        TableRef targetTableRef = resolvedReturnType instanceof ReturnTypeRef.TableBoundReturnType tbt
-            ? tbt.table() : null;
+        if (!(resolvedReturnType instanceof ReturnTypeRef.TableBoundReturnType tb)) {
+            // A single @error element lifts like a union of @error types. Anything else is the store's
+            // whole: an object read off what the parent holds, and a child over participants on tables
+            // of their own, under a record parent as under a table parent.
+            var lift = resolvedReturnType instanceof ReturnTypeRef.ResultReturnType ? null
+                : liftToErrorsField(fieldDef, parentTypeName, resolvedReturnType);
+            return lift != null ? lift : new StoreOwnedField(parentTypeName, name, location);
+        }
         // Parsed as a path off a table's row is: whatever the parent, the path is reached and inferred
         // alike, self-references and primary-key steps included.
-        var objectPath = ctx.parsePath(fieldDef, name, parentSqlTableName, targetSqlTableName, targetTableRef,
+        var objectPath = ctx.parsePath(fieldDef, name, parentSqlTableName, tb.table().tableName(), tb.table(),
             buildWrapper(fieldDef).isList(), /*admitPrimaryKey=*/true, /*inferSelfKey=*/true);
         if (objectPath.hasError()) {
             return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(objectPath.errorMessage()));
         }
-        return switch (resolvedReturnType) {
-            case ReturnTypeRef.TableBoundReturnType tb -> {
-                var components = resolveTableFieldComponents(parentTypeName, fieldDef, tb.table(), elementTypeName,
-                    buildNodeIdArgPlan(fieldDef, tb.table()));
-                if (components instanceof TableFieldComponents.Rejected rj) yield new UnclassifiedField(parentTypeName, name, location, rj.rejection());
-                var tfc = (TableFieldComponents.Ok) components;
-                // A handed table record holds its primary key and nothing else it is sure to, so a
-                // path off it is keyed on that key: the same key the store's lift states for it.
-                // Where the first hop leaves the record by exactly that key and carries no
-                // condition, the hop's own columns are the key and the FK arm below reads them off
-                // the record; otherwise the parent anchors the batch, joined on its key, as a parent
-                // row does under a condition.
-                if (parentResultType instanceof GraphitronType.JooqTableRecordType jtr && jtr.table() != null
-                        && !objectPath.elements().isEmpty()
-                        && objectPath.elements().get(0) instanceof JoinStep.Hop firstHop
-                        && !(firstHop.on() instanceof On.Lateral)
-                        && !leavesByPrimaryKey(firstHop, jtr.table())) {
-                    var anchored = new ParentCorrelation.OnParentJoin(firstHop, jtr.table());
-                    var keyed = deriveSplitQuerySource(anchored, tb.wrapper().isList());
-                    yield new ChildField.BatchedTableField(parentTypeName, name, location, tb, objectPath.elements(),
-                        tfc.filters(), tfc.orderBy(), tfc.pagination(), SourceShape.Record, keyed.sourceKey(),
-                        keyed.lift(), keyed.loaderRegistration(), tfc.lookup(), anchored);
-                }
-                var resolution = resolveRecordParentSource(name, columnName, tb, objectPath.elements(), parentResultType, "BatchedTableField");
-                if (resolution instanceof RecordParentSourceResolution.Rejected rj) {
-                    yield new UnclassifiedField(parentTypeName, name, location, rj.rejection());
-                }
-                var resolved = (RecordParentSourceResolution.Resolved) resolution;
-                var resolvedJoinPath = resolved.joinPath();
-                // The accessor arm resolves to the hop-less OnLiftedSlots correlation with an
-                // empty joinPath; the FK arm derives its correlation from the path.
-                // class-backed-parent carriers: the surface SDL parent type has no @table binding, so
-                // there is no parentTable to anchor a condition-join first hop against. The parent-anchor arm (a condition-join first hop, or any hop-0
-                // filter) is the only one that consults parentTable, and it routes to
-                // AuthorError without one.
-                ParentCorrelation resolvedParentCorrelation;
-                if (resolved.lifted() != null) {
-                    resolvedParentCorrelation = resolved.lifted();
-                } else {
-                    var resolvedPcResolution = ctx.buildParentCorrelation(resolvedJoinPath, /* parentTable= */ null);
-                    if (resolvedPcResolution instanceof BuildContext.ParentCorrelationResolution.AuthorError e) {
-                        yield new UnclassifiedField(parentTypeName, name, location, Rejection.structural(e.message()));
-                    }
-                    resolvedParentCorrelation = ((BuildContext.ParentCorrelationResolution.Resolved) resolvedPcResolution).correlation();
-                }
-                yield new ChildField.BatchedTableField(parentTypeName, name, location, tb, resolvedJoinPath, tfc.filters(), tfc.orderBy(), tfc.pagination(),
-                    SourceShape.Record, resolved.sourceKey(), resolved.lift(), resolved.loaderRegistration(),
-                    tfc.lookup(), resolvedParentCorrelation);
+        var components = resolveTableFieldComponents(parentTypeName, fieldDef, tb.table(), elementTypeName,
+            buildNodeIdArgPlan(fieldDef, tb.table()));
+        if (components instanceof TableFieldComponents.Rejected rj) return new UnclassifiedField(parentTypeName, name, location, rj.rejection());
+        var tfc = (TableFieldComponents.Ok) components;
+        // A handed table record holds its primary key and nothing else it is sure to, so a
+        // path off it is keyed on that key: the same key the store's lift states for it.
+        // Where the first hop leaves the record by exactly that key and carries no
+        // condition, the hop's own columns are the key and the FK arm below reads them off
+        // the record; otherwise the parent anchors the batch, joined on its key, as a parent
+        // row does under a condition.
+        if (parentResultType instanceof GraphitronType.JooqTableRecordType jtr && jtr.table() != null
+                && !objectPath.elements().isEmpty()
+                && objectPath.elements().get(0) instanceof JoinStep.Hop firstHop
+                && !(firstHop.on() instanceof On.Lateral)
+                && !leavesByPrimaryKey(firstHop, jtr.table())) {
+            var anchored = new ParentCorrelation.OnParentJoin(firstHop, jtr.table());
+            var keyed = deriveSplitQuerySource(anchored, tb.wrapper().isList());
+            return new ChildField.BatchedTableField(parentTypeName, name, location, tb, objectPath.elements(),
+                tfc.filters(), tfc.orderBy(), tfc.pagination(), SourceShape.Record, keyed.sourceKey(),
+                keyed.lift(), keyed.loaderRegistration(), tfc.lookup(), anchored);
+        }
+        var resolution = resolveRecordParentSource(name, columnName, tb, objectPath.elements(), parentResultType, "BatchedTableField");
+        if (resolution instanceof RecordParentSourceResolution.Rejected rj) {
+            return new UnclassifiedField(parentTypeName, name, location, rj.rejection());
+        }
+        var resolved = (RecordParentSourceResolution.Resolved) resolution;
+        var resolvedJoinPath = resolved.joinPath();
+        // The accessor arm resolves to the hop-less OnLiftedSlots correlation with an
+        // empty joinPath; the FK arm derives its correlation from the path.
+        // class-backed-parent carriers: the surface SDL parent type has no @table binding, so
+        // there is no parentTable to anchor a condition-join first hop against. The parent-anchor arm (a condition-join first hop, or any hop-0
+        // filter) is the only one that consults parentTable, and it routes to
+        // AuthorError without one.
+        ParentCorrelation resolvedParentCorrelation;
+        if (resolved.lifted() != null) {
+            resolvedParentCorrelation = resolved.lifted();
+        } else {
+            var resolvedPcResolution = ctx.buildParentCorrelation(resolvedJoinPath, /* parentTable= */ null);
+            if (resolvedPcResolution instanceof BuildContext.ParentCorrelationResolution.AuthorError e) {
+                return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(e.message()));
             }
-            case ReturnTypeRef.ResultReturnType r -> recordReadFieldOrUnclassified(
-                fieldDef, parentTypeName, name, location, r, columnName, parentResultType, parentBackingClass);
-            case ReturnTypeRef.ScalarReturnType s -> {
-                // A single @error element resolves here; it lifts like a union of @error types.
-                var lift = liftToErrorsField(fieldDef, parentTypeName, s);
-                if (lift != null) yield lift;
-                yield recordReadFieldOrUnclassified(
-                    fieldDef, parentTypeName, name, location, s, columnName, parentResultType, parentBackingClass);
-            }
-            case ReturnTypeRef.PolymorphicReturnType p -> {
-                var lift = liftToErrorsField(fieldDef, parentTypeName, p);
-                if (lift != null) yield lift;
-                // A child over participants on tables of their own is the store's whole, under a
-                // record parent as under a table parent.
-                yield new StoreOwnedField(parentTypeName, name, location);
-            }
-        };
+            resolvedParentCorrelation = ((BuildContext.ParentCorrelationResolution.Resolved) resolvedPcResolution).correlation();
+        }
+        return new ChildField.BatchedTableField(parentTypeName, name, location, tb, resolvedJoinPath, tfc.filters(), tfc.orderBy(), tfc.pagination(),
+            SourceShape.Record, resolved.sourceKey(), resolved.lift(), resolved.loaderRegistration(),
+            tfc.lookup(), resolvedParentCorrelation);
     }
 
     /**
@@ -3513,160 +3448,6 @@ class FieldBuilder {
             fieldDef.getAppliedDirective(DIR_SPLIT_QUERY), "Remove the redundant @splitQuery");
         ctx.addWarning(new BuildWarning.LintFinding(
             parentTypeName + "." + name + ": " + reason, location, rule, fix));
-    }
-
-    /**
-     * Resolves the parent-table {@link ColumnRef} for a {@link RecordReadField}
-     * when the parent is a {@link GraphitronType.JooqTableRecordType} whose backing jOOQ table
-     * resolves in the catalog and contains a column with the given SQL name. Returns {@code null}
-     * for all other {@link GraphitronType.ResultType} variants, when the {@code JooqTableRecordType}
-     * has a {@code null} {@code TableRef} (backing class not loaded at build time), or when the
-     * SQL column name doesn't match any column on the resolved table.
-     *
-     * <p>A non-null result unlocks typed {@code Tables.X.COL} emission in
-     * {@link no.sikt.graphitron.rewrite.generators.TypeFetcherGenerator};
-     * a null result falls back to untyped {@code DSL.field("col_name")} access.
-     */
-    private ColumnRef resolveColumnOnJooqTableRecord(String columnName, GraphitronType.ResultType parentResultType) {
-        if (!(parentResultType instanceof GraphitronType.JooqTableRecordType jtrt)) return null;
-        if (jtrt.table() == null) return null;
-        return svc.resolveColumnInTable(columnName, jtrt.table().tableName()).orElse(null);
-    }
-
-    /**
-     * Resolves an SDL output field's accessor against the parent's backing Java class. Returns
-     * {@code null} when reflective accessor resolution does not apply:
-     * {@link GraphitronType.JooqRecordCarrier} parents reach
-     * their values through column projection, not bean-style accessors;
-     * {@link GraphitronType.PojoResultType} with a null {@code fqClassName} falls through to
-     * graphql-java's {@code PropertyDataFetcher}. Returns a non-null
-     * {@link AccessorResolution.Resolved} or {@link AccessorResolution.Rejected} only when the
-     * parent is a {@link GraphitronType.JavaRecordType} or a {@link GraphitronType.PojoResultType}
-     * with non-null {@code fqClassName} (the {@code parentBackingClass} threaded from
-     * {@link TypeBuilder#recordBackingClasses()}).
-     *
-     * <p>{@code expectedReturnOverride} replaces the SDL-derived expectation where the read's
-     * value is not the field's value. An {@code ID} field carrying {@code @nodeId} maps to
-     * {@code String} from the SDL and the accessor yields a key column's own type, the encode
-     * standing between them, so comparing the accessor against the SDL type there would reject
-     * exactly the schemas this directive is for. {@code null} keeps the SDL-derived expectation.
-     */
-    private AccessorResolution resolveRecordAccessor(GraphQLFieldDefinition fieldDef, String accessorBaseName,
-            GraphitronType.ResultType parentResultType, Class<?> parentBackingClass,
-            java.lang.reflect.Type expectedReturnOverride) {
-        if (parentBackingClass == null) return null;
-        if (parentResultType instanceof GraphitronType.JooqRecordCarrier) return null;
-        java.lang.reflect.Type expectedReturn = expectedReturnOverride != null
-            ? expectedReturnOverride
-            : mapGraphQLTypeToReflectType(fieldDef.getType());
-        ClassAccessorResolver.ParamShape expectedArgs = mapArgsToParamShape(fieldDef);
-        return ClassAccessorResolver.resolve(parentBackingClass, accessorBaseName,
-            expectedReturn, expectedArgs);
-    }
-
-    /**
-     * The Java type a key column binds as, for comparison against what a read yields.
-     * {@code Object.class} where the codegen classloader cannot resolve it, which stands the
-     * comparison aside rather than failing it: an operand nobody could read is the one case where
-     * refusing would close a coordinate on the strength of a missing fact, and javac still sees
-     * the encode call.
-     */
-    private java.lang.reflect.Type keyColumnJavaType(ColumnRef keyColumn) {
-        try {
-            // nameability: exempt (jOOQ catalog column class)
-            return Class.forName(keyColumn.columnClass(), false, ctx.codegenLoader());
-        } catch (ClassNotFoundException | LinkageError unreadable) {
-            return Object.class;
-        }
-    }
-
-    /**
-     * The read-side type disagreement: the encode needs the node key column's own type and the
-     * read yields something else. Both operands are named, the key column being the one the
-     * author cannot see from the coordinate they wrote.
-     */
-    private static Rejection readEncodeTypeMismatch(String parentTypeName, String name,
-            ReadWireDirection.Encode encode, String actual) {
-        return Rejection.structural(
-            "field '" + parentTypeName + "." + name + "': @nodeId(typeName: \"" + encode.nodeTypeName()
-            + "\") encodes the value this field reads, so the read has to yield key column '"
-            + encode.keyColumn().sqlName() + "' of type " + encode.keyColumn().columnClass()
-            + "; " + actual);
-    }
-
-    /**
-     * Shared lift for the record-read leaf's construction sites (the scalar/enum arm and the
-     * non-table object arm): resolves the {@link ValueLocator} arm from the parent shape and
-     * routes an {@link AccessorResolution.Rejected} through {@link UnclassifiedField}, so the
-     * {@link ValueLocator.JavaAccessor} arm only ever carries a
-     * {@link AccessorResolution.Resolved}.
-     *
-     * <p>Also where the leaf's wire direction is decided, and where the read's own type is
-     * compared against what an encode needs. The comparison is per locator arm because the
-     * operand is: the typed-column arm has the column's binding type, the accessor arm has the
-     * accessor's declared return (checked by the resolver itself, given the key column as the
-     * expected return), and the by-name and default arms type nothing and so compare nothing.
-     * Only a {@link ReturnTypeRef.ScalarReturnType} carries a direction: an object-returning read
-     * has no single value to encode, and {@code @nodeId} on one is inert here exactly as it is on
-     * a table-backed parent.
-     */
-    private GraphitronField recordReadFieldOrUnclassified(GraphQLFieldDefinition fieldDef,
-            String parentTypeName, String name, SourceLocation location, ReturnTypeRef returnType,
-            String columnName, GraphitronType.ResultType parentResultType,
-            Class<?> parentBackingClass) {
-        var wire = returnType instanceof ReturnTypeRef.ScalarReturnType
-            ? resolveReadWireDirection(fieldDef, parentTypeName, name)
-            : new ReadWireDirection.AsRead();
-        if (wire instanceof ReadWireDirection.Refused refused) {
-            return new UnclassifiedField(parentTypeName, name, location, refused.rejection());
-        }
-        var encode = wire instanceof ReadWireDirection.Encode e ? e : null;
-
-        var accessor = resolveRecordAccessor(fieldDef, columnName, parentResultType, parentBackingClass,
-            encode == null ? null : keyColumnJavaType(encode.keyColumn()));
-        if (accessor instanceof AccessorResolution.Rejected r) {
-            return new UnclassifiedField(parentTypeName, name, location, encode == null
-                ? Rejection.accessorMismatch(r.reason())
-                : readEncodeTypeMismatch(parentTypeName, name, encode, r.reason()));
-        }
-        ColumnRef column = resolveColumnOnJooqTableRecord(columnName, parentResultType);
-        if (column != null && encode != null
-                && !column.columnClass().equals(encode.keyColumn().columnClass())) {
-            return new UnclassifiedField(parentTypeName, name, location,
-                readEncodeTypeMismatch(parentTypeName, name, encode,
-                    "column '" + column.sqlName() + "' on this record binds as "
-                    + column.columnClass()));
-        }
-        ValueLocator locator;
-        if (column != null) {
-            locator = new ValueLocator.TypedColumn(column);
-        } else if (accessor != null) {
-            locator = new ValueLocator.JavaAccessor((AccessorResolution.Resolved) accessor);
-        } else if (parentResultType instanceof GraphitronType.JooqRecordCarrier) {
-            // No typed constant resolved on a jOOQ-record parent (the nesting-reuse case, or a
-            // table-record parent whose catalog lookup found no matching column).
-            locator = new ValueLocator.ByName(columnName);
-        } else {
-            // Class-backed parent whose backing class could not be loaded: graphitron locates
-            // nothing; graphql-java's default property machinery reads the name.
-            locator = new ValueLocator.DefaultRead(columnName);
-        }
-        no.sikt.graphitron.rewrite.model.CallSiteCompaction compaction;
-        if (encode != null) {
-            compaction = encode.compaction();
-        } else if (returnType instanceof ReturnTypeRef.ScalarReturnType) {
-            // Only a read off a jOOQ record reads a database value; an accessor or a default read
-            // yields developer code's value, which stays as it is.
-            compaction = switch (locator) {
-                case ValueLocator.TypedColumn tc -> databaseReadCompaction(parentTypeName, fieldDef, tc.column());
-                case ValueLocator.ByName ignored -> databaseReadCompaction(parentTypeName, fieldDef, null);
-                case ValueLocator.JavaAccessor ignored -> new no.sikt.graphitron.rewrite.model.CallSiteCompaction.Direct();
-                case ValueLocator.DefaultRead ignored -> new no.sikt.graphitron.rewrite.model.CallSiteCompaction.Direct();
-            };
-        } else {
-            compaction = new no.sikt.graphitron.rewrite.model.CallSiteCompaction.Direct();
-        }
-        return new RecordReadField(parentTypeName, name, location, returnType, locator, compaction);
     }
 
     /**
@@ -3737,91 +3518,6 @@ class FieldBuilder {
         return new no.sikt.graphitron.rewrite.model.CallSiteCompaction.EnumLiteral(
             ctx.ctx().outputPackage() + ".util."
                 + no.sikt.graphitron.rewrite.generators.util.ColumnValuesClassGenerator.CLASS_NAME);
-    }
-
-    private ClassAccessorResolver.ParamShape mapArgsToParamShape(GraphQLFieldDefinition fieldDef) {
-        var args = fieldDef.getArguments();
-        var argShapes = new ArrayList<ClassAccessorResolver.ArgShape>(args.size());
-        for (GraphQLArgument arg : args) {
-            argShapes.add(new ClassAccessorResolver.ArgShape(arg.getName(),
-                mapGraphQLTypeToReflectType(arg.getType())));
-        }
-        return new ClassAccessorResolver.PerArgument(argShapes);
-    }
-
-    /**
-     * Maps a graphql-java type (input or output) to a {@link java.lang.reflect.Type} for
-     * resolver-side assignability checks. Scalars route through {@code ctx.types}'s
-     * {@link GraphitronType.ScalarType} so the classifier's resolution is the single source of
-     * truth (the {@code Object} fallback only fires for non-classified types or classes missing
-     * from the codegen classloader). Class-backed object types map to their backing
-     * class; everything else falls back to {@link Object} (assignability accepts any actual
-     * type, so the resolver matches by name and parameter shape only — sufficient for the
-     * user-facing-bug case which is the scalar return-type mismatch).
-     *
-     * <p>List wrappers map to {@code java.util.List} regardless of element type — generics are
-     * erased to raw classes for the assignability check.
-     */
-    private java.lang.reflect.Type mapGraphQLTypeToReflectType(GraphQLType t) {
-        GraphQLType current = t;
-        int listDepth = 0;
-        while (true) {
-            if (current instanceof GraphQLNonNull nn) { current = nn.getWrappedType(); continue; }
-            if (current instanceof GraphQLList l) { current = l.getWrappedType(); listDepth++; continue; }
-            break;
-        }
-        if (listDepth > 0) return java.util.List.class;
-        if (current instanceof GraphQLScalarType s && ctx.types != null) {
-            // Registry-free look-ahead at the scalar's verdict for the assignability
-            // check; resolved at this field's edge, not read from the in-progress registry.
-            var classified = typeBuilder.lookAheadVerdict(s.getName());
-            if (classified instanceof GraphitronType.ScalarType st) {
-                Class<?> scalarClass = reflectClassOf(st.resolution().javaType());
-                return scalarClass != null ? scalarClass : Object.class;
-            }
-            return Object.class;
-        }
-        if (current instanceof GraphQLNamedType nt && ctx.types != null) {
-            // Registry-free look-ahead at the result-backed target (reproduces the
-            // ctx.types verdict, carrier included) so the assignability check does not depend on the
-            // target having been registered.
-            var classified = typeBuilder.lookAheadVerdict(nt.getName());
-            String fqcn = switch (classified) {
-                case GraphitronType.PojoResultType prt -> prt.fqClassName();
-                case GraphitronType.JavaRecordType jrt -> jrt.fqClassName();
-                case GraphitronType.JooqTableRecordType jtr -> jtr.fqClassName();
-                case GraphitronType.JooqRecordType jr -> jr.fqClassName();
-                case null, default -> null;
-            };
-            if (fqcn != null) {
-                // nameability: exempt (fqClassName from an already-classified type verdict)
-                try { return Class.forName(fqcn, false, ctx.codegenLoader()); }
-                catch (ClassNotFoundException e) { return Object.class; }
-            }
-        }
-        return Object.class;
-    }
-
-    /**
-     * The runtime class a classified scalar's Java type erases to, for the assignability check:
-     * a parameterized type maps to its raw class ({@code List<String>} to {@code List}), an
-     * array to the array class of its erased element ({@code String[]}, {@code int[]}). Returns
-     * {@code null} when a class is missing from the codegen classloader.
-     */
-    private Class<?> reflectClassOf(com.palantir.javapoet.TypeName type) {
-        return switch (type) {
-            case com.palantir.javapoet.ClassName cn -> {
-                // nameability: exempt (Java type from an already-classified scalar verdict)
-                try { yield Class.forName(cn.reflectionName(), false, ctx.codegenLoader()); }
-                catch (ClassNotFoundException e) { yield null; }
-            }
-            case com.palantir.javapoet.ParameterizedTypeName ptn -> reflectClassOf(ptn.rawType());
-            case com.palantir.javapoet.ArrayTypeName atn -> {
-                Class<?> component = reflectClassOf(atn.componentType());
-                yield component == null ? null : component.arrayType();
-            }
-            default -> primitiveClassOf(type);
-        };
     }
 
     private static Class<?> primitiveClassOf(com.palantir.javapoet.TypeName type) {
@@ -4131,8 +3827,7 @@ class FieldBuilder {
      * {@code Set<X>} for some concrete {@code X extends TableRecord}, and reports the cardinality
      * alignment against {@code fieldIsList}. {@code accessorBaseName} is the value of
      * {@code @field(name:)} when the directive is present on the child field, else the GraphQL
-     * field name, matching the scalar/result branch on the same parent shape,
-     * which threads the directive value through {@link #resolveRecordAccessor}.
+     * field name.
      * {@code fieldName} is retained for the cardinality-mismatch text, which quotes the SDL
      * field name rather than the accessor base. Only matches whose element table denotes
      * {@code expectedTable} by reified jOOQ class identity ({@link TableRef#denotesSameTableAs})
@@ -4149,12 +3844,10 @@ class FieldBuilder {
         List<AccessorMatch> matches = new ArrayList<>();
         // The per-member name matching, is-gate, and member filter come from the shared
         // candidate enumeration so the name rules cannot drift from the other reductions. The
-        // record-source reduction accepts zero-arg methods only (an env-taking or per-argument
-        // candidate cannot back a KeyLift.Accessor lift), expressed by requesting the
-        // PER_ARGUMENT_METHOD kind with a zero-argument expected shape. All matches are collected,
-        // then reduced by identity.
+        // record-source reduction accepts zero-arg methods only (a per-argument candidate cannot back
+        // a KeyLift.Accessor lift), expressed by a zero-argument expected shape. All matches are
+        // collected, then reduced by identity.
         var candidates = ClassAccessorResolver.enumerate(parentClass, accessorBaseName,
-            java.util.EnumSet.of(ClassAccessorResolver.CandidateKind.PER_ARGUMENT_METHOD),
             new ClassAccessorResolver.PerArgument(List.of()));
         for (var candidate : candidates) {
             if (!(candidate instanceof ClassAccessorResolver.Candidate.Accepted accepted)) continue;
@@ -4407,77 +4100,6 @@ class FieldBuilder {
             + " names '" + typeName + "', which is no node, which the store refuses as"
             + " NODE_ID_TYPE_NAME_NOT_NODE, NODE_ID_TYPE_NAME_UNDECLARED_STUB or, for an interface or a"
             + " union, NODE_ID_CONTAINER_NOT_AT_A_SLOT before the walk reads it"));
-    }
-
-    /**
-     * The wire direction of a record-read leaf: whether the value the read yields goes to the
-     * consumer as-is or is encoded as a node id first, and what the encode needs from the read.
-     */
-    private sealed interface ReadWireDirection {
-        /** No {@code @nodeId} at the coordinate: the read's value is the field's value. */
-        record AsRead() implements ReadWireDirection {}
-        /**
-         * The read's value is the node type's sole key column and the encode wraps it.
-         * {@code keyColumn} is that column, carried because it is what the read has to yield: the
-         * accessor's expected return type, the by-name read's typed {@code Field}, and the operand
-         * a type disagreement is reported against are all this one fact.
-         */
-        record Encode(no.sikt.graphitron.rewrite.model.CallSiteCompaction.NodeIdEncodeKeys compaction,
-                      String nodeTypeName, ColumnRef keyColumn)
-            implements ReadWireDirection {}
-        /** The instruction cannot be carried out at this coordinate. */
-        record Refused(Rejection rejection) implements ReadWireDirection {}
-    }
-
-    /**
-     * Resolves the wire direction for a coordinate classifying to
-     * {@link ChildField.RecordReadField}. The invariant this serves is that a slot carrying the
-     * instruction never delivers the wire format: the author wrote {@code @nodeId}, so the value
-     * on the wire is encoded, at a read exactly as at a projection.
-     *
-     * <p>Two refusals, and they are the read's own two preconditions rather than a directive
-     * grammar:
-     *
-     * <ul>
-     *   <li>{@code typeName:} is required. Bare {@code @nodeId} inherits its node from the
-     *       enclosing type, and a read-backed type stands for no table, so there is nothing to
-     *       inherit. Unlike the column-backed arm, this is not a missing-{@code @node} diagnostic
-     *       about the parent: no parent shape here could ever supply the target.</li>
-     *   <li>The key must be one column. {@code encode<TypeName>} takes N key values positionally
-     *       and a read yields one value, so a composite key at a read coordinate cannot be
-     *       encoded from it. The count is the operand the author needs, so the message carries
-     *       it.</li>
-     * </ul>
-     *
-     * <p>The type precondition is not decided here: which type the read yields is per-locator, so
-     * each arm in {@link #recordReadFieldOrUnclassified} compares the operand it actually has,
-     * and an arm that types nothing carries the encode out on arity alone with javac as the
-     * backstop. Falling back to the unencoded read is never an arm: that puts the raw key on the
-     * wire where the author asked for an id.
-     */
-    private ReadWireDirection resolveReadWireDirection(GraphQLFieldDefinition fieldDef,
-            String parentTypeName, String name) {
-        if (!fieldDef.hasAppliedDirective(DIR_NODE_ID)) {
-            return new ReadWireDirection.AsRead();
-        }
-        Optional<String> typeName = argString(fieldDef, DIR_NODE_ID, ARG_TYPE_NAME);
-        NodeType nodeType = resolveNodeIdTarget(typeName.orElseThrow(() -> new IllegalStateException(
-            "field '" + parentTypeName + "." + name + "' carries a bare @nodeId on a type that stands"
-            + " for no table, which the store refuses as NODE_ID_CONTAINING_TYPE_NOT_NODE before the"
-            + " walk reads it")));
-        var keyColumns = nodeType.nodeKeyColumns();
-        if (keyColumns.size() != 1) {
-            return new ReadWireDirection.Refused(Rejection.structural(
-                "field '" + parentTypeName + "." + name + "': node type '" + nodeType.name()
-                + "' has a key of " + keyColumns.size() + " columns ("
-                + keyColumns.stream().map(ColumnRef::sqlName).collect(java.util.stream.Collectors.joining(", "))
-                + "), and this field's value arrives through a read, which yields one value."
-                + " A composite key can only be encoded where the whole tuple is in scope, which is"
-                + " a field on a type some table stands for."));
-        }
-        return new ReadWireDirection.Encode(
-            new no.sikt.graphitron.rewrite.model.CallSiteCompaction.NodeIdEncodeKeys(nodeType.encodeMethod()),
-            nodeType.name(), keyColumns.get(0));
     }
 
     /**
