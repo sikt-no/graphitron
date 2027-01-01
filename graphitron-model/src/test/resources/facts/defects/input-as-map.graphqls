@@ -3,8 +3,8 @@
 # parameter on a field, a @condition on an input field, the getter a field with arguments is read by,
 # Keyed.filtered, and a member of a class a @condition builds.
 # A map has no members to check the input object against, so the place takes a record or a bean.
-# The near misses: the same input objects taken as a bean at a @service and as records at a
-# @condition, the input field's own condition taking a record, and a scalar list taken as Object,
+# The near misses: the same input objects taken as a bean at a @service and by a getter, Keyed.picked, and
+# as records at a @condition, the input field's own condition taking a record, and a scalar list taken as Object,
 # which takes any scalar value whole.
 
 input ReviewDetails {
@@ -31,7 +31,9 @@ input InnerByRecord {
 
 type Payload { ok: String }
 
-type Keyed { filtered(filter: TitleFilter!): String }
+input FilmNumber { filmId: Int! }
+
+type Keyed { filtered(filter: TitleFilter!): String picked(pick: FilmNumber!): String }
 
 type Film @table(name: "film") { title: String @field(name: "title") }
 
@@ -94,9 +96,10 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", where: "co
   Query.filmsByRecord(filter:)
   Query.filmsByRecords(titles:)
   InnerByRecord.inner
+  Keyed.picked(pick:)
   """)
 
-# Nor any other defect at the conditions taking records.
+# Nor any other defect at the conditions taking records, or at the getter taking a bean.
 extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   coordinate
   Query.filmsByRecord
@@ -105,6 +108,8 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   Query.filmsByRecords(titles:)
   Query.filmsByInnerRecord
   InnerByRecord.inner
+  Keyed.picked
+  Keyed.picked(pick:)
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'INPUT_AS_MAP'",

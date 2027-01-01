@@ -1,5 +1,7 @@
 # A @service whose method the class does not declare is a defect at its reference, and the fields
-# under it read nothing: what the service hands over is unknown, and the parent's row is not it.
+# under it read nothing: what the service hands over is unknown, and the parent's row is not it. The
+# reference is the one thing wrong, so they are not FIELD_WITHOUT_FETCHER, and so it is with a class
+# that does not exist and a reference naming no method.
 
 type Film @table(name: "film") {
   title: String
@@ -10,11 +12,22 @@ type Film @table(name: "film") {
 
 type FilmNotes { note: String }
 
-type Query { films: [Film!]! }
+type StrayNotes { note: String }
+type MoreNotes { note: String }
 
-extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+type Query {
+  films: [Film!]!
+  "No such class."
+  notes: StrayNotes @service(service: {className: "no.sikt.graphitron.rewrite.test.services.NoSuchService", method: "notes"})
+  "No method."
+  more: MoreNotes @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   coordinate,      code
   Film.strayNotes, CODE_REFERENCE_METHOD_NOT_FOUND
+  Query.notes,     CODE_REFERENCE_CLASS_NOT_READ
+  Query.more,      CODE_REFERENCE_INCOMPLETE
   """)
 
 # Its fields are reached, and have no source and no need.

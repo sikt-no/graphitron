@@ -1,0 +1,45 @@
+# What a field no rule else answers is read off does not matter, so the field is FIELD_WITHOUT_FETCHER under an
+# @externalField as under a @service: a union, an interface and a list of objects off the FilmRecord the
+# expression hands over, Card; a list of errors and a list of objects off a record of no table, Pair. The
+# detail is the class where the record is of no table. An object nested in the record is read off it, Card.nest, and a union in that is refused there,
+# Nest.subject. The fields of a union or a list refused draw nothing, A.title.
+# Near misses: the record's own columns, Card.filmId; a class whose member is missing, which is
+# MEMBER_UNRESOLVED and nothing beside it, Data.subject; and an @externalField whose method is not found,
+# where the reference is the one thing wrong.
+
+type Refused @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalStateException"}]) {
+  path: [String!]!
+  message: String!
+}
+type A { title: String }
+type B { title: String }
+union Subject = A | B
+interface Titled { title: String }
+type C implements Titled { title: String }
+
+type Nest { filmId: Int @field(name: "film_id"), subject: Subject }
+type Card { filmId: Int @field(name: "film_id"), subject: Subject, titled: Titled, several: [A], nest: Nest }
+type Pair { several: [A], errors: [Refused] }
+type Data { subject: Subject }
+type Stray { subject: Subject }
+
+type Inventory @table(name: "inventory") {
+  card: Card @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions", method: "filmRef"})
+  pair: Pair @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions", method: "filmPair"})
+  data: Data @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions", method: "filmCardData"})
+  stray: Stray @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions", method: "noSuchMethod"})
+}
+
+type Query { inventories: [Inventory!]! @defaultOrder(primaryKey: true) }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                            coordinate
+  CODE_REFERENCE_METHOD_NOT_FOUND, Inventory.stray
+  FIELD_WITHOUT_FETCHER,           Card.several
+  FIELD_WITHOUT_FETCHER,           Card.subject
+  FIELD_WITHOUT_FETCHER,           Card.titled
+  FIELD_WITHOUT_FETCHER,           Nest.subject
+  FIELD_WITHOUT_FETCHER,           Pair.errors
+  FIELD_WITHOUT_FETCHER,           Pair.several
+  MEMBER_UNRESOLVED,               Data.subject
+  """)

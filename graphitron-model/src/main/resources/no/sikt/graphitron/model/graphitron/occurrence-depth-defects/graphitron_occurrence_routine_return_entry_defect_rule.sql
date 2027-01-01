@@ -108,11 +108,9 @@ SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type b
                     WHERE b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_result_class jc
-                     JOIN code_classpath_class k
-                       ON k.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1)
-                      AND k.class_name = jc.class_name
-                    WHERE jc.graph_name = ft.graph_name AND jc.type_name = ft.target_type_name
-                      AND k.is_jooq_record = TRUE)
+                     JOIN graphitron_record_class k
+                       ON k.graph_name = jc.graph_name AND k.class_name = jc.class_name
+                    WHERE jc.graph_name = ft.graph_name AND jc.type_name = ft.target_type_name)
 UNION ALL
 -- A type with no @table a @routine's rows are read as, which has them from more than one place, at the
 -- type's declarations: its fields are read off one routine's result, and there is no one to read them
@@ -148,8 +146,6 @@ SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column,
         OR EXISTS (SELECT 1 FROM graphitron_result_class rc
                     WHERE rc.graph_name = rr.graph_name AND rc.type_name = rr.target_type_name))
    AND NOT EXISTS (SELECT 1 FROM graphitron_result_class rc
-                     JOIN code_classpath_class k
-                       ON k.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1)
-                      AND k.class_name = rc.class_name
-                    WHERE rc.graph_name = rr.graph_name AND rc.type_name = rr.target_type_name
-                      AND k.is_jooq_record = TRUE)
+                     JOIN graphitron_record_class k
+                       ON k.graph_name = rc.graph_name AND k.class_name = rc.class_name
+                    WHERE rc.graph_name = rr.graph_name AND rc.type_name = rr.target_type_name)

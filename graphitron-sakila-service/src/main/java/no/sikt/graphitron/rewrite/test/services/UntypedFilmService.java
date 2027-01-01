@@ -5,6 +5,8 @@ import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.Record2;
 
+import java.util.List;
+
 /** Answers a film as a jOOQ record of a query's columns, a record of no table, which is read by name. */
 public final class UntypedFilmService {
 
@@ -14,6 +16,12 @@ public final class UntypedFilmService {
     public static Record byId(Integer filmId, DSLContext dsl) {
         return dsl.select(Tables.FILM.FILM_ID, Tables.FILM.TITLE, Tables.FILM.TEXT_RATING)
             .from(Tables.FILM).where(Tables.FILM.FILM_ID.eq(filmId)).fetchOne();
+    }
+
+    /** The films of {@code filmIds} by their ids, each as {@link #byId} answers it. */
+    public static List<Record> byIds(List<Integer> filmIds, DSLContext dsl) {
+        return List.copyOf(dsl.select(Tables.FILM.FILM_ID, Tables.FILM.TITLE, Tables.FILM.TEXT_RATING)
+            .from(Tables.FILM).where(Tables.FILM.FILM_ID.in(filmIds)).orderBy(Tables.FILM.FILM_ID).fetch());
     }
 
     /** The film's id and title, declared with the two columns' types. */

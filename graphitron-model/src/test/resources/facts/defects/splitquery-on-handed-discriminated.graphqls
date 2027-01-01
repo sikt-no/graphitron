@@ -1,0 +1,24 @@
+# @splitQuery on an interface a discriminator tells apart, where the rows are fetched in a query of their own
+# without it, draws one warning. Under a record a @service handed over that is SPLIT_QUERY_REDUNDANT,
+# HandedFilm.contents, as for any type with a table, and splitquery-redundant-on-discriminated-interface-child
+# draws nothing beside it. Near miss: Film.contents, under a selected row, which that rule alone warns of.
+
+interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") { title: String @field(name: "TITLE") }
+type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") { title: String @field(name: "TITLE") }
+type Film @table(name: "film") { contents: [Content!]! @splitQuery @reference(path: [{key: "content_film_id_fkey"}]) }
+type HandedFilm { contents: [Content!]! @splitQuery @reference(path: [{key: "content_film_id_fkey"}]) }
+
+type Query {
+  films: [Film!]!
+  handed(ids: [Int!]!): [HandedFilm!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                  coordinate
+  SPLIT_QUERY_REDUNDANT, HandedFilm.contents
+  """)
+extend schema @expectEquals(relation: "lint_finding_entry", where: "lint_rule LIKE 'splitquery-redundant%'", rows: """
+  lint_rule,                                              source_line
+  splitquery-redundant-on-discriminated-interface-child,  8
+  """)

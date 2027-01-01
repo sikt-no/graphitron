@@ -1,0 +1,26 @@
+# An errors field of an object another holds is a member of that object: MEMBER_UNRESOLVED where its class
+# has none. Single holds itself, so Query.single.errors, what the service throws, and Query.single.retry.errors,
+# the held lookup's own, are one field, refused for the second. Outer holds an object of a type of its own, and
+# is refused the same. Near misses: Plain, the same class under a type whose held object is asked for no errors.
+
+type Refused @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalStateException"}]) {
+  path: [String!]!
+  message: String!
+}
+type Single { title: String, errors: [Refused], retry: Single }
+type Outer { title: String, errors: [Refused], retry: Inner }
+type Inner { title: String, errors: [Refused] }
+type Plain { title: String, errors: [Refused], retry: Held }
+type Held { title: String }
+
+type Query {
+  single(id: Int): Single @service(service: {className: "no.sikt.graphitron.rewrite.test.services.PlainRetry", method: "of"})
+  outer(id: Int): Outer @service(service: {className: "no.sikt.graphitron.rewrite.test.services.PlainRetry", method: "of"})
+  plain(id: Int): Plain @service(service: {className: "no.sikt.graphitron.rewrite.test.services.PlainRetry", method: "of"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,              coordinate
+  MEMBER_UNRESOLVED, Inner.errors
+  MEMBER_UNRESOLVED, Single.errors
+  """)

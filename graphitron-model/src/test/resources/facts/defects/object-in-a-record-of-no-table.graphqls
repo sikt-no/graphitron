@@ -1,0 +1,64 @@
+# A jOOQ record of no table holds values by name and no object, so an object-shaped field read off one is
+# nothing's to answer: FIELD_WITHOUT_FETCHER at the field, where a service returned the record, Row, and
+# where an object holds it, Held. A union or an interface, a list of objects, a list of errors on a record
+# no producer handed over, and an object nested in one already nested. Two objects nested beside each other
+# are refused the same, Pair's. The detail is the record's class. A union under a record of a table is as
+# unanswered, FilmRow.subject.
+# The fields below one refused draw nothing of their own, A.title and Deep.title.
+# Near misses: a scalar under the same record, read by name; the one object nested in it, Nest.ref, which is the
+# record again, though an object nested in that, Ref.deep, is not; and the errors right under the service, which are what it throws.
+
+type Refused @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalStateException"}]) {
+  path: [String!]!
+  message: String!
+}
+type A { title: String }
+type B { title: String }
+union Subject = A | B
+interface Titled { title: String }
+type C implements Titled { title: String }
+
+type Ref { title: String, deep: Deep }
+type Deep { title: String }
+type Row { title: String, subject: Subject, titled: Titled, several: [A], errors: [Refused] }
+type Nest { title: String, ref: Ref }
+type Held { title: String, errors: [Refused] }
+type Holder { row: Held }
+type Left { title: String }
+type Right { title: String }
+type Pair { title: String, left: Left, right: Right }
+type FilmRow { title: String, subject: Subject }
+
+type Query {
+  row(filmId: Int!): Row @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UntypedFilmService", method: "byId"})
+  nest(filmId: Int!): Nest @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UntypedFilmService", method: "byId"})
+  holder(filmId: Int!): Holder @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UntypedFilmHolder", method: "byId"})
+  pair(filmId: Int!): Pair @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UntypedFilmService", method: "byId"})
+  film(id: Int!): FilmRow @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                  coordinate
+  FIELD_WITHOUT_FETCHER, FilmRow.subject
+  FIELD_WITHOUT_FETCHER, Held.errors
+  FIELD_WITHOUT_FETCHER, Pair.left
+  FIELD_WITHOUT_FETCHER, Pair.right
+  FIELD_WITHOUT_FETCHER, Ref.deep
+  FIELD_WITHOUT_FETCHER, Row.several
+  FIELD_WITHOUT_FETCHER, Row.subject
+  FIELD_WITHOUT_FETCHER, Row.titled
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", where: "code = 'FIELD_WITHOUT_FETCHER'", rows: """
+  code,                  detail
+  FIELD_WITHOUT_FETCHER, org.jooq.Record
+  """)
+
+extend schema @assertContains(relation: "graphitron_occurrence_held_read", rows: """
+  coordinate,              answered_by
+  Query.holder.row.title,  NAME
+  Query.pair.title,        NAME
+  Query.row.errors,        ERRORS
+  Query.nest.ref,          OBJECT
+  Query.row.title,         NAME
+  """)

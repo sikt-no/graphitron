@@ -423,7 +423,7 @@ class EmissionCensusTest {
             "EventStream", "FanAlpha", "FanBeta", "FanDetail", "FanItem", "FanLabelled", "FanLabelledAlpha",
             "FanLabelledBeta", "FanMark", "FanOwner", "FanTarget", "Film", "FilmActor", "FilmBookmark",
             "FilmCategoryNode", "FilmContent", "FilmEndorsement", "FilmEndorsementNode", "FilmEntry",
-            "FilmInventory", "FilmSameRow", "Happening", "HappeningFlag", "HappeningMinutes", "HappeningNote",
+            "FilmInventory", "FilmSameRow", "FoundActor", "FoundFilm", "Happening", "HappeningFlag", "HappeningMinutes", "HappeningNote",
             "HostLabelsComputedRow", "HostLabelsRow", "HostLabelsWithFilms", "HostLanguageNames", "Individual",
             "InvCondMember", "Inventory", "InventoryItem", "InventoryUnit", "KeyedCategoryFilmCount",
             "KeyedNode", "Language", "LanguageAlias", "LanguageNode", "LevelInterval", "Mailbox", "Milestone",

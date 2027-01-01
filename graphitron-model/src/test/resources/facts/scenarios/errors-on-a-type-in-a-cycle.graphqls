@@ -1,0 +1,21 @@
+# A type that holds itself through a list, Attempt.retries, and through a type between, Attempt.log: the errors
+# are what the service throws on the attempt it returns and each held attempt's own member at every other
+# place, as where a type holds itself outright (errors-on-a-type-holding-itself).
+
+type Refused @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalStateException"}]) {
+  path: [String!]!
+  message: String!
+}
+type Attempt { title: String, errors: [Refused], retries: [Attempt], log: Log }
+type Log { attempt: Attempt }
+
+type Query {
+  attempt(id: Int): Attempt @service(service: {className: "no.sikt.graphitron.rewrite.test.services.LookupAttempt", method: "of"})
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_held_read", where: "coordinate LIKE '%errors'", rows: """
+  coordinate,                          answered_by
+  Query.attempt.errors,                ERRORS
+  Query.attempt.log.attempt.errors,    MEMBER
+  Query.attempt.retries.errors,        MEMBER
+  """)

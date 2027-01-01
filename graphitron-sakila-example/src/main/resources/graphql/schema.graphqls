@@ -1536,6 +1536,11 @@ type Query {
     searchManyService: [Searchable!]! @service(service: {
         className: "no.sikt.graphitron.rewrite.test.services.PolymorphicSearchService", method: "searchDocuments"})
 
+    # A member with no @table under an interface only a @service returns: no record handed back is one,
+    # so each is answered by the type of its own table.
+    foundByService: [Found!]! @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.PolymorphicSearchService", method: "searchDocuments"})
+
     # R405: a @service field returning a single-table discriminated interface (Content: shared
     # `content` table, CONTENT_TYPE discriminator, FilmContent / ShortContent subtypes). Unlike route
     # (a) above, every returned record is the same ContentRecord, so runtime-class dispatch cannot tell
@@ -5990,6 +5995,25 @@ input EventTitleFilter {
 # (Film.TITLE, Actor.FIRST_NAME).
 interface Searchable {
     name: String!
+}
+
+# What foundByService answers: a film or an actor by its table, and FoundNote, which has none.
+interface Found {
+    lastUpdate: String
+}
+
+type FoundFilm implements Found @table(name: "film") {
+    lastUpdate: String @field(name: "last_update")
+    title: String
+}
+
+type FoundActor implements Found @table(name: "actor") {
+    lastUpdate: String @field(name: "last_update")
+    firstName: String @field(name: "first_name")
+}
+
+type FoundNote implements Found {
+    lastUpdate: String
 }
 
 # B2 union-variant fixture. Same two-stage native fetcher as Searchable; differs only

@@ -239,10 +239,12 @@ class SupertypeSignatureGateTest {
         // members share with nothing telling them apart, one per container and member, and the table
         // a lift's rows are read off, one per lift, its landing type's or its routine's result. The write's
         // copy is the written table its write states, carried so the column can reference the
-        // catalog's, and the interface's and the shared member's are the type's own binding, carried
+        // catalog's, the handed lookup's is the handed records' own table, a lookup's landing, and the
+        // interface's and the shared member's are the type's own binding, carried
         // so the row can reference graphitron_tabletype's; none is a fact of its own, nothing any says
         // is another's, so no supertype is owed.
-        Set.of("graphitron_joined_interface", "graphitron_occurrence_lift_table",
+        Set.of("graphitron_joined_interface", "graphitron_occurrence_handed_lookup",
+            "graphitron_occurrence_lift_table",
             "graphitron_occurrence_producer_write_returning", "graphitron_outbox_named_table",
             "graphitron_shared_table_member"),
         // A discriminator value at two grains: as a @discriminator application writes it, one per

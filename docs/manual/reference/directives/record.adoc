@@ -44,7 +44,7 @@ Nothing else about the type changes: child fields still reach further tables thr
 A `@record` on a type that has its class from elsewhere draws the `redundant-record-directive` warning, at the directive, naming where the class comes from:
 
 * an `OBJECT` type with xref:table.adoc[`@table`] has the table's record class;
-* any other type has the class of the method that hands the value over, or, for an input, of the parameter it fills. The warning names it, whether or not the directive's `className` agrees.
+* any other type has the class of the method that hands the value over, or, for an input, of the parameter it fills. The warning names it, and where the directive's `className` is another class it names both.
 
 `@table` on an input is itself deprecated and ignored, and gives the input no class. Where the directive is written without arguments, the warning offers to delete it in your editor. The warning follows xref:../mojo-configuration.adoc#silencing-lint-warnings[`disabledRules` and `excludedTypes`].
 

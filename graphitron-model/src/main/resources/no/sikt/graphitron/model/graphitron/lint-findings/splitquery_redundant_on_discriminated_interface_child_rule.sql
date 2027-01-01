@@ -1,7 +1,8 @@
 -- @splitQuery on a field of a type no root operation names returning an interface whose participants a
 -- discriminator tells apart on one table: that read is always a statement of its own, batched for the
 -- parents, so the split the directive asks for is already its delivery. One with @service beside it is
--- splitquery-redundant-on-service-child's. The fix deletes the bare directive.
+-- splitquery-redundant-on-service-child's, and one the store already warns of, SPLIT_QUERY_REDUNDANT, as
+-- under a record a service handed over, draws that alone. The fix deletes the bare directive.
 SELECT da.graph_name,
        'splitquery-redundant-on-discriminated-interface-child' AS lint_rule,
        da.source_name,
@@ -31,6 +32,10 @@ SELECT da.graph_name,
    AND NOT EXISTS (SELECT 1 FROM graphql_directive_application s
                     WHERE s.graph_name = da.graph_name AND s.coordinate = da.coordinate
                       AND s.directive_name = 'service')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_entry_defect e
+                    WHERE e.graph_name = da.graph_name AND e.source_name = da.source_name
+                      AND e.source_line = da.source_line AND e.source_column = da.source_column
+                      AND e.code = 'SPLIT_QUERY_REDUNDANT')
    AND NOT EXISTS (SELECT 1 FROM graphql_root_operation o
                     WHERE o.graph_name = f.graph_name AND o.type_name = f.type_name)
    AND EXISTS (SELECT 1 FROM store_graph_source_input i

@@ -1,0 +1,41 @@
+# The node ids of a payload right under a @service returning jOOQ records of no table, each encoded from the
+# value its record holds under the field's name: one record is one id. A list of ids over one record, Query.one,
+# over each of several, Query.each, and over several handed to one payload, Query.all, is
+# SERVICE_RETURN_MISMATCH, as is one id for several records, Query.any.
+# Near misses: one id per record, Query.ref and Query.refs, whether the record is org.jooq.Record or types its
+# columns, Query.typed.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! }
+type Ids { films: [ID] @nodeId(typeName: "Film") @field(name: "film_id") }
+type Typed { film: ID @nodeId(typeName: "Film") @field(name: "film_id") }
+type Ref { film: ID @nodeId(typeName: "Film") @field(name: "film_id") }
+
+type Query {
+  node(id: ID!): Node
+  one(filmId: Int!): Ids @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UntypedFilmService", method: "byId"})
+  each(filmIds: [Int!]!): [Ids] @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UntypedFilmService", method: "byIds"})
+  all(filmIds: [Int!]!): Ids @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UntypedFilmService", method: "byIds"})
+  any(filmIds: [Int!]!): Ref @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UntypedFilmService", method: "byIds"})
+  ref(filmId: Int!): Ref @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UntypedFilmService", method: "byId"})
+  refs(filmIds: [Int!]!): [Ref] @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UntypedFilmService", method: "byIds"})
+  typed(filmId: Int!): Typed @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UntypedFilmService", method: "idAndTitle"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                    coordinate
+  SERVICE_RETURN_MISMATCH, Query.all
+  SERVICE_RETURN_MISMATCH, Query.any
+  SERVICE_RETURN_MISMATCH, Query.each
+  SERVICE_RETURN_MISMATCH, Query.one
+  """)
+
+# What each class is, told once: a table's record, a record of none, and a class that is no record.
+extend schema @assertContains(relation: "graphitron_record_class", rows: """
+  class_name,         of_table
+  org.jooq.Record,    FALSE
+  org.jooq.Record2,   FALSE
+  no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord, TRUE
+  """)
+extend schema @assertEmpty(relation: "graphitron_record_class",
+    where: "class_name IN ('org.jooq.Table', 'org.jooq.Row2', 'no.sikt.graphitron.rewrite.test.services.UntypedFilmHolder')")

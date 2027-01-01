@@ -1,0 +1,24 @@
+# An @externalField whose Field carries a class the graph reads no copy of, the JDK's LocalDate here: nothing
+# says whether a getter or the Record API reads its members, so a field read off it is FIELD_WITHOUT_FETCHER,
+# the detail the class, as under a @service (record-class-not-read). Near miss: the same date as the scalar
+# it is.
+
+scalar LocalDate @scalarType(scalar: "graphql.scalars.ExtendedScalars.Date")
+
+type Day { year: Int }
+
+type Region @table(name: "region") {
+  day: Day @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.RegionExtensions", method: "validFrom"})
+  validFrom: LocalDate @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.RegionExtensions", method: "validFrom"})
+}
+
+type Query { regions: [Region!]! @defaultOrder(primaryKey: true) }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                  coordinate
+  FIELD_WITHOUT_FETCHER, Day.year
+  """)
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  code,                  detail
+  FIELD_WITHOUT_FETCHER, java.time.LocalDate
+  """)

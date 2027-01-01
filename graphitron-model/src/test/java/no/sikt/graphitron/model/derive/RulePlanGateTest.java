@@ -120,6 +120,9 @@ class RulePlanGateTest {
         "GRAPHITRON_CALL_PARAMETER_TABLE_RULE SQL_TABLE",
         "every table of each of the graph's catalogs is a candidate for a named method's parameters"
             + " declared as its class, and a parameter declared as one of jOOQ's table types fits each of them",
+        "GRAPHITRON_RECORD_CLASS_RULE SQL_TABLE",
+        "every table of each of the graph's catalogs names its record class, and each the classpath does not"
+            + " state to be a record is a row of the answer",
         "GRAPHITRON_SCALAR_ENUM_LITERAL_RULE SQL_ENUM_BINDING",
         "every enum class jOOQ generated for a database type in each of the graph's catalogs is read as its"
             + " literal by each text scalar, so each such class is a row of the answer once per String and ID");

@@ -13,6 +13,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_NULL_CLEAR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_OVERLAP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_INPUT_ORDER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_HANDED_LOOKUP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY_LANDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE_RETURNING;
@@ -67,6 +68,11 @@ public final class OccurrenceLookupKeys {
             List.of(kl.GRAPH_NAME, kl.COORDINATE, kl.BOUND, kl.KEY_COORDINATE, kl.POSITION, kl.KEY_BOUND, kl.KEY_KIND,
                 kl.NODE_TYPE_NAME, kl.TABLE_SOURCE_NAME, kl.TABLE_SCHEMA, kl.TABLE_NAME, kl.COLUMN_NAME),
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_lookup_key_landing_rule", graph);
+        // The lookups whose rows their parent's records decide, which two of the defect rules below read.
+        var hl = GRAPHITRON_OCCURRENCE_HANDED_LOOKUP;
+        RuleText.stage(dsl, hl, List.of(hl.GRAPH_NAME, hl.COORDINATE),
+            List.of(hl.GRAPH_NAME, hl.COORDINATE, hl.TABLE_SOURCE_NAME, hl.TABLE_SCHEMA, hl.TABLE_NAME),
+            noCondition(), "graphitron", STAGE, "graphitron_occurrence_handed_lookup_rule", graph);
         var io = GRAPHITRON_OCCURRENCE_INPUT_ORDER;
         RuleText.stage(dsl, io, List.of(io.GRAPH_NAME, io.COORDINATE),
             List.of(io.GRAPH_NAME, io.COORDINATE, io.ARGUMENT_COORDINATE, io.DECLARED_BY),

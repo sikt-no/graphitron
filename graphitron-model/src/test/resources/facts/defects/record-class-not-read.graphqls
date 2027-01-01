@@ -1,0 +1,22 @@
+# A class a @service hands back that the graph reads no copy of: the module declares no dependency on the one
+# holding it, and reaches it through another module alone. Nothing says whether its members are read by a getter or through the
+# Record API, so a field read off it is FIELD_WITHOUT_FETCHER, the detail the class. Near miss: Retry.title, whose
+# class the graph reads.
+
+extend schema @withConfiguration(jooqPackage: null, classpath: "corpus-catalog-inherited")
+
+type FilmDetailsCarrier { filmId: Int @field(name: "film_id") }
+type Retry { title: String }
+
+type Query {
+  filmDetailsBatch(ids: [Int!]!): [FilmDetailsCarrier!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+  retry(id: Int): Retry
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.PlainRetry", method: "of"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                  coordinate
+  FIELD_WITHOUT_FETCHER, FilmDetailsCarrier.filmId
+  """)
+extend schema @assertEmpty(relation: "graphitron_record_class", where: "class_name LIKE '%FilmRecord'")

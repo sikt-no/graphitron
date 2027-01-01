@@ -4,8 +4,10 @@
 # same argument without @lookupKey, on filtered, is a filter and draws nothing, and so does Film.actors,
 # a lookup off a table's row.
 # Handed.films and Found.films are the same of a payload re-reading the records a @service or a @routine
-# hands back, each of them a place of the list. Row.actors is no such field: one record is handed, and
-# the keys look up the actors of that one film.
+# hands back, each of them a place of the list, and One.films the same of the one record a @service hands
+# back. Row.actors is no such field: one record is handed, and the keys look up the actors of that one
+# film, as HandedActors.actors does off a payload of several.
+# graphitron_occurrence_handed_lookup holds exactly the refused ones.
 
 type Actor @table(name: "actor") { actorId: Int @field(name: "actor_id") }
 
@@ -35,8 +37,18 @@ type Row {
     @reference(path: [{table: "film_actor"}, {table: "actor"}])
 }
 
+type One { films(filmId: [Int!] @lookupKey @field(name: "film_id")): [Film]! }
+type HandedActors {
+  actors(actorId: [Int!] @lookupKey @field(name: "actor_id")): [Actor]!
+    @reference(path: [{table: "film_actor"}, {table: "actor"}])
+}
+
 type Query {
   films: [Film!]!
+  one(id: Int!): One
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
+  handedActors(ids: [Int!]!): HandedActors
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
   handed(ids: [Int!]!): Handed
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
   row(id: Int!): Row
@@ -56,6 +68,17 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   LOOKUP_KEY_UNDER_OBJECT, CreateFilmsPayload.filmsByInput(keys:)
   LOOKUP_KEY_UNDER_OBJECT, Found.films(keys:)
   LOOKUP_KEY_UNDER_OBJECT, Handed.films(filmId:)
+  LOOKUP_KEY_UNDER_OBJECT, One.films(filmId:)
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_handed_lookup", rows: """
+  coordinate,                    table_name
+  Query.created.films,           film
+  Query.created.filmsByInput,    film
+  Query.found.films,             film
+  Query.handed.films,            film
+  Query.one.films,               film
+  Query.summaries.film,          film
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('LOOKUP_KEY_UNDER_OBJECT')",

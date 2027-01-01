@@ -28,7 +28,7 @@ class DeclTargetTest {
     private static final String SHAPES = "scenarios/producer-backing-shapes";
     private static final String KEY_ROW = "scenarios/field-key-row";
     private static final String ROUTINE_STEP = "scenarios/field-path-routine-step";
-    private static final String WITHOUT_CATALOG = "scenarios/result-handed-record";
+    private static final String WITHOUT_CATALOG = "defects/record-class-not-read";
     /** Film bound to film and grounded by a producer on a holder class too. */
     private static final String CONFLICT = "undecided/type-backing-conflict";
 

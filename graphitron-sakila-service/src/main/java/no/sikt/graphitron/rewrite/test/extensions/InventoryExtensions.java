@@ -7,6 +7,7 @@ import no.sikt.graphitron.rewrite.test.services.FilmCardData;
 import no.sikt.graphitron.rewrite.test.services.FilmRecordBundle;
 import org.jooq.Converter;
 import org.jooq.Field;
+import org.jooq.Record2;
 import org.jooq.impl.DSL;
 
 import java.util.List;
@@ -87,5 +88,10 @@ public final class InventoryExtensions {
         var film = Tables.FILM.as("titled");
         return DSL.multiset(DSL.select(film.TITLE).from(film).where(film.FILM_ID.eq(table.FILM_ID))
             .orderBy(DSL.length(film.TITLE).desc())).convertFrom(titles -> titles.getValues(film.TITLE));
+    }
+
+    /** The inventory's id and its film's as one record of no table, which holds its values by name. */
+    public static Field<Record2<Integer, Integer>> filmPair(Inventory table) {
+        return DSL.field(DSL.row(table.INVENTORY_ID, table.FILM_ID));
     }
 }

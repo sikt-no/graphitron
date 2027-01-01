@@ -3313,6 +3313,8 @@ CREATE TABLE graphitron_argument (
   FOREIGN KEY (graph_name, coordinate) REFERENCES graphitron_element (graph_name, coordinate),
   CHECK (is_list OR item_non_null IS NULL)
 );
+-- The arguments a type is taken by, which a rule at an input type's declaration looks up.
+CREATE INDEX graphitron_argument_named_type_ix ON graphitron_argument (graph_name, named_type);
 COMMENT ON TABLE graphitron_argument IS 'Every field argument the generator works with, the author''s and the ones macro expansion minted: one row per argument coordinate, carrying the wrapping columns graphql_argument carries. For example the first and after arguments a connection carrier gets when its author wrote no pagination argument sit here, where graphql_argument holds only what the document declares and therefore holds no row for them.';
 COMMENT ON COLUMN graphitron_argument.graph_name IS 'the owning graph''s partition, carried from whichever arm supplied the row';
 COMMENT ON COLUMN graphitron_argument.type_name IS 'owning type of the field the argument sits on';
@@ -10452,6 +10454,20 @@ COMMENT ON COLUMN graphitron_field_getter.declared_via IS 'the population the ba
 COMMENT ON COLUMN graphitron_field_getter.fits IS 'whether each of its parameters takes an argument of the field by its name: none without a name, and none taking the request''s DataFetchingEnvironment';
 COMMENT ON COLUMN graphitron_field_getter.taken IS 'whether the field is read by it: the one getter that fits, or, where none does, the field''s one getter, so what it takes that nothing fills is its parameters'' defect. Of several that fit none is taken, GETTER_AMBIGUOUS, nor of several of which none fits, MEMBER_UNRESOLVED';
 
+-- Whether what code hands over is read through jOOQ's Record API, by name, and never by its getters, and
+-- whether a table's columns say what each of its values is: stated once, for every rule telling them apart.
+CREATE TABLE graphitron_record_class (
+  graph_name VARCHAR NOT NULL,
+  class_name VARCHAR NOT NULL,
+  of_table   BOOLEAN NOT NULL,
+  PRIMARY KEY (graph_name, class_name),
+  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_record_class IS 'A class that is a jOOQ record, and whether a table of the graph''s catalogs has it for its record: one row per class. For example FilmRecord is public.film''s, and org.jooq.Record, what a service returning the row of its own query declares, Record2 and a generated record of a user-defined type are records of no table.';
+COMMENT ON COLUMN graphitron_record_class.graph_name IS 'the graph whose classpath and catalogs decide it';
+COMMENT ON COLUMN graphitron_record_class.class_name IS 'the fully-qualified binary name, as code_classpath_class spells it; with the graph, the key';
+COMMENT ON COLUMN graphitron_record_class.of_table IS 'whether it is the generated record of a table of the graph''s catalogs, whose columns type its values; false for jOOQ''s own types, a record of a user-defined type and one of another graph''s catalog, which hold values by name alone';
+
 CREATE TABLE graphitron_payload_type (
   graph_name VARCHAR NOT NULL,
   type_name  VARCHAR NOT NULL,
@@ -14466,6 +14482,26 @@ COMMENT ON COLUMN graphitron_occurrence_page_resident.target_type IS 'the type t
 COMMENT ON COLUMN graphitron_occurrence_page_resident.kind IS 'how the page row answers it: HOP, the field''s path being the one step over the participant''s join with no condition, landing on the base column it reads; JOIN_COLUMN, the field reading with no path a column of the participant''s table the join''s foreign key pairs with the base column';
 COMMENT ON COLUMN graphitron_occurrence_page_resident.base_column IS 'the column of the base the page row answers the field with: on HOP the column it reads there, on JOIN_COLUMN the one the join''s foreign key pairs its own column with. With the base, sql_column''s key';
 
+CREATE TABLE graphitron_occurrence_handed_lookup (
+  graph_name        VARCHAR NOT NULL,
+  coordinate        VARCHAR NOT NULL,
+  table_source_name VARCHAR NOT NULL,
+  table_schema      VARCHAR NOT NULL,
+  table_name        VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  -- The key its source hands over, whose rows decide it, so it goes with the key.
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence_source_key (graph_name, coordinate) ON DELETE CASCADE,
+  FOREIGN KEY (table_source_name, table_schema, table_name)
+    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_handed_lookup IS 'A field occurrence written as a lookup whose rows the records its parent hands over decide: one row per occurrence. For example with Handed.films(filmId: @lookupKey), Handed being what a service returning List<FilmRecord> answers, Query.handed.films is one row at public.film, and Query.row.actors, looked up off one handed film, is none.';
+COMMENT ON COLUMN graphitron_occurrence_handed_lookup.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_handed_lookup.coordinate IS 'the field occurrence, a graphitron_occurrence_source_key key; with the graph, the whole key';
+COMMENT ON COLUMN graphitron_occurrence_handed_lookup.table_source_name IS 'the catalog partition of the table the records are of';
+COMMENT ON COLUMN graphitron_occurrence_handed_lookup.table_schema IS 'the table''s SQL schema';
+COMMENT ON COLUMN graphitron_occurrence_handed_lookup.table_name IS 'the table the records are of, which the refusal names';
+
 CREATE TABLE graphitron_occurrence_lookup_key (
   graph_name     VARCHAR   NOT NULL,
   coordinate     VARCHAR   NOT NULL,
@@ -16596,6 +16632,7 @@ INSERT INTO meta_stage_write VALUES
   ('path-claims', 'graphitron_entry_defect_claim'),
   ('path-claims', 'graphitron_entry_defect_path_step'),
   ('path-claims', 'graphitron_claim_contender'),
+  ('type-backing-seeds', 'graphitron_record_class'),
   ('type-backing-seeds', 'graphitron_payload_type'),
   ('type-backing-seeds', 'graphitron_payload_data_field'),
   ('type-backing-seeds', 'graphitron_type_backing'),
@@ -16704,6 +16741,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-lookup-keys', 'graphitron_entry_defect'),
   ('occurrence-lookup-keys', 'graphitron_defect'),
   ('occurrence-lookup-keys', 'graphitron_defect_detail'),
+  ('occurrence-lookup-keys', 'graphitron_occurrence_handed_lookup'),
   ('occurrence-lookup-keys', 'graphitron_occurrence_lookup_key'),
   ('occurrence-lookup-keys', 'graphitron_occurrence_lookup_key_landing'),
   ('occurrence-lookup-keys', 'graphitron_occurrence_input_order'),
@@ -17310,8 +17348,10 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-tenants', 'tenant-columns'),
   ('occurrence-values', 'argmapping-pairs'),
   ('occurrence-values', 'binding-claims'),
+  ('occurrence-values', 'code-references'),
   ('occurrence-values', 'directive-applications'),
   ('occurrence-values', 'fetchers'),
+  ('occurrence-values', 'type-backing-seeds'),
   ('occurrence-values', 'macro-expansion'),
   ('occurrence-values', 'occurrence-bindings'),
   ('occurrence-values', 'occurrence-depths'),
@@ -17342,6 +17382,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('lint-findings', 'macro-expansion'),
   ('lint-findings', 'occurrence-bindings'),
   ('lint-findings', 'occurrence-builds'),
+  ('lint-findings', 'occurrence-depth-defects'),
   ('lint-findings', 'occurrence-depths'),
   ('lint-findings', 'occurrence-lists'),
   ('lint-findings', 'occurrence-lookup-keys'),
@@ -18528,6 +18569,9 @@ INSERT INTO meta_grain VALUES
   ('database-column',
    'one column of one table',
    'source_name, table_schema, table_name, column_name', 'catalog'),
+  ('graph-class',
+   'one class name as one graph''s classpath resolves it',
+   'graph_name, class_name', 'classpath'),
   ('bound-enum-class',
    'one Java enum class some column of one catalog source binds to',
    'source_name, class_fqn', 'catalog'),
@@ -20616,6 +20660,10 @@ INSERT INTO meta_relation VALUES
    'One part of the key a routed call''s connection is keyed by: one row per routed call and part.',
    'For example Mutation.rateFilms''s connection has a TENANT part, read from its tenant slots, which a call naming no tenant cannot reach.',
    'Each part of a connection key is read from sources of its own, at their own grain, the tenant''s being the call''s tenant slots; what a call whose sources name none gets is the part''s, so it sits here rather than on the connection.'),
+  ('graphitron_occurrence_handed_lookup', 'graph-occurrence', 'graphitron',
+   'A field occurrence written as a lookup whose rows the records its parent hands over decide: one row per occurrence.',
+   'For example with Handed.films(filmId: @lookupKey), Handed being what a service returning List<FilmRecord> answers, Query.handed.films is one row at public.film, and Query.row.actors, looked up off one handed film, is none.',
+   'A lookup answers one position per key a request gives, and records handed over are positions already, so the two cannot both decide the list. Stated once because two rules turn on it: the refusal of the lookup, at its argument, and the refusal of a single batched lookup, which leaves such a field to the first. A lookup along a path off what is handed over takes the record''s own key and is no row, its rows being the keys''. Written by the occurrence-lookup-keys stage off the source keys, staged.'),
   ('graphitron_occurrence_lookup_key', 'occurrence-lookup-key', 'graphitron',
    'One key a caller narrows a list by: one row per field occurrence, table it reads, and argument or input-field occurrence written @lookupKey that binds a column or node id there, in key order.',
    'For example Film.actors(actor_id:) narrows Film.actors at public.actor by actor_id, the field''s first argument.',
@@ -21401,6 +21449,10 @@ INSERT INTO meta_relation VALUES
    'A field''s target type, unwrapped from a connection where the field returns one, with the connection beside it: one row per field.',
    'For example films: [Film!]! @asConnection has the target Film and the wrapper the macro minted, and title: String has the target String and no wrapper.',
    'A field has a target type, and a target type is what is bound to a table. Five rules spelled the same COALESCE over the synthesis record, and all five navigated a connection only where the generator had built it, so an author-declared connection fell through to its wrapper and bound nothing. Stated once here, the wrapper''s name and not a flag, so a reader asking about the connection joins it. Total over graphitron_field, minted fields and scalar returns included, so a reader joins this rather than left-joining it. Kind, participants and table are each a join on the target''s name rather than columns here: graphql_type, graphitron_type_member and graphitron_tabletype. A mutation''s target is its payload type; the refetch is the outcome''s LOOKUP field and that field''s own target. Stored rather than left to its rule view because readers join on the target''s name, which as a column an index can lead with.'),
+  ('graphitron_record_class', 'graph-class', 'graphitron',
+   'A class that is a jOOQ record, and whether a table of the graph''s catalogs has it for its record: one row per class.',
+   'For example FilmRecord is public.film''s, and org.jooq.Record, what a service returning the row of its own query declares, Record2 and a generated record of a user-defined type are records of no table.',
+   'How a value handed over is read turns on both answers: a jOOQ record is read through the Record API and an object of any other class by its getters, and a table''s record has columns typing each value and a key its node ids come from, where any other answers by the name alone. The service return, held read, fetcher and routine return rules all tell them apart, so the class is judged here once, where their copies had come to disagree on jOOQ''s own types and on a table''s record. Per graph, since the tables are the graph''s: one graph''s table record is another''s record of no table. jOOQ''s own types come from code_jooq_class and code_tuple_class, for a graph whose classpath does not hold jOOQ, and the rest from code_classpath_class.is_jooq_record, whose NULL, a chain that leaves what was read, is no row. Written by the type-backing-seeds stage, ahead of every stage reading what a producer hands back, staged whole per graph.'),
   ('graphitron_payload_type', 'graph-type', 'graphitron',
    'An object type carrying no @table that a field holding a write''s, a routine''s or a service''s claim returns, not through a connection: one row per payload type.',
    'For example RentFilmsPayload, which Mutation.rentFilms @routine(name: "rent_films") returns, is a row, and a type carrying @table that a @service field returns is not.',

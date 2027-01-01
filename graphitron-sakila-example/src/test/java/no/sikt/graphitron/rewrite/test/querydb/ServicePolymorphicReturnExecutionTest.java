@@ -86,6 +86,22 @@ class ServicePolymorphicReturnExecutionTest {
     }
 
     @Test
+    void foundByService_answersBesideAMemberWithNoTable() {
+        Map<String, Object> data = execute("""
+            { foundByService {
+                __typename
+                ... on FoundFilm { title }
+                ... on FoundActor { firstName }
+                ... on FoundNote { lastUpdate }
+            } }
+            """);
+
+        assertThat((List<Map<String, Object>>) data.get("foundByService")).containsExactly(
+            Map.of("__typename", "FoundFilm", "title", SEEDED_FILM_1_TITLE),
+            Map.of("__typename", "FoundActor", "firstName", SEEDED_ACTOR_1_FIRST_NAME));
+    }
+
+    @Test
     void searchManyMutation_dispatchesBothBranchesByRecordClass() {
         // The headline shape: a @service MUTATION returning a multitable interface. Same
         // record-class dispatch as the query arm, but pins the polymorphic @service mutation's

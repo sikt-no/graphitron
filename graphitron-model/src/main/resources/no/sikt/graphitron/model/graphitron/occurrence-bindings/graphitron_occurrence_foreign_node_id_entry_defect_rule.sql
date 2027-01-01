@@ -6,8 +6,8 @@
 -- columns are read from that row, and what a service hands back, a jOOQ record of a table among it, or
 -- no source at all, has none. A nesting field's occurrence reads its parent's row, so a foreign @nodeId on a
 -- nesting type under a @table parent is admitted, and so is one on a type a @construct builds, whose
--- key slots the construct fills under a table row and a service's object alike. Reported at the
--- @nodeId, once however many occurrences read no row.
+-- key slots the construct fills under a table row and a service's object alike. An occurrence under a nesting
+-- one is the deferral's below. Reported at the @nodeId, once however many occurrences read no row.
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_FOREIGN_NOT_ROW_FIELD' AS code, 'not read from a table row' AS detail,
        'occurrence-bindings' AS stage
@@ -24,6 +24,8 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_table st
                     WHERE st.graph_name = o.graph_name AND st.coordinate = o.coordinate
                       AND st.basis = 'SELECTED')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_nesting n
+                    WHERE n.graph_name = o.graph_name AND n.coordinate = o.parent_coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_field df
                      JOIN graphitron_constructed_type ct
                        ON ct.graph_name = df.graph_name AND ct.type_name = df.type_name

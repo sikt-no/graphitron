@@ -9,14 +9,16 @@ import java.util.List;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_GETTER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PAYLOAD_DATA_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PAYLOAD_TYPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_RECORD_CLASS;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_BACKING;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.selectOne;
 
 /**
- * The writer of {@code graphitron_payload_type}, {@code graphitron_payload_data_field},
- * {@code graphitron_type_backing} and {@code graphitron_field_getter}: the payloads, the fields a
+ * The writer of {@code graphitron_record_class}, {@code graphitron_payload_type},
+ * {@code graphitron_payload_data_field}, {@code graphitron_type_backing} and
+ * {@code graphitron_field_getter}: the jOOQ record classes, the payloads, the fields a
  * payload's producer hands its values down to, which Java class stands for each of a graph's types and
  * through which population, and the getter of such a class a field with arguments is read by. Two
  * stages: {@link #seeds} and {@link #derive}, the backing split between them by population.
@@ -58,8 +60,9 @@ public final class TypeBackings {
     /** Far more depths than any chain of members is long; reaching it means the step stopped converging. */
     private static final int DEPTH_LIMIT = 1000;
 
-    /** Stages the payloads, their data fields, then the backings' seeds at depth 0, see the class javadoc. */
+    /** Stages the jOOQ record classes, the payloads, their data fields, then the backings' seeds at depth 0, see the class javadoc. */
     public static void seeds(DSLContext dsl, String graphName) {
+        recordClasses(dsl, graphName);
         payloads(dsl, graphName);
         dataFields(dsl, graphName);
         write(dsl, "type-backing-seeds", "graphitron_type_backing_rule", graphName, 0, false);
@@ -118,6 +121,14 @@ public final class TypeBackings {
             exists(selectOne().from(b).where(b.GRAPH_NAME.eq(g.GRAPH_NAME), b.TYPE_NAME.eq(g.TYPE_NAME),
                 b.CLASS_NAME.eq(g.METHOD_CLASS_NAME), b.DECLARED_VIA.eq(g.DECLARED_VIA), b.DEPTH.eq(depth))),
             "graphitron", "type-backings", "graphitron_field_getter_rule", graphName, depth);
+    }
+
+    /** Stages the classes that are jOOQ records, and whether each is a table's. */
+    private static void recordClasses(DSLContext dsl, String graphName) {
+        var target = GRAPHITRON_RECORD_CLASS;
+        RuleText.stage(dsl, target, List.of(target.GRAPH_NAME, target.CLASS_NAME),
+            List.of(target.GRAPH_NAME, target.CLASS_NAME, target.OF_TABLE),
+            noCondition(), "graphitron", "type-backing-seeds", "graphitron_record_class_rule", graphName);
     }
 
     /** Stages the graph's payloads. */

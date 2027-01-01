@@ -1,0 +1,51 @@
+# Where the rules about a directive nothing reads draw nothing, and what two of them say where they have a
+# choice. @splitQuery on an interface a discriminator tells apart is no finding of
+# splitquery-redundant-on-discriminated-interface-child's on a root field, Query.contents; under a record a service
+# handed over it is a stored warning instead (splitquery-on-handed-discriminated). @record on an @error type,
+# which no method hands over or takes, is no finding.
+# An input several writes take is worded by the first of them written, ChangeInput by the update, though the
+# insert sorts ahead of it. @record naming another class than the one derived says so, Renamed, and naming
+# the same does not, Same. At a table, which is where the class is from whatever is written, Tabled, it says
+# the table.
+
+interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") { title: String @field(name: "TITLE") }
+type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") { title: String @field(name: "TITLE") }
+
+type Film @table(name: "film") {
+  title: String
+  contents: [Content!]! @splitQuery @reference(path: [{key: "content_film_id_fkey"}])
+}
+
+type Renamed @record(record: {className: "no.example.Retired"}) { title: String }
+type Same @record(record: {className: "no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord"}) { title: String }
+type Tabled @table(name: "film") @record(record: {className: "no.example.Retired"}) { title: String }
+
+type WriteFailed @error(handlers: [{handler: VALIDATION}]) @record { path: [String!]! message: String! }
+type Changed { film: Film errors: [WriteFailed] }
+input ChangeInput @table(name: "film") {
+  filmId: Int! @field(name: "film_id")
+  title: String!
+  languageId: Int! @field(name: "language_id")
+}
+
+type Query {
+  films: [Film!]!
+  tabled: [Tabled!]!
+  contents: [Content!]! @splitQuery
+  renamed(id: Int!): Renamed @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
+  same(id: Int!): Same @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
+}
+type Mutation {
+  update(in: ChangeInput!): Changed @mutation(typeName: UPDATE, table: "film")
+  add(in: ChangeInput!): Changed @mutation(typeName: INSERT, table: "film")
+}
+
+extend schema @expectEquals(relation: "lint_finding",
+    where: "lint_rule IN ('splitquery-redundant-on-discriminated-interface-child', 'redundant-record-directive', 'table-on-input-ignored')", rows: """
+  kind,  message
+  ENTRY, "Film.contents: @splitQuery is redundant on a field returning a single-table discriminated interface; the discriminated read is always its own statement, and every cardinality, single included, already batches it for the parents. The directive will be ignored."
+  ENTRY, "Type 'Renamed' carries @record naming no.example.Retired, which is ignored: graphitron derives another class, no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord, from the method handing it over or taking it. Remove the directive."
+  ENTRY, "Type 'Same' carries @record, which is ignored: graphitron derives its class from the method handing it over or taking it, here no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord. Remove the directive."
+  ENTRY, "Type 'Tabled' carries @record, which is ignored: graphitron derives its class from its @table. Remove the directive."
+  ENTRY, "`@table` on input type 'ChangeInput' was ignored: an input's backing table is derived from each consuming field, and the directive's `name:` argument is never read. It is deprecated and will be rejected in a future release; remove it now. For the consuming `@mutation(typeName: UPDATE)` field, the write target is derived from the field's return type (a `@table` return, or a payload's `@table`-element data field); for an encoded-ID / scalar return, name it with `@mutation(table: ""..."")` on the field."
+  """)

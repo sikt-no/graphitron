@@ -1,0 +1,38 @@
+# A @lookupKey on a field of several types under records a @service handed over is refused for what it
+# returns, once, and never as LOOKUP_KEY_UNDER_OBJECT, its rows being looked up and not the records handed:
+# Contents.contents, an interface a discriminator tells apart, off several records and Row.contents off
+# each, LOOKUP_DISCRIMINATED_UNSUPPORTED, and Row.any, a union over tables of their own,
+# LOOKUP_KEY_ON_UNBOUND_TYPE. Row.served is a child @service's, whose argument is no column's to look up.
+
+interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") { title: String @field(name: "TITLE") }
+type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") { title: String @field(name: "TITLE") }
+type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
+type Content2 @table(name: "content") { title: String @field(name: "TITLE") }
+union Any = Inventory | Content2
+
+type Contents {
+  contents(contentId: [Int!] @lookupKey @field(name: "CONTENT_ID")): [Content]! @reference(path: [{key: "content_film_id_fkey"}])
+}
+type Row {
+  title: String
+  contents(contentId: [Int!] @lookupKey @field(name: "CONTENT_ID")): [Content]! @reference(path: [{key: "content_film_id_fkey"}])
+  any(filmId: [Int!] @lookupKey @field(name: "film_id")): [Any]!
+  served(since: String @lookupKey): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmRatingService", method: "servedBy"})
+}
+
+type Query {
+  rows(ids: [Int!]!): [Row]
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+  contents(ids: [Int!]!): Contents
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                             coordinate
+  ARGUMENT_UNBOUND,                 Row.served(since:)
+  LOOKUP_DISCRIMINATED_UNSUPPORTED, Contents.contents
+  LOOKUP_DISCRIMINATED_UNSUPPORTED, Row.contents
+  LOOKUP_KEY_ON_UNBOUND_TYPE,       Row.any
+  """)
+extend schema @assertEmpty(relation: "graphitron_occurrence_handed_lookup")

@@ -89,7 +89,7 @@ UNION ALL
 -- getters, so a bare accessor or a public field is no member. Only fields the parent's object is
 -- read for: an errors field of a producer's outcome is filled by what the producer caught, and a field
 -- with arguments, or one whose class offers only getters taking parameters, is read by such a getter,
--- judged as a call where the getter calls are written, and a jOOQ type, a tuple or any class that is a
+-- judged as a call where the getter calls are written, and any class that is a
 -- jOOQ record (code_classpath_class.is_jooq_record, a generated record of any catalog among them) is
 -- read through the Record API, never by its getters. A field under a @construct is no member read either:
 -- its parent's mapping says what fills it. Only a class the graph knows is no record is judged:
@@ -136,8 +136,6 @@ SELECT n.graph_name, COALESCE(da.source_name, gf.source_name),
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call gc
                     WHERE gc.graph_name = o.graph_name AND gc.coordinate = o.coordinate
                       AND gc.call = 'getter')
-   AND NOT EXISTS (SELECT 1 FROM code_jooq_class j WHERE j.class_name = n.start_class)
-   AND NOT EXISTS (SELECT 1 FROM code_tuple_class t WHERE t.class_name = n.start_class)
    AND gs.is_jooq_record = FALSE
    -- A pivot reads the rows its path reaches, never a member: under an object it is PIVOT_AT_ROOT's.
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x

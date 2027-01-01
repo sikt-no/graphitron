@@ -7,8 +7,8 @@
 -- The batched lookup answering one value per parent is not generated yet, whatever puts the field in a
 -- query of its own: a record a @service or an @externalField handed over, which no statement of
 -- graphitron's selected, or a voucher the field is guarded by. Under a row its parent's
--- query selects the value is read inline. A written @splitQuery is the field-targets stage's, records a
--- member hands over, or several a producer does, LOOKUP_KEY_UNDER_OBJECT's, a return over participants LOOKUP_KEY_ON_UNBOUND_TYPE's or
+-- query selects the value is read inline. A written @splitQuery is the field-targets stage's, one
+-- whose rows handed records decide LOOKUP_KEY_UNDER_OBJECT's, a return over participants LOOKUP_KEY_ON_UNBOUND_TYPE's or
 -- LOOKUP_DISCRIMINATED_UNSUPPORTED's, a lookup over a routine's rows ROUTINE_LOOKUP_DEFERRED's, one read
 -- once per tenant TENANT_FAN_OUT_ON_LOOKUP's, one on a write's payload WRITE_DATA_FIELD_DIRECTIVE's and one
 -- on a routine's LOOKUP_KEY_UNDER_OBJECT's or MANY_KEYS_INTO_ONE's, a routine's rows being many.
@@ -30,8 +30,7 @@ SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer w
                     WHERE w.graph_name = o.graph_name AND w.coordinate = o.parent_coordinate
                       AND w.kind IN ('INSERT', 'UPDATE', 'DELETE', 'ROUTINE'))
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_key k
-                    WHERE k.graph_name = p.graph_name AND k.coordinate = p.coordinate
-                      AND (k.read = 'ACCESSOR' OR k.arity = 'MANY'))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_handed_lookup h
+                    WHERE h.graph_name = p.graph_name AND h.coordinate = p.coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant x
                     WHERE x.graph_name = p.graph_name AND x.coordinate = p.coordinate)

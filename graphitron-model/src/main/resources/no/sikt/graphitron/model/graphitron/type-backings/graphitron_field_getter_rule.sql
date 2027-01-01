@@ -46,8 +46,6 @@ SELECT x.graph_name, x.type_name, x.field_name, x.method_source_name, x.method_c
          WHERE b.graph_name = ?1 AND b.depth = ?2 AND b.declared_via IN ('PRODUCER', 'ACCESSOR')
            AND CHAR_LENGTH(f.bound_name) > 0
            AND gs.is_jooq_record = FALSE
-           AND NOT EXISTS (SELECT 1 FROM code_jooq_class j WHERE j.class_name = b.class_name)
-           AND NOT EXISTS (SELECT 1 FROM code_tuple_class tc WHERE tc.class_name = b.class_name)
            AND (EXISTS (SELECT 1 FROM graphitron_argument a
                          WHERE a.graph_name = f.graph_name AND a.type_name = f.type_name
                            AND a.field_name = f.field_name)

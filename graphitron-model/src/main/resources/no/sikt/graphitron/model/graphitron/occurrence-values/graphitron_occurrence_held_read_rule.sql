@@ -117,11 +117,9 @@ SELECT o.graph_name, o.coordinate, 'NAME',
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphitron_type t ON t.graph_name = f.graph_name AND t.type_name = f.named_type AND t.kind IN ('SCALAR', 'ENUM')
  WHERE o.graph_name = ?1
-   AND (EXISTS (SELECT 1 FROM code_jooq_class j WHERE j.class_name = so.class_name)
-        OR EXISTS (SELECT 1 FROM code_tuple_class tc WHERE tc.class_name = so.class_name)
-        OR EXISTS (SELECT 1 FROM code_classpath_class k
-                    WHERE k.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1)
-                      AND k.class_name = so.class_name AND k.is_jooq_record = TRUE))
+   AND EXISTS (SELECT 1 FROM graphitron_record_class rc
+                WHERE rc.graph_name = o.graph_name AND rc.class_name = so.class_name
+                  AND NOT rc.of_table)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_value v
                     WHERE v.graph_name = o.graph_name AND v.coordinate = o.coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_method cm
