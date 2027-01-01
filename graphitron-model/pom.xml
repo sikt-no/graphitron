@@ -323,6 +323,23 @@
                     </execution>
                 </executions>
             </plugin>
+            <!-- Who writes and reads a relation of the store; the command is in
+                 .claude/skills/relation-lookup. -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.6.4</version>
+                <executions>
+                    <execution>
+                        <id>default-cli</id>
+                        <configuration>
+                            <mainClass>no.sikt.graphitron.model.derive.RelationLookup</mainClass>
+                            <classpathScope>test</classpathScope>
+                            <commandlineArgs>${exec.args}</commandlineArgs>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>build-helper-maven-plugin</artifactId>

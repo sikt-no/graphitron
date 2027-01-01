@@ -107,6 +107,10 @@ the relation is right.
 That family accumulated before this discipline settled and is dissolving. It is large, so you will
 meet it early. Do not take a shape found there as precedent.
 
+## Before you change one that exists
+
+Ask `relation-lookup` who writes and who reads it, or one column of it, instead of grepping.
+
 ## Boundary with `store-performance`
 
 This skill decides **how a fact gets into the store**. `store-performance` diagnoses **an existing

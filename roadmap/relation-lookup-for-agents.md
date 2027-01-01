@@ -41,11 +41,11 @@ The skill `.claude/skills/relation-lookup/SKILL.md`, in full apart from its fron
 >
 > - *Rules, views and references* are read from the files as they stand.
 > - *Rules listed as possible* spell the column without saying whose it is. Open them.
-> - *Java classes* are read as last compiled. A module that is not compiled, or older than its sources, is named. A name inside a string is missed.
+> - *Java classes* are read as last compiled. A module that is not compiled, or older than its sources, is named. A name inside a string is missed, and so are tests.
 >
 > The command needs graphitron-model's test classes, which `-Pquick` leaves out: `mvn install -Plocal-db -DskipTests` compiles them.
 >
-> To see what follows from a rule, open it and its stage's class, and ask about the relation it writes.
+> To see what follows from a rule, open it and its stage's class, and ask about the relation it writes. To see what follows from a view, ask about the view's own column.
 
 Its description tells an agent to use it before changing a relation, a column or a rule file, and instead of grepping for the name. The skill `adding-a-relation` gains one line pointing to it.
 
@@ -64,11 +64,11 @@ Two spikes. The first, `spike/rule-graph-lookup` (`41e016a24`, not for trunk), r
 **`RelationLookup`, in `graphitron-model`'s test sources,** beside `ViewCensusReport`, with a `main`. It opens an in-memory store with `FactStores.inMemory()` and answers for a relation or a `relation.column`:
 
 - *Owner and writers:* `meta_relation`'s owner and grain, and the stages `meta_stage_write` names, each with its class from `meta_stage`. The store does not state what a gatherer's capture writes beside its stages, so the answer always gives the owner and says its capture may write the relation too. A view is said to be a view, and a `meta_` relation to be filled by the DDL.
-- *Rules and views reading it:* `ViewReferences.relationsReadBy` over the schema's views and over the rule files whose text holds the name, as views. For a column, their text is then prepared, as the file or the schema holds it, with the column renamed, and one that still prepares and spells the column bare is listed as possible. A rule that reads both the relation and a view reading the column fails because of the view, so it is listed as possible too. Each rule is given by its path. A rule that does not prepare before the rename is named as broken and not as a reader.
-- *What references it:* foreign keys from `INFORMATION_SCHEMA`, and for a column also the keys, checks and generated columns that use it, since a rename carries those along and nothing fails.
+- *Rules and views reading it:* `ViewReferences.relationsReadBy` over the schema's views and over the rule files whose text holds the name, as views. For a column, their text is then prepared, as the file or the schema holds it, on a session that finds the relation without the column, and one that still prepares and spells the column bare is listed as possible. Each rule is given by its path. A rule that does not prepare as it stands is named as broken and not as a reader.
+- *What references it:* foreign keys from `INFORMATION_SCHEMA`, and for a column also the keys, checks and generated columns that use it, since none of them is a query that could fail.
 - *Java classes,* by module, from every module's `target/classes`: those using the table's constant, or the column's field or record accessor. The generated classes are left out. A module without compiled classes, or with a source newer than all of them, is named beside the answer.
 
-H2 does not rename a view's column. For one, the view is dropped with the views upon it and created again with the column named otherwise, and the others after it: one that cannot be created reads the column. The answer leaves the store's schema as it found it.
+The relation without the column is a view of the same name in a schema of its own, which the session looks in first. The store's own relations are not altered, a view's column is asked about exactly as a table's is, and a view between still reads the real relation, so a rule that reads the column only through it is not mistaken for a reader. The plan first renamed the column, and dropped and created views again to do the same for theirs; this replaced that during implementation, see "Shipped".
 
 A name the store does not hold is refused, with the relations or columns whose names contain it.
 
@@ -86,7 +86,7 @@ No production code, rule file or relation changes, and no dependency is added.
 - `code_graph_classpath.classpath_id` lists `graphitron_session_handle_rule` as possible.
 - A view, a foreign key and a generated column that use the asked name are each found.
 - A column of a view answers with the rule and the view that read it, on views made for the case.
-- A rule reading a table and a view upon it, and not the asked column, is listed as possible and not as a reader.
+- A rule reading a table and a view upon it, and the asked column only through the view, is not listed.
 - A Java class in this module is found for a relation and for a column.
 - A relation that a capture writes and no stage does names its owner as the writer.
 - An unknown relation and an unknown column are refused, with names that resemble them.
