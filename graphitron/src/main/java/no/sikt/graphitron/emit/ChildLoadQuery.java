@@ -250,9 +250,8 @@ public final class ChildLoadQuery {
 
         /**
          * Every load of {@code parentType.fieldName}, by coordinate: one per occurrence the field is read
-         * at, or none where the store loads it at none. A field's fetcher is one, so the store loads every
-         * occurrence of it or none, and refuses a field it would load at some and not others
-         * ({@code CHILD_READ_PARTLY_LOADED}).
+         * at, or none where the store loads it at none. A field's fetcher is one, and the store loads every
+         * occurrence of it: one it could not load is refused at the field.
          */
         public List<Load> loadsFor(String parentType, String fieldName) {
             return byOccurrence.values().stream()
