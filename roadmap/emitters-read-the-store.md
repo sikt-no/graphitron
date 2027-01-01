@@ -1133,12 +1133,22 @@ consider an sql query a private thing and each emitter should have its own").
     and its single-child line states `limit(2)`. The signed passage's first two sentences were
     narrowed to rows the answer holds once, with a closing sentence keeping a plain list's declared
     fan-out, so it does not contradict the manual's "Duplicate rows through a junction"; Alf was told.
-  * **A unit's liveness is a stored relation** `open` (R1228 session's, filed 2026-12-31, the
-    architect's). `ProjectionEmitter.emitEvery` computes liveness by a fixed point in Java, parsing
-    coordinates, and `PlanCompileGraph` renders every unit to learn the same set. A derived relation
-    at type grain (a recursive statement over occurrences) read by each consumer replaces both, and a
-    live unit that cannot be emitted becomes a defect `validate` stops on instead of a throw at
-    `generate`.
+  * **A unit's liveness is read off `graphitron_result_table`** `done` (R1228 session's, filed
+    2026-12-31 as "A unit's liveness is a stored relation", the architect's; landed 2027-01-01).
+    `ProjectionEmitter.emitEvery` computed liveness by a fixed point in Java, parsing coordinates, and
+    `PlanCompileGraph` rendered every unit to learn the same set. At take-up the architect found the
+    set already stored: a table-bound type holds a `graphitron_result_table` row exactly where a
+    producer, the entity or node dispatch, or a field read off such a row hands it one, so no new
+    relation was added. A census over every generate-test-schemas scenario (332 graphs, 859 units)
+    and every `emitEvery` call in the generator's tests found the two sets equal. Landed as
+    `refactor`: `ProjectionQuery.live` answers the units whose type holds a row, read by the
+    generator, `PlanCompileGraph` (which no longer renders), `TestSchemaHelper` and
+    `ProjectionRenderTestSupport`; `ProjectionQuery.reaches`, `NODE_DISPATCH`, `ENTITY_DISPATCH`, the
+    fixed point and the four copies of its intersection are gone, net -155. Liveness is pinned as
+    `graphitron_result_table` rows in `scenarios/result-node-dispatch` and
+    `scenarios/type-schema-reach-entity`. The node's last clause, a live unit that cannot be emitted
+    refused at `validate`, is not done: its one reason an accepted schema reaches is
+    `CHILD_PRODUCER_COLUMNS`, which waits on whether the store takes or refuses that shape.
   * **The projection render tests are counted by the inline-capture gate** `open` (R1228 session's,
     filed 2026-12-31, the architect's). `ProjectionRenderTestSupport.renderProjections` captures
     inline SDL through `TestSchemaHelper.withStoreOver` for some 15 walk-era pipeline tests, counted
