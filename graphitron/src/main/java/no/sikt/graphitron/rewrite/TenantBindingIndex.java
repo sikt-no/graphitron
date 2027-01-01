@@ -731,24 +731,13 @@ public record TenantBindingIndex(
                 return new Verdict.Arm(new TenantBinding.Inherited(coord.getTypeName()));
             }
             switch (direct.reading()) {
-                // A declined shape names the tenant column but cannot route on it. Each decline
-                // carries its own detail rather than falling through to the generic
-                // "nothing names the tenant" text, which would send an author looking for a
-                // binding they already wrote. Only where the statement needs a tenant at all:
-                // a field whose own SQL stays on the default source has nothing to route, so
-                // the shape that could not route it is moot. The rejection is the field's alone:
-                // every decline's fix lands in a slot, so the ancestor folds treat its subtree as
-                // the fix leaves it (handsDownAsIfFixed).
-                case Reading.Declined declined when needsTenant -> {
-                    return rejectUnrouted(coordinate, reach, declined.declines());
-                }
                 case Reading.Guaranteed guaranteed -> {
                     return new Verdict.Arm(new TenantBinding.ArgumentBound(guaranteed.slots(),
                         whenNoTenant(out, guaranteed.slots())));
                 }
                 // Every slot is optional, so a request may leave them all out and name no tenant:
                 // there is no correct routing for that request. The rejection is the field's
-                // alone, as for a decline: the ancestor folds treat its subtree as either fix
+                // alone: the ancestor folds treat its subtree as either fix
                 // leaves it (handsDownAsIfFixed). Where nothing in the field's own SQL needs a tenant it
                 // falls through like an unbound field, and a tenant-scoped child below it then
                 // finds no context and rejects on its own.
@@ -847,9 +836,7 @@ public record TenantBindingIndex(
          * author applies a fix the rejection offers, and every fix it can be offered hands a
          * tenant down: a required or optional binding on the field or an ancestor, a
          * {@code @tenant} marker, a node-typed record, a {@code @splitQuery} hint toward the
-         * parent row, or {@code @tenantFanOut} where {@link #acceptsFanOut} holds. A decline's own
-         * fix lands in a slot, or removes a SET-side tenant field and leaves the WHERE slots or an
-         * unbound reading whose rejection again offers only those fixes. The exclusions are the
+         * parent row, or {@code @tenantFanOut} where {@link #acceptsFanOut} holds. The exclusions are the
          * rejections that offer something else:
          *
          * <ul>
@@ -1058,12 +1045,8 @@ public record TenantBindingIndex(
                     "'" + coordinate + "' reaches no tenant-scoped table: its data is global,"
                         + " so there is nothing to fan out over.");
             }
-            // A declined shape is judged on the slots beside it: it stays a row filter that neither
-            // routes nor narrows, which is safe because narrowing changes which tenants are asked,
-            // never which rows answer.
             List<TenantBinding.BoundSlot> slots = switch (directBinding(site).reading()) {
                 case Reading.Unbound ignored -> List.of();
-                case Reading.Declined declined -> declined.slots();
                 case Reading.Guaranteed guaranteed -> guaranteed.slots();
                 case Reading.Conditional conditional -> conditional.slots();
             };
@@ -1224,38 +1207,17 @@ public record TenantBindingIndex(
 
         // ===== Direct bindings off the coordinate's operation member rows =====
 
-        /**
-         * One coordinate's direct-binding read: the slots that divine a tenant, and the shapes
-         * that name the tenant column but cannot route on it.
-         *
-         * <p>A decline is not an absent binding. The author did name the tenant; the shape just
-         * has no single value to acquire a connection from, so it gets its own rejection text
-         * rather than the generic "nothing maps to the tenant column". A coordinate carrying one
-         * rejects, and generates nothing; what its subtree is judged against is the fix: every
-         * decline's fix lands in a slot, so a declined field that needs a tenant hands its
-         * subtree one as the fix would ({@link Fold#handsDownAsIfFixed}), as an optional-only or
-         * unbound one does, and it rejects without its children repeating the error.
-         *
-         * <p>{@code evidence} names the argument values typed by a tenant-scoped table that bound
-         * no slot (a {@code FilmRecord} bound only to {@code title}, a decode of a tenant-scoped
-         * node type whose key misses the tenant column). It routes nothing; an unrouted
-         * connection-binding service's rejection names it, and a service carrying it is not
-         * offered to take no connection.
-         */
-        private record DirectBinding(List<TenantBinding.BoundSlot> slots, List<String> declines,
-                                     List<String> evidence) {
+        /** One coordinate's direct-binding read: the slots that divine a tenant. */
+        private record DirectBinding(List<TenantBinding.BoundSlot> slots) {
 
-            static final DirectBinding NONE = new DirectBinding(List.of(), List.of(), List.of());
+            static final DirectBinding NONE = new DirectBinding(List.of());
 
             /**
              * The closed reading every consumer switches on, so none decides afresh what an
-             * optional-only binding means. Declines outrank slots; among slots, one the client
-             * cannot omit is what guarantees every request a tenant.
+             * optional-only binding means: a slot the client cannot omit is what guarantees every
+             * request a tenant.
              */
             Reading reading() {
-                if (!declines.isEmpty()) {
-                    return new Reading.Declined(declines, slots);
-                }
                 if (slots.isEmpty()) {
                     return Reading.Unbound.INSTANCE;
                 }
@@ -1268,48 +1230,38 @@ public record TenantBindingIndex(
         /** What one coordinate's direct binding says about its tenant; see {@link DirectBinding#reading()}. */
         private sealed interface Reading {
 
-            /** No slots and no declines: the arguments say nothing about the tenant. */
+            /** No slots: the arguments say nothing about the tenant. */
             record Unbound() implements Reading {
                 static final Unbound INSTANCE = new Unbound();
             }
 
-            /** A shape names the tenant column but cannot route; the slots beside it are kept. */
-            record Declined(List<String> declines, List<TenantBinding.BoundSlot> slots) implements Reading {}
-
             /**
-             * No declines and at least one required slot: a client cannot leave every slot out.
+             * At least one required slot: a client cannot leave every slot out.
              * A request still names no tenant when its required slots all read through lists
              * that arrive empty; {@link TenantBinding.ArgumentBound#whenNoTenant()} says what it
              * gets.
              */
             record Guaranteed(List<TenantBinding.BoundSlot> slots) implements Reading {}
 
-            /** No declines, and every slot optional: a request may name no tenant at all. */
+            /** Every slot optional: a request may name no tenant at all. */
             record Conditional(List<TenantBinding.BoundSlot> slots) implements Reading {}
         }
 
         /**
-         * The two axes one bound slot resolves to, or the reason its shape cannot route.
-         * {@link Resolved} carries <em>where</em> the value is read and <em>what transform</em>
-         * yields the tenant from it; nothing mints a slot from one axis alone.
+         * The two axes one bound slot resolves to: <em>where</em> the value is read and
+         * <em>what transform</em> yields the tenant from it; nothing mints a slot from one axis
+         * alone.
          */
-        private sealed interface SlotAccess {
-            record Resolved(TenantBinding.SlotRead read, TenantBinding.SlotProjection projection)
-                implements SlotAccess {}
-
-            record Declined(String detail) implements SlotAccess {}
-        }
+        private record SlotAccess(TenantBinding.SlotRead read, TenantBinding.SlotProjection projection) {}
 
         /**
-         * Accumulates one coordinate's slots, declines and tenant evidence, deduping slots by name.
+         * Accumulates one coordinate's slots, deduping them by name.
          * Every mint site funnels through {@link #add}, which is where a slot's presence is read off
          * the coordinate's own field definition, so no mint site decides it on its own.
          */
         private static final class SlotCollector {
             private final GraphQLFieldDefinition definition;
             private final List<TenantBinding.BoundSlot> slots = new ArrayList<>();
-            private final List<String> declines = new ArrayList<>();
-            private final List<String> evidence = new ArrayList<>();
             private final Set<String> minted = new HashSet<>();
 
             SlotCollector(GraphQLFieldDefinition definition) {
@@ -1317,34 +1269,15 @@ public record TenantBindingIndex(
             }
 
             void add(String slotName, SlotAccess access) {
-                switch (access) {
-                    case SlotAccess.Resolved r -> {
-                        if (minted.add(slotName)) {
-                            slots.add(new TenantBinding.BoundSlot(slotName, r.read(), r.projection(),
-                                slotPresence(definition, slotName, r.read())));
-                        }
-                    }
-                    case SlotAccess.Declined d -> decline(d.detail());
-                }
-            }
-
-            void decline(String detail) {
-                if (!declines.contains(detail)) {
-                    declines.add(detail);
-                }
-            }
-
-            void evidence(String name) {
-                if (!evidence.contains(name)) {
-                    evidence.add(name);
+                if (minted.add(slotName)) {
+                    slots.add(new TenantBinding.BoundSlot(slotName, access.read(), access.projection(),
+                        slotPresence(definition, slotName, access.read())));
                 }
             }
 
             /** The collected binding: every slot minted, each a tenant value the fold checks. */
             DirectBinding result() {
-                return slots.isEmpty() && declines.isEmpty() && evidence.isEmpty()
-                    ? DirectBinding.NONE
-                    : new DirectBinding(List.copyOf(slots), List.copyOf(declines), List.copyOf(evidence));
+                return slots.isEmpty() ? DirectBinding.NONE : new DirectBinding(List.copyOf(slots));
             }
         }
 
@@ -1445,12 +1378,12 @@ public record TenantBindingIndex(
                 }
             }
             return switch (leaf) {
-                case CallSiteExtraction.NodeIdDecodeKeys nid -> new SlotAccess.Resolved(read,
+                case CallSiteExtraction.NodeIdDecodeKeys nid -> new SlotAccess(read,
                     new TenantBinding.SlotProjection.DecodedKeySlot(nid.decodeMethod(), decodeSlot));
                 // Direct and the coercing leaves (JooqConvert, EnumValueOf, ...) read a wire
                 // value that already is the tenant value, whose Java type the generated
                 // divinedTenant guard checks against the tenant column type.
-                default -> new SlotAccess.Resolved(read, TenantBinding.SlotProjection.Raw.INSTANCE);
+                default -> new SlotAccess(read, TenantBinding.SlotProjection.Raw.INSTANCE);
             };
         }
 
