@@ -97,7 +97,7 @@ Each invariant is one paragraph at a single place but governs the emit shape at 
 
 Each emit site reads off whichever axis it actually forks on, without re-deriving the axis from a conflated identity:
 
-* `RootLauncherRenderer.render` frames every root-launcher body, from a launcher command row. The per-shape skeleton that used to dispatch body framing on a permit projected from the field variant retired with the service fold, so the seam between body construction and outer-method framing is the command row itself; `UnifiedEmissionPinsTest` counts the render call sites that keep it there.
+* `RootReadEmitter` renders a root read's body from `RootQuery`'s values, its rows' source (a table, a routine call) the one variation, and `FrameEmitter` renders the fetcher around it; neither reads a field variant.
 
 * `FetcherEmitter`'s carrier leaves fork on the leaf's `SourceEnvelope` component to narrow `Outcome.Success` before the read; the bulk arrival is the field's own wrapper position (`returnType().wrapper().isList()`), not a stored count.
 

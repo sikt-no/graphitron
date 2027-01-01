@@ -112,12 +112,6 @@ class BatchedDiscriminatedInterfaceChildPipelineTest {
         assertThat(field.sourceKey().columns())
             .extracting(c -> c.sqlName().toLowerCase())
             .containsExactly("film_id");
-
-        var conditions = no.sikt.graphitron.plan.ConditionCommands.produce(
-            schema, no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_OUTPUT_PACKAGE);
-        assertThat(no.sikt.graphitron.plan.LauncherCommands.produce(
-                schema, conditions, no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_OUTPUT_PACKAGE, null)
-            .rowFor("Film", "contentsConnection")).isEmpty();
     }
 
     /**

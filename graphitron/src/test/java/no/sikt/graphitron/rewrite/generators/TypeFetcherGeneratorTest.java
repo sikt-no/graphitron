@@ -42,19 +42,7 @@ class TypeFetcherGeneratorTest {
         return TestFixtures.columnField("Film", name, columnName, javaName, columnClass);
     }
 
-    private static GraphitronField queryTableField(String name, boolean isList) {
-        var wrapper = isList ? (FieldWrapper) nonNullList() : single();
-        var returnType = tableBoundFilm(wrapper);
-        return new QueryField.QueryTableField("Query", name, null, returnType,
-            List.of(), new OrderBySpec.None(), null, LookupResolution.None.INSTANCE);
-    }
 
-    private static MethodSpec method(TypeSpec spec, String name) {
-        return spec.methodSpecs().stream()
-            .filter(m -> m.name().equals(name))
-            .findFirst()
-            .orElseThrow(() -> new AssertionError("Method not found: " + name));
-    }
 
     // ===== Class structure =====
 
@@ -103,122 +91,17 @@ class TypeFetcherGeneratorTest {
 
     // ===== QueryTableField =====
 
-    @Test
-    void queryTableField_list_returnsResultRecord() {
-        var field = queryTableField("films", true);
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        assertThat(method(spec, "films").returnType().toString())
-            .isEqualTo("graphql.execution.DataFetcherResult<org.jooq.Result<org.jooq.Record>>");
-    }
-
-    @Test
-    void queryTableField_single_returnsRecord() {
-        var field = queryTableField("film", false);
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        assertThat(method(spec, "film").returnType().toString())
-            .isEqualTo("graphql.execution.DataFetcherResult<org.jooq.Record>");
-    }
-
-    @Test
-    void queryTableField_hasEnvParameter() {
-        var field = queryTableField("films", true);
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        assertThat(method(spec, "films").parameters())
-            .extracting(p -> p.type().toString())
-            .containsExactly("graphql.schema.DataFetchingEnvironment");
-    }
-
     // No per-variant isNotStub tests here:
     // GeneratorCoverageTest.everyGraphitronFieldLeafHasAKnownDispatchStatus's four-way partition
     // guarantees any leaf in IMPLEMENTED_LEAVES or the producer-derived projected bucket does not route through stub(f).
 
     // ===== @splitQuery TableField =====
 
-    private static final TableRef LANGUAGE_TABLE = languageTableWithPk();
 
-    private static GraphitronField splitQueryField(String parentType, String name) {
-        var rt = tableBoundFilm(nonNullList());
-        var keyCols = List.of(languageIdCol());
-        var path = List.<no.sikt.graphitron.rewrite.model.JoinStep>of(TestFixtures.fkJoin(
-            TestFixtures.foreignKeyRef("film_language_id_fkey"), LANGUAGE_TABLE, List.of(languageIdCol()),
-            FILM_TABLE, List.of(languageIdCol()), null, name + "_0"));
-        return new ChildField.BatchedTableField(parentType, name, null,
-            rt,
-            path,
-            List.of(), new OrderBySpec.None(), null,
-            no.sikt.graphitron.rewrite.model.SourceShape.Table,
-            TestFixtures.splitSourceKey(keyCols),
-            TestFixtures.fkColumnsLift(),
-            TestFixtures.loaderRegistration(rt, false, false), LookupResolution.None.INSTANCE,
-            TestFixtures.pcFor(path, LANGUAGE_TABLE));
-    }
 
-    private static TypeSpec specWithSplitQuery(String parentType, String fieldName) {
-        return TypeFetcherGenerator.generateTypeSpec(parentType, LANGUAGE_TABLE,
-            List.of(splitQueryField(parentType, fieldName)));
-    }
 
     // ===== QueryTableField with OrderBySpec.Argument → orderBy helper method =====
 
-    private static QueryField.QueryTableField queryTableFieldWithOrderByArg(String fieldName) {
-        var filmIdCol = TestFixtures.filmIdCol();
-        var base = new OrderBySpec.Fixed(
-            List.of(new OrderBySpec.ColumnOrderEntry(filmIdCol, null, OrderBySpec.SortDirection.ASC, false)), true);
-        var namedOrder = new OrderBySpec.NamedOrder(
-            "TITLE",
-            new OrderBySpec.Fixed(List.of(new OrderBySpec.ColumnOrderEntry(filmIdCol, null, OrderBySpec.SortDirection.ASC, false)), true));
-        var orderBy = new OrderBySpec.Argument(
-            "order", "FilmOrder", false, List.of(namedOrder),
-            "field", "direction", base);
-        return new QueryField.QueryTableField("Query", fieldName, null,
-            TestFixtures.tableBoundFilm(TestFixtures.nonNullList()),
-            List.of(), orderBy, null, LookupResolution.None.INSTANCE);
-    }
-
-    @Test
-    void orderByArg_emitsHelperMethod() {
-        var field = queryTableFieldWithOrderByArg("films");
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        assertThat(spec.methodSpecs()).extracting(MethodSpec::name).contains("filmsOrderBy");
-    }
-
-    @Test
-    void orderByArg_helperMethod_isPrivateStatic() {
-        var field = queryTableFieldWithOrderByArg("films");
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        var m = method(spec, "filmsOrderBy");
-        assertThat(m.modifiers()).containsExactlyInAnyOrder(
-            javax.lang.model.element.Modifier.PRIVATE, javax.lang.model.element.Modifier.STATIC);
-    }
-
-    @Test
-    void orderByArg_helperMethod_returnsOrderByResult() {
-        var field = queryTableFieldWithOrderByArg("films");
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        assertThat(method(spec, "filmsOrderBy").returnType().toString())
-            .endsWith("OrderByResult");
-    }
-
-    @Test
-    void orderByArg_helperMethod_takesEnvAndAliasedTableParameters() {
-        // The Table is a parameter (not a local declaration) so the same helper serves root
-        // callers (pass the canonical tableLocal) and Split+Connection callers (pass the
-        // FK-chain terminal alias).
-        var field = queryTableFieldWithOrderByArg("films");
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, null, List.of(field), DEFAULT_OUTPUT_PACKAGE);
-        assertThat(method(spec, "filmsOrderBy").parameters())
-            .extracting(p -> p.type().toString())
-            .containsExactly(
-                "graphql.schema.DataFetchingEnvironment",
-                "no.sikt.graphitron.rewrite.test.jooq.public_.tables.Film");
-    }
-
-    @Test
-    void noOrderByArg_noHelperMethod() {
-        var field = queryTableField("films", true); // OrderBySpec.None
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        assertThat(spec.methodSpecs()).extracting(MethodSpec::name).doesNotContain("filmsOrderBy");
-    }
 
     // ===== Connection fetchers =====
     //
@@ -231,101 +114,6 @@ class TypeFetcherGeneratorTest {
 
     // ===== QueryTableInterfaceField =====
 
-    private static QueryField.QueryTableInterfaceField queryTableInterfaceField(String name, boolean isList) {
-        var wrapper = isList ? (FieldWrapper) nonNullList() : single();
-        var returnType = tableBoundFilm(wrapper);
-        return new QueryField.QueryTableInterfaceField("Query", name, null, returnType,
-            discriminatorCol("FILM_TYPE"), List.of("FILM", "SHORT"), List.of(),
-            List.of(), new OrderBySpec.None(), null);
-    }
-
-    @Test
-    void queryTableInterfaceField_list_returnsResultRecord() {
-        var field = queryTableInterfaceField("allContent", true);
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        assertThat(method(spec, "allContent").returnType().toString())
-            .isEqualTo("graphql.execution.DataFetcherResult<org.jooq.Result<org.jooq.Record>>");
-    }
-
-    @Test
-    void queryTableInterfaceField_single_returnsRecord() {
-        var field = queryTableInterfaceField("content", false);
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        assertThat(method(spec, "content").returnType().toString())
-            .isEqualTo("graphql.execution.DataFetcherResult<org.jooq.Record>");
-    }
-
-    @Test
-    void queryTableInterfaceField_hasEnvParameter() {
-        var field = queryTableInterfaceField("allContent", true);
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        assertThat(method(spec, "allContent").parameters())
-            .extracting(p -> p.type().toString())
-            .containsExactly("graphql.schema.DataFetchingEnvironment");
-    }
-
-    @Test
-    void queryTableInterfaceField_isPublicStatic() {
-        var field = queryTableInterfaceField("allContent", true);
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        assertThat(method(spec, "allContent").modifiers())
-            .containsExactlyInAnyOrder(
-                javax.lang.model.element.Modifier.PUBLIC, javax.lang.model.element.Modifier.STATIC);
-    }
-
-    @Test
-    void queryTableInterfaceField_discriminatorFilter_appearsInBody() {
-        // Intentional body-content assertion: no structural equivalent for the IN-filter.
-        // The discriminator filter restricts to known concrete types; if dropped, queries
-        // silently return rows of unknown type that the TypeResolver cannot route.
-        var field = queryTableInterfaceField("allContent", true);
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        var code = method(spec, "rowsAllContent").code().toString();
-        assertThat(code).contains("\"FILM\"");
-        assertThat(code).contains("\"SHORT\"");
-        assertThat(code).contains(".in(");
-    }
-
-    @Test
-    void queryTableInterfaceField_emptyKnownValues_noInFilter() {
-        // When no discriminator values are known, the filter must not be emitted.
-        var returnType = tableBoundFilm(nonNullList());
-        var field = new QueryField.QueryTableInterfaceField("Query", "allContent", null, returnType,
-            discriminatorCol("FILM_TYPE"), List.of(), List.of(), List.of(), new OrderBySpec.None(), null);
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        var code = method(spec, "rowsAllContent").code().toString();
-        assertThat(code).doesNotContain(".in(");
-    }
-
-    @Test
-    void queryTableInterfaceField_noAsterisk_inSelectClause() {
-        var field = queryTableInterfaceField("allContent", true);
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        assertThat(method(spec, "rowsAllContent").code().toString()).doesNotContain("asterisk()");
-    }
-
-    @Test
-    void queryTableInterfaceField_discriminatorAlwaysSelected() {
-        var field = queryTableInterfaceField("allContent", true);
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        assertThat(method(spec, "rowsAllContent").code().toString()).contains("\"FILM_TYPE\"");
-    }
-
-    @Test
-    void queryTableInterfaceField_participants_emitFieldsCalls() {
-        var returnType = tableBoundFilm(nonNullList());
-        var participants = List.<ParticipantRef>of(
-            new ParticipantRef.TableBound("FilmContent", filmTable(), "FILM"),
-            new ParticipantRef.TableBound("ShortContent", filmTable(), "SHORT"));
-        var field = new QueryField.QueryTableInterfaceField("Query", "allContent", null, returnType,
-            discriminatorCol("content_type"), List.of("FILM", "SHORT"), participants,
-            List.of(), new OrderBySpec.None(), null);
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, null, List.of(field),
-            DEFAULT_OUTPUT_PACKAGE);
-        var code = method(spec, "rowsAllContent").code().toString();
-        assertThat(code).contains("FilmContent.$project(");
-        assertThat(code).contains("ShortContent.$project(");
-    }
 
     // ===== Cross-table participant fields =====
     //
@@ -336,16 +124,6 @@ class TypeFetcherGeneratorTest {
     // GraphQLQueryTest (batched child), per the code-string ban in the testing guide. The fixture below feeds the discriminator
     // qualification tests in the next section.
 
-    private static ParticipantRef.TableBound.CrossTableField filmContentRatingCrossTable() {
-        var ratingCol = new ColumnRef("rating", "RATING", "java.lang.String");
-        var contentToFilmFk = TestFixtures.fkJoin(TestFixtures.foreignKeyRef("content_film_id_fkey"), joinTarget("content"),
-            List.of(filmIdCol()),       // FK on content (sourceColumns)
-            filmTableWithPk(),          // film (targetTable)
-            List.of(filmIdCol()),       // film.film_id (targetColumns)
-            null, "rating_0");
-        return new ParticipantRef.TableBound.CrossTableField(
-            "rating", ratingCol, contentToFilmFk);
-    }
 
     // ===== discriminator qualifies off the FROM table instance, not the @table directive =====
     //
@@ -358,88 +136,7 @@ class TypeFetcherGeneratorTest {
     // so a regression back to directive-string qualification surfaces as that literal, which the
     // final assertion forbids.
 
-    private static final String DISCRIMINATOR_DIRECTIVE_NAME = "INTERFACE_BASE";
 
-    /**
-     * Single-table discriminated interface whose base {@code @table(name:)} echo
-     * ({@code INTERFACE_BASE}) is case- and name-mismatched against the jOOQ-derived FROM token,
-     * exercising all three discriminator emit sites (routing projection, IN filter, subselect
-     * gate) in one Query fetcher body.
-     */
-    private static QueryField.QueryTableInterfaceField discriminatedAllContent() {
-        var base = TestFixtures.tableRef(DISCRIMINATOR_DIRECTIVE_NAME, "FILM", "Film", List.of());
-        var returnType = TestFixtures.tableBound("Film", base, nonNullList());
-        var participants = List.<ParticipantRef>of(
-            new ParticipantRef.TableBound("FilmContent", filmTable(), "FILM",
-                List.of(filmContentRatingCrossTable())),
-            new ParticipantRef.TableBound("ShortContent", filmTable(), "SHORT"));
-        return new QueryField.QueryTableInterfaceField("Query", "allContent", null, returnType,
-            discriminatorCol("FILM_TYPE"), List.of("FILM", "SHORT"), participants,
-            List.of(), new OrderBySpec.None(), null);
-    }
-
-    @Test
-    void queryTableInterfaceField_discriminatorProjection_qualifiesOffTableInstance() {
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, null,
-            List.of(discriminatedAllContent()), DEFAULT_OUTPUT_PACKAGE);
-        var code = method(spec, "rowsAllContent").code().toString();
-        assertThat(code)
-            .as("the __discriminator__ routing projection qualifies off the FROM table instance")
-            .contains("filmTable.getQualifiedName().append(org.jooq.impl.DSL.name(\"FILM_TYPE\")), java.lang.Object.class).as(\"__discriminator__\")");
-    }
-
-    @Test
-    void queryTableInterfaceField_discriminatorFilter_qualifiesOffTableInstance() {
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, null,
-            List.of(discriminatedAllContent()), DEFAULT_OUTPUT_PACKAGE);
-        var code = method(spec, "rowsAllContent").code().toString();
-        assertThat(code)
-            .as("the IN-filter discriminator restriction qualifies off the FROM table instance")
-            .contains("filmTable.getQualifiedName().append(org.jooq.impl.DSL.name(\"FILM_TYPE\")), java.lang.Object.class).in(");
-    }
-
-    @Test
-    void queryTableInterfaceField_discriminatorSubselectGate_qualifiesOffTableInstance() {
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, null,
-            List.of(discriminatedAllContent()), DEFAULT_OUTPUT_PACKAGE);
-        var code = method(spec, "rowsAllContent").code().toString();
-        assertThat(code)
-            .as("the cross-table subselect's discriminator gate qualifies off the FROM table instance "
-                + "and compares against a bind typed off that column's own data type")
-            .contains("filmTable.getQualifiedName().append(org.jooq.impl.DSL.name(\"FILM_TYPE\")), "
-                + "java.lang.Object.class).eq(org.jooq.impl.DSL.val(\"FILM\", "
-                + "filmTable.FILM_TYPE.getDataType()))");
-    }
-
-    @Test
-    void queryTableInterfaceField_discriminator_neverQualifiesOffDirectiveName() {
-        // Regression lock: the verbatim @table(name:) directive string must not appear as a
-        // SQL-name qualifier at any discriminator site. Directive-string qualification renders
-        // DSL.name("INTERFACE_BASE", "FILM_TYPE"), which diverges from the FROM token, and
-        // Postgres rejects the query with "missing FROM-clause entry".
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, null,
-            List.of(discriminatedAllContent()), DEFAULT_OUTPUT_PACKAGE);
-        var code = method(spec, "rowsAllContent").code().toString();
-        assertThat(code)
-            .as("the @table directive name must not qualify any discriminator reference")
-            .doesNotContain(DISCRIMINATOR_DIRECTIVE_NAME);
-    }
-
-    @Test
-    void graphitronContextHelper_targetsLocallyEmittedInterfaceByClassKey() {
-        // Pins GraphitronContext's home (the generated <outputPackage>.schema package) and the
-        // typed GraphitronContext.class context key (not a string key).
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, null,
-            List.of(queryTableField("film", false)), DEFAULT_OUTPUT_PACKAGE);
-        var helper = method(spec, "graphitronContext");
-        var expectedFqn = DEFAULT_OUTPUT_PACKAGE + ".schema.GraphitronContext";
-        assertThat(helper.returnType().toString())
-            .as("retargeted to the locally-emitted interface under the output package")
-            .isEqualTo(expectedFqn);
-        assertThat(helper.code().toString())
-            .as("keys on the typed class, not a string")
-            .contains("env.getGraphQlContext().get(" + expectedFqn + ".class)");
-    }
 
     @Test
     void graphitronContextHelper_notEmittedWhenNoBodyReferencesIt() {

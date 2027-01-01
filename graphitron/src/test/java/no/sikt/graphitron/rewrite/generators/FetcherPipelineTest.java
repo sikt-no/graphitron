@@ -65,10 +65,10 @@ class FetcherPipelineTest {
 
     @Test
     void rootType_producesAFetchersClass() {
-        var classes = generate("""
+        var classes = TestSchemaHelper.storeBackedFetchers(tmp, """
             type Film @table(name: "film") { title: String }
             type Query { dummy: String }
-            """);
+            """).stream().map(TypeSpec::name).toList();
         assertThat(classes).contains("QueryFetchers");
     }
 
@@ -130,26 +130,6 @@ class FetcherPipelineTest {
     // separately by GraphitronSchemaBuilderTest.
 
     // ===== Root query table fields =====
-
-    @Test
-    void queryTableField_list_returnsResultRecord() {
-        var films = method(findSpec("QueryFetchers", """
-            type Film @table(name: "film") { title: String }
-            type Query { films: [Film!]! }
-            """), "films");
-        assertThat(films.returnType().toString())
-            .isEqualTo("graphql.execution.DataFetcherResult<org.jooq.Result<org.jooq.Record>>");
-    }
-
-    @Test
-    void queryTableField_single_returnsRecord() {
-        var film = method(findSpec("QueryFetchers", """
-            type Film @table(name: "film") { title: String }
-            type Query { film: Film }
-            """), "film");
-        assertThat(film.returnType().toString())
-            .isEqualTo("graphql.execution.DataFetcherResult<org.jooq.Record>");
-    }
 
     // ===== @splitQuery fields =====
 

@@ -80,18 +80,6 @@ class RoutineWriteQueryTest {
     }
 
     @Test
-    void theRowsAreDisjointFromTheLauncherRelation() {
-        var launcherKeys = plan.launchers().rows().stream()
-            .map(no.sikt.graphitron.command.LauncherCommand::coordinate)
-            .collect(Collectors.toSet());
-        assertThat(routineWrites.rows().stream()
-                .map(r -> FieldCoordinates.coordinates(r.typeName(), r.fieldName())))
-            .as("one coordinate, one owning emitter: a routine write's entry point is never also a"
-                + " launcher's")
-            .noneMatch(launcherKeys::contains);
-    }
-
-    @Test
     void theRowsAreKeyedByCoordinate() {
         var row = chainRow("rentFilm");
         assertThatThrownBy(() -> new RoutineWriteQuery.Rows(List.of(row, row)))

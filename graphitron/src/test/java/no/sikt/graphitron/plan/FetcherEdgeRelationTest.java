@@ -94,16 +94,6 @@ class FetcherEdgeRelationTest {
             .containsExactlyInAnyOrderElementsOf(coveredCoordinates());
     }
 
-    /** One coordinate, one owning relation: no fetcher edge row shadows a launcher row. */
-    @Test
-    void keySetIsDisjointFromTheLauncherRelation() {
-        var launcherKeys = plan.launchers().rows().stream()
-            .map(no.sikt.graphitron.command.LauncherCommand::coordinate)
-            .collect(Collectors.toSet());
-        assertThat(plan.fetcherEdges().coordinates())
-            .noneMatch(launcherKeys::contains);
-    }
-
     @Test
     void nodeLookupTargetsTheNodeFetcherUnit() {
         assertThat(rowFor("Query", "node").targets())
@@ -111,13 +101,11 @@ class FetcherEdgeRelationTest {
     }
 
     /**
-     * A DML write gets no row: it is a store-owned field, its fetcher rendered whole from the store,
-     * so it has no launcher row either.
+     * A DML write gets no row: it is a store-owned field, its fetcher rendered whole from the store.
      */
     @Test
     void dmlWriteCoordinateHasNoRow() {
         assertThat(rowFor("Mutation", "updateFilm")).isNull();
-        assertThat(plan.launchers().rowFor("Mutation", "updateFilm")).isEmpty();
     }
 
     private static FetcherEdgeCommand rowFor(String typeName, String fieldName) {

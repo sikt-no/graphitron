@@ -3,9 +3,7 @@ package no.sikt.graphitron.rewrite.compile;
 import no.sikt.graphitron.command.GlobalCommand;
 import no.sikt.graphitron.command.GlobalUnitKind;
 import no.sikt.graphitron.command.LaunchSource;
-import no.sikt.graphitron.command.LauncherCommand;
 import no.sikt.graphitron.command.Ordering;
-import no.sikt.graphitron.command.ResultShape;
 import no.sikt.graphitron.command.UnitRef;
 import no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter;
 import no.sikt.graphitron.rewrite.generators.schema.SchemaShapeEmitter;
@@ -201,7 +199,6 @@ public final class PlanCompileGraph {
             addGlobalEdges();
             addConditionEdges();
             addProjectionEdges();
-            addLauncherEdges();
             addRootReadEdges();
             addInsertEdges();
             addDeleteEdges();
@@ -694,36 +691,6 @@ public final class PlanCompileGraph {
             }
         }
 
-        // --------------------------------------------------------------------------------------
-        // Launchers: the rows' source, WHERE and result slots carry the refs.
-        // --------------------------------------------------------------------------------------
-
-        private void addLauncherEdges() {
-            for (LauncherCommand row : plan.launchers().rows()) {
-                UnitRef owner = row.unit().owner();
-                addSourceEdges(owner, row.source());
-                if (row.where() != null) {
-                    precise(owner, row.where().method().owner());
-                }
-                switch (row.result()) {
-                    case ResultShape.SingleRecord single -> { }
-                    case ResultShape.RecordList list -> addOrderingEdges(owner, list.ordering());
-                    case ResultShape.Connection connection -> {
-                        addOrderingEdges(owner, connection.ordering());
-                        precise(owner, connection.helper());
-                        refOf(GlobalUnitKind.CONNECTIONS).ifPresent(c -> precise(owner, c));
-                        if (connection.facets() != null) {
-                            // The facets closure builds the type's facets record.
-                            refOf(GlobalUnitKind.FACETS).ifPresent(f -> precise(owner, f));
-                            precise(owner, connection.facets().base().method().owner());
-                            connection.facets().facets().forEach(entry ->
-                                precise(owner, entry.condition().method().owner()));
-                        }
-                    }
-                }
-            }
-        }
-
         /**
          * The roots the store reads whole, which launch through no row: the parent's fetchers class
          * calls its type's projection unit, its condition's glue unit, the {@code OrderByResult} carrier
@@ -968,41 +935,6 @@ public final class PlanCompileGraph {
                 if (root.pageSize() != null) {
                     precise(owner, require(GlobalUnitKind.CONNECTION_HELPER));
                     refOf(GlobalUnitKind.CONNECTIONS).ifPresent(c -> precise(owner, c));
-                }
-            }
-        }
-
-        /**
-         * The source arms' projection refs, total over {@link LaunchSource}.
-         */
-        private void addSourceEdges(UnitRef owner, LaunchSource source) {
-            switch (source) {
-                case LaunchSource.AnchorTable anchor -> precise(owner, anchor.projection());
-                case LaunchSource.DiscriminatedTable discriminated ->
-                    addDiscriminatedEdges(owner, discriminated);
-            }
-        }
-
-        private void addDiscriminatedEdges(UnitRef owner, LaunchSource.DiscriminatedTable discriminated) {
-            for (var branch : discriminated.branches()) {
-                switch (branch) {
-                    case LaunchSource.DiscriminatedTable.Branch.SingleTable single ->
-                        precise(owner, single.projection());
-                    // A joined-table participant contributes detail columns, not a projection call.
-                    case LaunchSource.DiscriminatedTable.Branch.JoinedDetail ignored -> { }
-                }
-            }
-        }
-
-        private void addOrderingEdges(UnitRef owner, Ordering ordering) {
-            switch (ordering) {
-                case null -> { }
-                case Ordering.Columns ignored -> { }
-                case Ordering.Helper helper -> {
-                    // The helper method lives on the owner itself (a dropped self-edge); the
-                    // OrderByResult carrier is the cross-unit read.
-                    precise(owner, helper.method().owner());
-                    precise(owner, helper.resultType());
                 }
             }
         }

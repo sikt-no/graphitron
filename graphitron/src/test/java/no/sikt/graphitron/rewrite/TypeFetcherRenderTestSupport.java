@@ -2,7 +2,6 @@ package no.sikt.graphitron.rewrite;
 
 import graphql.schema.GraphQLSchema;
 import com.palantir.javapoet.TypeSpec;
-import no.sikt.graphitron.plan.ConditionCommands;
 import no.sikt.graphitron.plan.FetchersPlanner;
 import no.sikt.graphitron.plan.LauncherCommands;
 import no.sikt.graphitron.emit.RoutineWriteQuery;
@@ -26,6 +25,10 @@ import java.util.List;
  * such a fixture wants the store-backed plan. The same holds for a connection field: the class its
  * producer builds is the store's answer, which a fixture with no store has none of, so rendering
  * one fails by name.
+ *
+ * <p>No {@code QueryFetchers} class is rendered: a root read is the store's, which a fixture with no
+ * store has none of, so a fixture that reaches a type through a root field renders the types below
+ * it, and one about a root's own fetcher wants {@link TestSchemaHelper#storeBackedFetchers}.
  */
 public final class TypeFetcherRenderTestSupport {
 
@@ -36,9 +39,8 @@ public final class TypeFetcherRenderTestSupport {
                                           String outputPackage) {
         var typeUnits = new TypeUnitRelation(FetchersPlanner.produce(schema, outputPackage));
         return TypeFetcherGenerator.generate(schema, assembled, outputPackage,
-            LauncherCommands.produce(schema,
-                ConditionCommands.produce(schema, outputPackage), outputPackage, null),
-            typeUnits.fetchers(),
+            LauncherCommands.produce(schema, null),
+            typeUnits.fetchers().stream().filter(row -> !row.typeName().equals("Query")).toList(),
             no.sikt.graphitron.emit.ErrorFieldQuery.Rows.none(),
             RoutineWriteQuery.Rows.empty(),
             no.sikt.graphitron.emit.RootFrame.Rows.empty(),

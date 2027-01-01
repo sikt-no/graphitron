@@ -94,7 +94,7 @@ public final class FieldColumnTable {
                     .where(oo.GRAPH_NAME.eq(graph), oo.ELEMENT_COORDINATE.eq(coordinate),
                         exists(selectOne().from(ob).where(ob.GRAPH_NAME.eq(oo.GRAPH_NAME),
                             ob.COORDINATE.eq(oo.COORDINATE), ob.KIND.in("NODE_ID", "FOREIGN_NODE_ID", "EXPRESSION",
-                                "RESULT_EXPRESSION", "VOUCHER", "PIVOT_SLOT")))
+                                "VOUCHER", "PIVOT_SLOT")))
                             .or(exists(selectOne().from(op).where(op.GRAPH_NAME.eq(oo.GRAPH_NAME),
                                 op.COORDINATE.eq(oo.COORDINATE))))))),
                 field(exists(selectOne().from(c)

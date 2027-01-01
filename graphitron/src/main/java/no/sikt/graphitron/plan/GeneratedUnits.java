@@ -92,17 +92,6 @@ public final class GeneratedUnits {
     }
 
     /**
-     * {@code <Parent>Fetchers#rows<Field>}: a root coordinate's launcher method, the named unit
-     * owning the coordinate's whole query composition (the root {@code rows<X>}-equivalent).
-     * Hosted on the coordinate's fetchers class; the thin fetcher entry point calls it with the
-     * resolved {@code DSLContext}. One formula for both ends: the launcher producer mints the
-     * ref onto the row, and the fetcher generator reads the same ref off the relation.
-     */
-    public UnitMethodRef launcherMethod(String parentTypeName, String fieldName) {
-        return new UnitMethodRef(fetchers(parentTypeName), "rows" + upperCamel(fieldName));
-    }
-
-    /**
      * {@code <Parent>Fetchers#<field>}: a coordinate's fetcher entry point, the method
      * graphql-java's wiring registers for the field. The emitted name is the field's own, which
      * is why this scheme upper-camels nothing; it is a scheme rather than a bare concatenation so

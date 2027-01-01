@@ -272,9 +272,6 @@ and place it binds, keyed by the place and stating its kind.
 | A value an `@externalField` method computes in its producer's query, bound at the table its
 values are rows of; the method is a call on that table, the table bound to its one parameter.
 
-| `RESULT_EXPRESSION`
-| A value computed over what its producer produced.
-
 | `PARAMETER`
 | A parameter of a call, which its value supplies.
 |===

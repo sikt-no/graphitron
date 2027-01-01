@@ -144,59 +144,6 @@ public final class ClassifiedHarness {
         return new Result(fields, types, synthesises, schema);
     }
 
-    // ----- launcher production: the corpus's canonical run -----
-
-    /**
-     * The outcome of producing the launcher relation for one corpus example under the canonical
-     * run configuration: the relation, or the loud production failure's reason. Typed so the
-     * per-example sweep never throws through its loop and a roster test can bind the failing
-     * id set by equality.
-     */
-    public sealed interface LauncherProduction {
-
-        /** Production succeeded; the relation carries the example's rows. */
-        record Produced(no.sikt.graphitron.plan.LauncherRelation relation) implements LauncherProduction {}
-
-        /** Production failed loudly on a recorded validator-mirror-gap invariant. */
-        record Failed(String reason) implements LauncherProduction {}
-    }
-
-    private static Map<String, LauncherProduction> launcherProductions;
-
-    /**
-     * The launcher relation of every corpus example, produced once per JVM under the one
-     * canonical run configuration the corpus fixes: the
-     * {@code TestConfiguration.testContext()} schema build and
-     * {@code TestConfiguration.DEFAULT_OUTPUT_PACKAGE}, with no federation link, no oneOf
-     * strictness, no session state and no tenant configuration. Run-grain facts (the relation's
-     * {@code carrierDsl}, the federation and oneOf gates) are deliberately outside the
-     * coordinate directive's reach; a fixture needing a different configuration is a
-     * pipeline-tier test, not a corpus example. Only the production guards'
-     * {@link IllegalStateException}s are caught (never assertion errors), so a classifier or
-     * schema-assembly failure still fails the sweep loudly.
-     */
-    public static synchronized Map<String, LauncherProduction> launcherProductions() {
-        if (launcherProductions == null) {
-            var map = new LinkedHashMap<String, LauncherProduction>();
-            for (var document : CorpusDocuments.documents()) {
-                var schema = classify(document.sdl()).schema();
-                LauncherProduction outcome;
-                try {
-                    var conditions = no.sikt.graphitron.plan.ConditionCommands.produce(
-                        schema, TestConfiguration.DEFAULT_OUTPUT_PACKAGE);
-                    outcome = new LauncherProduction.Produced(
-                        no.sikt.graphitron.plan.LauncherCommands.produce(
-                            schema, conditions, TestConfiguration.DEFAULT_OUTPUT_PACKAGE, null));
-                } catch (IllegalStateException e) {
-                    outcome = new LauncherProduction.Failed(e.getMessage());
-                }
-                map.put(document.id(), outcome);
-            }
-            launcherProductions = Collections.unmodifiableMap(map);
-        }
-        return launcherProductions;
-    }
-
     /**
      * Resolves one {@code @synthesises} coordinate: the declared mints parsed off the directive's
      * {@code mints:} list, and the produced mints derived from the connection-synthesis

@@ -207,8 +207,6 @@ class HierarchyKindRegistryTest {
         Map.entry(no.sikt.graphitron.command.CallWrap.class, HierarchyKind.COMMAND),
         Map.entry(no.sikt.graphitron.command.SelectTerm.class, HierarchyKind.COMMAND),
         Map.entry(no.sikt.graphitron.command.Ordering.class, HierarchyKind.COMMAND),
-        Map.entry(no.sikt.graphitron.command.ResultShape.class, HierarchyKind.COMMAND),
-        Map.entry(no.sikt.graphitron.command.Invocation.class, HierarchyKind.COMMAND),
         Map.entry(no.sikt.graphitron.command.LaunchSource.class, HierarchyKind.COMMAND),
         Map.entry(no.sikt.graphitron.command.TypeUnitCommand.class, HierarchyKind.COMMAND),
         Map.entry(BodyParam.class, HierarchyKind.COMMAND),

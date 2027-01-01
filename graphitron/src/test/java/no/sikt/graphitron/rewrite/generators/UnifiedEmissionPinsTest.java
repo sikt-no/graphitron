@@ -33,30 +33,6 @@ class UnifiedEmissionPinsTest {
     private static final Path MAIN_SOURCES = Path.of("src/main/java/no/sikt/graphitron");
 
     @Test
-    void launcherRenderer_unifiedRenderSites() throws IOException {
-        // The rows-method skeleton retired with the service fold: every rows-method (and root
-        // launcher) body now renders through RootLauncherRenderer.render over a launcher
-        // command row. This pin is the skeleton pin's successor with a live failure mode
-        // (asserting zero RowsMethodSkeleton calls after its deletion could never fail again):
-        // it counts the render call sites in the generators package. Current sites (2), both in
-        // TypeFetcherGenerator: the two root arms (table and interface; the routine fold merged
-        // the routine-sourced root onto the table arm, the fork living in the launcher row's
-        // source arm). The service arms left with the walk's service leaves, the batched pivot's
-        // with the split pivot the store loads, the DML reentry companion's call with the walk's
-        // DML path, and the two batched child arms with the batched children the store loads. A handcrafted bypass replaces one call
-        // with inline MethodSpec construction and drops the count; a legitimately new launcher
-        // family raises it, and touching this number is the review point.
-        long renderSites = countAcrossGenerators(
-            Pattern.compile("RootLauncherRenderer\\s*\\.render\\("),
-            "RootLauncherRenderer.java");
-        assertThat(renderSites)
-            .as("Every launcher emit site in generators/ routes through "
-                + "RootLauncherRenderer.render; a count move in either direction is a "
-                + "deliberate edit here")
-            .isEqualTo(2);
-    }
-
-    @Test
     void dataLoaderFactory_registrationHomes() throws IOException {
         // The DataLoader-regime census: every source file (recursively under generators/) that
         // builds a loader through LoaderConstruction is a registration home, and the homes are

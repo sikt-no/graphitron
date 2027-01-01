@@ -134,8 +134,7 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
         // frame reader after the plan: a verdict that goes with the walk's root arm, so it is shared as
         // one read rather than stored.
         var rootReads = store == null ? Map.<String, RootQuery.Result>of() : RootQuery.read(store);
-        var launchers = LauncherCommands.produce(schema, conditions, outputPackage, store, rootReads);
-        LauncherCommands.requireResolvedOrderingsAreLowered(launchers);
+        var launchers = LauncherCommands.produce(schema, store, rootReads);
         return new EmitPlan(globals, conditions,
             launchers,
             FetcherEdgeCommands.produce(schema, conditions, outputPackage, launchers),

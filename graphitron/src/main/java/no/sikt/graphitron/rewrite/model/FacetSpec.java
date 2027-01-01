@@ -22,7 +22,7 @@ import no.sikt.graphitron.model.grammar.FacetNaming;
  *
  * <p>{@code columnName} is the authored {@code @field(name:)} value and nothing more: which column
  * on which table the counts group on is a catalog-resolved use-site fact, said by the planner's
- * {@code FacetPlan}. {@code referenceBound} is the definition-keyed fact that the field carries
+ * the store's facet reads. {@code referenceBound} is the definition-keyed fact that the field carries
  * {@code @reference}, so its column sits on the table the path ends at. The planner reads it to
  * refuse a reference facet that lost its own filter term (under {@code @condition(override: true)})
  * rather than grouping a same-named column on the carrier's table.

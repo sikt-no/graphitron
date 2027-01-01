@@ -214,7 +214,7 @@ public sealed interface GraphitronType
      * unresolvable {@code @discriminate(on:)} produces {@link UnclassifiedType}, so the slot is
      * total with no placeholder. Consumers need both spellings, {@code sqlName} for the qualified
      * SQL reference and {@code javaName} for the column's {@code getDataType()}, which is what
-     * types the comparison binds (see {@code DiscriminatedTableFragments}).
+     * types the comparison binds (see {@code DiscriminatedRootEmitter}).
      *
      * <p>{@code participants} holds one {@link ParticipantRef} per implementing type, and every
      * one of them is table-backed: {@code TypeBuilder.buildParticipantList}'s discriminated arm

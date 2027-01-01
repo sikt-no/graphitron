@@ -1,7 +1,5 @@
 package no.sikt.graphitron.render;
 
-import no.sikt.graphitron.command.LauncherCommand;
-import no.sikt.graphitron.command.ResultShape;
 import no.sikt.graphitron.command.UnitRef;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
@@ -30,35 +28,7 @@ public final class ProjectionCall {
     /** The projection method's name; its one spelling is {@link ProjectionCalls#METHOD_NAME}. */
     public static final String METHOD_NAME = ProjectionCalls.METHOD_NAME;
 
-    /** The scope a launcher returning {@code shape} reads its unit's fields at. */
-    public static SelectionScope scopeOf(ResultShape shape) {
-        return SelectionScope.of(shape instanceof ResultShape.Connection);
-    }
-
     private ProjectionCall() {}
-
-    /**
-     * {@code <Unit>.$project(SelectionOccurrences.<scope>(env.getSelectionSet()), <table>, env, <rowGate>[, dsl])}
-     * for a launcher row: the scaffold rides the command and the scope is the one its result
-     * entails, and {@code dsl} is handed where the unit is among {@code sessionUnits}, the units of
-     * the types the store states read the session ({@link no.sikt.graphitron.emit.ProjectionSessionQuery}).
-     */
-    public static CodeBlock fromLauncher(ClassName unitClass, String tableLocal, CodeBlock rowGate,
-            LauncherCommand row, java.util.Set<UnitRef> sessionUnits) {
-        return fromEnvSelection(unitClass, tableLocal, rowGate,
-            className(row.selectionOccurrences()), scopeOf(row.result()),
-            sessionUnits.stream().anyMatch(u -> u.fqcn().equals(unitClass.canonicalName())));
-    }
-
-    /**
-     * {@code <Unit>.$project(SelectionOccurrences.<scope>(env.getSelectionSet()), <table>, env)} for a
-     * launcher whose unit is a {@code @pivot} projection's, which takes no row gate.
-     */
-    public static CodeBlock pivotFromLauncher(ClassName unitClass, String tableLocal, LauncherCommand row) {
-        return ProjectionCalls.pivotFromGrouped(unitClass,
-            envSelection(className(row.selectionOccurrences()), scopeOf(row.result())),
-            CodeBlock.of("$L", tableLocal));
-    }
 
     /**
      * {@code <Unit>.$project(SelectionOccurrences.<scope>(env.getSelectionSet()), <table>, env, <rowGate>)}:

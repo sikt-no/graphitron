@@ -137,9 +137,10 @@ class CommandSeamRatchetTest {
      * the fetcher emitter's and the registrations emitter's record-read arms went. Lowered 29 to 20
      * when every batched child came to be loaded by the store: the fetcher generator's order-helper
      * and scatter-helper gates over the batched children and the key-extraction and loader helpers
-     * behind them went.
+     * behind them went. Lowered 20 to 18 when the walk's root read arm went: the fetcher generator's
+     * order-helper gates over the root table reads went with it.
      */
-    private static final int GENERATOR_LEAF_INSTANCEOF_SITES = 20;
+    private static final int GENERATOR_LEAF_INSTANCEOF_SITES = 18;
 
     /**
      * {@code case} patterns in {@code generators/} naming a leaf of the seven hierarchies.
@@ -381,9 +382,10 @@ class CommandSeamRatchetTest {
      * batched pivot arms went.
      * Lowered 57 to 55 when the same reads came from the store: the fetcher edge producer's two
      * record-read arms went. Lowered 55 to 51 when every batched child came to be loaded by the
-     * store: the launcher producers' batched arms went.
+     * store: the launcher producers' batched arms went. Lowered 51 to 45 when the walk's root read arm
+     * went: the launcher producer's root arms and its method census went.
      */
-    private static final int PLAN_LEAF_REFERENCES = 51;
+    private static final int PLAN_LEAF_REFERENCES = 45;
 
     /**
      * The seven sealed hierarchies whose leaf names count as emit dispatch. This is the wide

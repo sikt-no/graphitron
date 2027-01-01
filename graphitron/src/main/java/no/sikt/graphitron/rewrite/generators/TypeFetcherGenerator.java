@@ -71,12 +71,9 @@ import java.util.Set;
 public class TypeFetcherGenerator {
 
     /**
-     * Canonical entry point. {@code launchers} is the plan's launcher command relation: a
-     * coordinate with a row gets the launcher emission (the rendered {@code rows<Field>} unit
-     * plus its entry point), one without falls through to its legacy builder, so the
-     * covered-family predicate lives in the producer alone; the pipeline surfaces the same
-     * relation on the generation result so the bidirectional closure oracle can join it against
-     * the emitted units. {@code routineWrites} is the run's routine-write rows, read once from the
+     * Canonical entry point. {@code launchers} carries the run's carrier and the store's answers:
+     * the roots it reads whole and their node fetchers, and the class each connection builds.
+     * {@code routineWrites} is the run's routine-write rows, read once from the
      * store, which the two {@code @routine}-writing mutation shapes render their entry points from.
      * {@code errorChannels} is the
      * store's error channels, from which every catch arm names the dispatch table of the outcome type
@@ -198,9 +195,7 @@ public class TypeFetcherGenerator {
     static no.sikt.graphitron.plan.LauncherRelation nestingReachedLaunchers(
             List<GraphitronField> nestedFields, String outputPackage,
             no.sikt.graphitron.plan.LauncherRelation runLaunchers) {
-        return no.sikt.graphitron.plan.LauncherCommands.produceWithoutSchema(nestedFields, outputPackage,
-            runLaunchers.carrierDsl(), runLaunchers.connections(),
-            runLaunchers.facets());
+        return no.sikt.graphitron.plan.LauncherCommands.produceWithoutSchema(runLaunchers.carrierDsl(), runLaunchers.connections());
     }
 
     /**
@@ -377,7 +372,7 @@ public class TypeFetcherGenerator {
             graphql.schema.GraphQLSchema assembled,
             String outputPackage) {
         return generateTypeSpec(typeName, parentTable, resultType, fields, assembled, outputPackage, null,
-            no.sikt.graphitron.plan.LauncherCommands.produceWithoutSchema(fields, outputPackage,
+            no.sikt.graphitron.plan.LauncherCommands.produceWithoutSchema(
                 no.sikt.graphitron.command.CarrierDsl.ENV_ACQUIRED),
             // Empty, and that is the overload's shape rather than a gap: the routine-write rows
             // are read from the fact store, which a model-only caller has none of. A coordinate that
@@ -395,7 +390,7 @@ public class TypeFetcherGenerator {
             GraphitronType.ResultType resultType, List<GraphitronField> fields,
             String outputPackage, no.sikt.graphitron.emit.ErrorChannelRelation errorChannels) {
         return generateTypeSpec(typeName, parentTable, resultType, fields, null, outputPackage, null,
-            no.sikt.graphitron.plan.LauncherCommands.produceWithoutSchema(fields, outputPackage,
+            no.sikt.graphitron.plan.LauncherCommands.produceWithoutSchema(
                 no.sikt.graphitron.command.CarrierDsl.ENV_ACQUIRED),
             no.sikt.graphitron.emit.RoutineWriteQuery.Rows.empty(),
             errorChannels);
@@ -597,21 +592,9 @@ public class TypeFetcherGenerator {
                     // encode) is collected below via FetcherEmitter.bind (registered wrapped in
                     // LightFetcher); this arm emits no method itself.
                 }
-                case QueryField.QueryTableField qtf -> {
-                    // Row-presence dispatch for the rest: the launcher producer mints a row for every
-                    // QueryTableField coordinate the store does not render whole but a lookup, which the
-                    // store renders or refuses, so absence is a drift bug.
-                    var launcherRow = launchers.rowFor(qtf.parentTypeName(), qtf.name())
-                        .orElseThrow(() -> new IllegalStateException(
-                            "Graphitron generator bug (root launcher dispatch): root coordinate '"
-                            + qtf.qualifiedName() + "' has no launcher row and the store renders no read for it;"
-                            + " the producer's membership and this dispatch have drifted"));
-                    builder.addMethod(buildQueryTableFetcher(ctx, qtf, launcherRow,
-                        rootFrames.frameFor(qtf.parentTypeName(), qtf.name()), rootFrames.tenantType(), outputPackage));
-                    builder.addMethod(no.sikt.graphitron.render.RootLauncherRenderer
-                        .render(launcherRow, launchers.carrierDsl(), ctx.connections(), ctx.sessionUnits(),
-                            ctx.argPathHelpers()));
-                }
+                case QueryField.QueryTableField qtf -> throw new IllegalStateException(
+                    "Graphitron generator bug (root read): the store renders no read for " + qtf.qualifiedName()
+                    + ", where it states every root read it accepts whole and refuses the rest");
                 case ChildField.BatchedTableField btf -> throw new IllegalStateException(
                     "Graphitron generator bug (batched child): the store loads no read for " + btf.qualifiedName()
                     + ", where it loads every batched child it accepts and refuses the rest");
@@ -624,17 +607,9 @@ public class TypeFetcherGenerator {
                     launchers.nodeFetcherFor(f.parentTypeName(), f.name())
                         .map(node -> buildQueryNodesFetcher(node.fieldName(), outputPackage))
                         .orElseGet(() -> buildQueryNodesFetcher(f.name(), outputPackage)));
-                case QueryField.QueryTableInterfaceField f    -> {
-                    var interfaceRow = launchers.rowFor(f.parentTypeName(), f.name())
-                        .orElseThrow(() -> new IllegalStateException(
-                            "Graphitron generator bug (root launcher dispatch): interface root coordinate '"
-                            + f.qualifiedName() + "' has no launcher row;"
-                            + " the producer's membership and this dispatch have drifted"));
-                    builder.addMethod(buildQueryTableFetcher(ctx, f, interfaceRow,
-                        rootFrames.frameFor(f.parentTypeName(), f.name()), rootFrames.tenantType(), outputPackage));
-                    builder.addMethod(no.sikt.graphitron.render.RootLauncherRenderer
-                        .render(interfaceRow, launchers.carrierDsl(), ctx.connections(), ctx.sessionUnits(), ctx.argPathHelpers()));
-                }
+                case QueryField.QueryTableInterfaceField f -> throw new IllegalStateException(
+                    "Graphitron generator bug (root read): the store renders no read for " + f.qualifiedName()
+                    + ", where it states every root read it accepts whole and refuses the rest");
                 // Both @routine-writing shapes render from their store rows, a frame around a body.
                 // What rides beside them are per-class collectors (the arg-path helpers, the
                 // request-context seam), drains rather than decisions: an
@@ -734,51 +709,6 @@ public class TypeFetcherGenerator {
         if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.HANDED)) {
             builder.addMethod(no.sikt.graphitron.emit.HeldReadEmitter.handedHelper(
                 frameRuntime(ctx, new no.sikt.graphitron.plan.GeneratedUnits(outputPackage)).outcome()));
-        }
-
-        // Emit orderBy helper methods for fields with a dynamic @orderBy argument. Covers
-        // QueryTableField (root connection + list fetchers) and every list-payload
-        // BatchedTableField arm (the per-parent paginated rows method and the plain and
-        // lookup-keyed batched lists). The method
-        // name derives through the naming vocabulary, the same formula the launcher producer
-        // mints onto Ordering.Helper refs, so the helper and its command-side callers cannot
-        // disagree (the unmigrated fetcher bodies still spell the call inline through
-        // buildOrderByCode until their own migration).
-        var namingVocabulary = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
-        // The method behind each path: sort key this class's orders call: the launcher rows'
-        // (minted on the rows) and the @orderBy helpers' (collected as each helper is emitted).
-        var sortKeyMethods = launcherSortKeyMethods(typeName, fields, launchers);
-        for (var field : fields) {
-            if (launchers.rootReadFor(typeName, field.name()).isPresent()) {
-                // A root the store renders picks its order by its own dispatch, calling no helper.
-                continue;
-            } else if (field instanceof QueryField.QueryTableField qtf
-                    && qtf.orderBy() instanceof OrderBySpec.Argument arg) {
-                var tableRef = qtf.returnType().table();
-                var names = GeneratorUtils.ResolvedTableNames.of(tableRef, qtf.returnType().returnTypeName(), outputPackage);
-                var sortKeys = sortKeyNames(typeName, qtf.name(), outputPackage);
-                builder.addMethod(buildOrderByHelperMethod(
-                    namingVocabulary.orderByHelperMethod(typeName, qtf.name()).methodName(),
-                    arg, names, tableRef, outputPackage, sortKeys));
-                collectSortKeyMethods(sortKeyMethods, helperOrders(arg), sortKeys);
-            } else if (field instanceof QueryField.QueryTableInterfaceField qtif
-                    && qtif.orderBy() instanceof OrderBySpec.Argument arg) {
-                // The interface root's launcher references the same minted helper ref as the
-                // table root's; before the launcher migration the legacy body spelled the call
-                // inline while nothing emitted the helper, so an @orderBy argument on this
-                // coordinate produced uncompilable output. Emitting it here closes that gap.
-                var tableRef = qtif.returnType().table();
-                var names = GeneratorUtils.ResolvedTableNames.of(tableRef, qtif.returnType().returnTypeName(), outputPackage);
-                var sortKeys = sortKeyNames(typeName, qtif.name(), outputPackage);
-                builder.addMethod(buildOrderByHelperMethod(
-                    namingVocabulary.orderByHelperMethod(typeName, qtif.name()).methodName(),
-                    arg, names, tableRef, outputPackage, sortKeys));
-                collectSortKeyMethods(sortKeyMethods, helperOrders(arg), sortKeys);
-            }
-        }
-
-        for (var sortKey : sortKeyMethods.entrySet()) {
-            builder.addMethod(no.sikt.graphitron.render.SortKeyFragments.method(sortKey.getKey(), sortKey.getValue(), outputPackage));
         }
 
         var typeSpec = builder.build();
@@ -1364,67 +1294,6 @@ public class TypeFetcherGenerator {
             frameRuntime(ctx, units), true, false, frameConnection);
     }
 
-    /**
-     * Generates the thin fetcher entry point for a root-query table field whose composition
-     * lives in a launcher command: connection acquisition (the tenancy-forked {@code dsl}
-     * declaration), one call to the rendered {@code rows<Field>} launcher unit, and the
-     * error-channel framing. The launcher's name is read off the row's minted ref, never
-     * recomputed here; the call is class-qualified deliberately, since it is the one edge the
-     * emitted-method closure walk cannot see unqualified (both methods share this class) and
-     * the entry point is not itself a command row yet.
-     *
-     * <p>Generated code (list variant):
-     * <pre>{@code
-     * public static DataFetcherResult<Result<Record>> films(DataFetchingEnvironment env) {
-     *     try {
-     *         DSLContext dsl = graphitronContext(env).getDslContext(env);
-     *         Result<Record> payload = QueryFetchers.rowsFilms(dsl, env);
-     *         return DataFetcherResult.<Result<Record>>newResult().data(payload).build();
-     *     } catch (Exception e) {
-     *         return ErrorRouter.surfaceClientErrorOrRedact(e, env);
-     *     }
-     * }
-     * }</pre>
-     */
-    private static MethodSpec buildQueryTableFetcher(TypeFetcherEmissionContext ctx,
-            no.sikt.graphitron.rewrite.model.OutputField field,
-            no.sikt.graphitron.command.LauncherCommand row,
-            Optional<no.sikt.graphitron.emit.RootFrame> rootFrame, Optional<String> tenantType,
-            String outputPackage) {
-        var valueType = no.sikt.graphitron.render.RootLauncherRenderer.valueTypeOf(row, ctx.connections());
-        var launcherClass = ClassName.get(row.unit().owner().packageName(), row.unit().owner().simpleName());
-        // A root read the store states whole runs in the frame around its launcher, on the connection
-        // the store states, rather than on the walk's tenant binding.
-        if (rootFrame.isPresent()) {
-            var framed = rootFrame.get();
-            return no.sikt.graphitron.emit.FrameEmitter.render(framed.frame(), field.name(), valueType,
-                new no.sikt.graphitron.emit.FrameEmitter.Body.LauncherCall(launcherClass, row.unit().methodName()),
-                frameRuntime(ctx, new no.sikt.graphitron.plan.GeneratedUnits(outputPackage)), true, false,
-                no.sikt.graphitron.emit.FrameConnections.of(framed.frame(), framed.connection(), false,
-                    tenantType, routing(outputPackage), field.parentTypeName() + "." + field.name()));
-        }
-
-        var builder = MethodSpec.methodBuilder(field.name())
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(syncResultType(valueType))
-            .addParameter(ENV, "env");
-
-        builder.beginControlFlow("try");
-        var tenantDsl = TenantDslEmitter.resolve(ctx, field, outputPackage,
-            new TenantDslEmitter.EmptyAnswerSite.Renders(value -> CodeBlock.builder()
-                .addStatement("$T empty = $L", valueType, TenantDslEmitter.emptyValue(value))
-                .add(returnSyncSuccess(valueType, "empty", ConnectionKeyHandDown.none()))
-                .build()));
-        builder.addCode(tenantDsl.declaration());
-        builder.addStatement("$T payload = $T.$L(dsl, env)", valueType, launcherClass, row.unit().methodName());
-        builder.addCode(returnSyncSuccess(valueType, "payload", tenantDsl.handDown()));
-        builder.nextControlFlow("catch ($T e)", Exception.class);
-        builder.addCode(noChannelCatchArm(outputPackage));
-        builder.endControlFlow();
-
-        return builder.build();
-    }
-
     private static CodeBlock buildConditionCall(QueryField.QueryTableField qtf, String srcAlias, String outputPackage) {
         return buildConditionCall(qtf.parentTypeName(), qtf.name(), qtf.filters(), srcAlias, outputPackage);
     }
@@ -1685,33 +1554,6 @@ public class TypeFetcherGenerator {
         var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
         var owner = units.fetchers(typeName);
         return ordinal -> units.sortKeyMethod(owner, fieldName, ordinal).methodName();
-    }
-
-    /**
-     * The {@code path:} sort-key methods this fetchers class's launcher rows call, by emitted
-     * name: the producer mints one onto the row's fixed order per path entry, on the class that
-     * renders the row. An inline child list renders its order in its projection unit, which hosts
-     * its own methods.
-     */
-    private static java.util.Map<String, OrderBySpec.SortKey.Path> launcherSortKeyMethods(String typeName,
-            List<? extends GraphitronField> fields, no.sikt.graphitron.plan.LauncherRelation launchers) {
-        var methods = new java.util.LinkedHashMap<String, OrderBySpec.SortKey.Path>();
-        for (var field : fields) {
-            var row = launchers.rowFor(typeName, field.name());
-            if (row.isEmpty()) continue;
-            var ordering = switch (row.get().result()) {
-                case no.sikt.graphitron.command.ResultShape.RecordList list -> list.ordering();
-                case no.sikt.graphitron.command.ResultShape.Connection connection -> connection.ordering();
-                default -> null;
-            };
-            if (ordering instanceof no.sikt.graphitron.command.Ordering.Columns columns) {
-                for (var sortKey : columns.sortKeyMethods()) {
-                    methods.putIfAbsent(sortKey.method().methodName(),
-                        (OrderBySpec.SortKey.Path) sortKey.entry().key());
-                }
-            }
-        }
-        return methods;
     }
 
     /**

@@ -37,51 +37,6 @@ class TenantRoutedFetcherPipelineTest {
             sdl, TestConfiguration.testContext().withTenantColumn("film_id"));
     }
 
-    private static String render(GraphitronSchema schema, String className, String methodName) {
-        TypeSpec spec = TypeFetcherRenderTestSupport.generate(schema, DEFAULT_OUTPUT_PACKAGE).stream()
-            .filter(t -> className.equals(t.name()))
-            .findFirst()
-            .orElseThrow(() -> new AssertionError("no generated class named " + className));
-        return spec.methodSpecs().stream()
-            .filter(m -> methodName.equals(m.name()))
-            .findFirst()
-            .map(MethodSpec::toString)
-            .orElseThrow(() -> new AssertionError(
-                "no method " + methodName + " on " + className + "; has: "
-                    + spec.methodSpecs().stream().map(MethodSpec::name).toList()));
-    }
-
-    @Test
-    void argumentBoundRootDivinesGuardsRoutesAndHandsDown() {
-        var schema = multiTenant("""
-            type Film @table(name: "film") { title: String }
-            type Query {
-                films(filmId: Int! @field(name: "film_id")): [Film!]!
-            }
-            """);
-
-        var films = render(schema, "QueryFetchers", "films");
-        assertThat(films)
-            .contains("java.lang.Integer _divinedTenant = fake.code.generated.schema.OwnedConnections.divinedTenant(env.<Object>getArgument(\"filmId\"))")
-            .contains("org.jooq.DSLContext dsl = fake.code.generated.schema.OwnedConnections.dslFor(env, _divinedTenant)")
-            .contains(".localContext(fake.code.generated.schema.ConnectionKey.forTenant(_divinedTenant))")
-            .doesNotContain("getDslContext(env)");
-    }
-
-    @Test
-    void coBindingsAllReadIntoTheRuntimeAgreementGuard() {
-        var schema = multiTenant("""
-            type Film @table(name: "film") { title: String }
-            type Query {
-                films(filmId: Int! @field(name: "film_id"),
-                      altFilm: Int! @field(name: "film_id")): [Film!]!
-            }
-            """);
-
-        assertThat(render(schema, "QueryFetchers", "films"))
-            .contains("divinedTenant(env.<Object>getArgument(\"filmId\"), env.<Object>getArgument(\"altFilm\"))");
-    }
-
     /** {@code DataFetcherResult<Outcome<…>>}: the fetcher's declared value is the typed wrapper. */
     static void assertReturnsOutcome(MethodSpec fetcher) {
         assertThat(fetcher.returnType())
@@ -146,22 +101,6 @@ class TenantRoutedFetcherPipelineTest {
             .doesNotContain("getDslContext(env)");
     }
 
-    @Test
-    void nodeIdFilteredReadDeclaresTheTenantSlotHelperOnItsFetcherClass() {
-        var schema = multiTenant("""
-            type FilmActor implements Node @table(name: "film_actor")
-                    @node(keyColumns: ["actor_id", "film_id"]) {
-                id: ID! @nodeId
-            }
-            type Query {
-                filmActorsByNodeId(ids: [ID!]! @nodeId(typeName: "FilmActor")): [FilmActor!]!
-            }
-            """);
-
-        assertIsTenantSlotHelper(
-            method(schema, "QueryFetchers", "decodeFilmActorTenantSlot1OrThrow"));
-    }
-
     /**
      * A method of the class a multi-tenant run over {@code sdl} generates from its store, for a
      * fixture whose producer catches into an outcome: its catch arm names the outcome type's table
@@ -171,11 +110,6 @@ class TenantRoutedFetcherPipelineTest {
             String className, String methodName) {
         return methodOf(TestSchemaHelper.storeBackedFetchers(directory, sdl,
             TestConfiguration.testContext().withTenantColumn("film_id")), className, methodName);
-    }
-
-    private static MethodSpec method(GraphitronSchema schema, String className, String methodName) {
-        return methodOf(TypeFetcherRenderTestSupport.generate(schema, DEFAULT_OUTPUT_PACKAGE), className,
-            methodName);
     }
 
     private static MethodSpec methodOf(java.util.List<TypeSpec> specs, String className, String methodName) {
@@ -189,30 +123,6 @@ class TenantRoutedFetcherPipelineTest {
             .orElseThrow(() -> new AssertionError(
                 "no method " + methodName + " on " + className + "; has: "
                     + spec.methodSpecs().stream().map(MethodSpec::name).toList()));
-    }
-
-    private static void assertIsTenantSlotHelper(MethodSpec helper) {
-        assertThat(helper.returnType()).isEqualTo(ClassName.OBJECT);
-        assertThat(helper.parameters())
-            .singleElement()
-            .satisfies(p -> assertThat(p.type()).isEqualTo(ClassName.OBJECT));
-        assertThat(helper.modifiers()).contains(Modifier.PRIVATE, Modifier.STATIC);
-    }
-
-    @Test
-    void singleTenantEmissionKeepsTheEscapeHatchFormByteForByte() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
-            type Query {
-                films(filmId: Int! @field(name: "film_id")): [Film!]!
-            }
-            """, TestConfiguration.testContext());
-
-        var films = render(schema, "QueryFetchers", "films");
-        assertThat(films)
-            .contains("org.jooq.DSLContext dsl = graphitronContext(env).getDslContext(env);")
-            .doesNotContain("OwnedConnections")
-            .doesNotContain("localContext");
     }
 
     // ===== A nesting type's fields route on the binding the fold assigned them =====
@@ -243,9 +153,7 @@ class TenantRoutedFetcherPipelineTest {
 
     private static no.sikt.graphitron.plan.LauncherRelation nestedLaunchers(GraphitronSchema schema,
                                                                              String nestingType) {
-        var run = no.sikt.graphitron.plan.LauncherCommands.produce(schema,
-            no.sikt.graphitron.plan.ConditionCommands.produce(schema, DEFAULT_OUTPUT_PACKAGE),
-            DEFAULT_OUTPUT_PACKAGE, null);
+        var run = no.sikt.graphitron.plan.LauncherCommands.produce(schema, null);
         java.util.List<no.sikt.graphitron.rewrite.model.GraphitronField> nested =
             java.util.List.copyOf(schema.nestingReach().wiringFor(nestingType).nestedFields());
         return TypeFetcherGenerator.nestingReachedLaunchers(nested, DEFAULT_OUTPUT_PACKAGE, run);
