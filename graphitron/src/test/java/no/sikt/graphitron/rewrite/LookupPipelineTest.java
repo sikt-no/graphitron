@@ -1,7 +1,6 @@
 package no.sikt.graphitron.rewrite;
 
 import no.sikt.graphitron.rewrite.generators.TypeFetcherGenerator;
-import no.sikt.graphitron.rewrite.generators.util.TypeSpecAssertions;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.LookupMapping;
 import org.junit.jupiter.api.Test;
@@ -14,36 +13,12 @@ import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
  * SDL → classified schema → generated {@code TypeSpec} pipeline tests for inline
  * Inline lookup-keyed table-child emission (argres Phase 2a).
  *
- * <p>Verifies C1's structural contract: the {@code the type's $project unit} method contains
- * a switch arm for each child-lookup field; the input-rows helper is emitted on the type class;
- * no fetcher method lands in {@code *Fetchers}; and classifier rejection for {@code @asConnection}
- * or single cardinality on an inline {@code @lookupKey} field produces {@code UnclassifiedField}.
+ * <p>Verifies the fetcher side of the structural contract, the read reified on {@code *Fetchers},
+ * and the lookup mapping the classifier binds for an input type's fields. The projection unit
+ * itself is the store emitter's, pinned by its own tests.
  */
 @PipelineTier
 class LookupPipelineTest {
-
-    @Test
-    void listLookupKey_producesSwitchArmWithItsKeysetInline() {
-        var sdl = """
-            type Actor @table(name: "actor") { name: String }
-            type Film @table(name: "film") {
-                actors(actor_id: [Int!]! @lookupKey): [Actor]!
-                    @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
-            }
-            type Query { film: Film }
-            """;
-
-        var filmClass = ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE).stream()
-            .filter(t -> t.name().equals("Film"))
-            .findFirst()
-            .orElseThrow();
-
-        var methodNames = filmClass.methodSpecs().stream().map(m -> m.name()).toList();
-        // The keyset is rendered inside the arm, no helper method beside it.
-        assertThat(methodNames).contains("$project").doesNotContain("actorsInputRows");
-
-        assertThat(TypeSpecAssertions.hasFieldsArm(filmClass, "actors")).isTrue();
-    }
 
     @Test
     void lookupTableField_producesNoFetcherMethod() {
@@ -103,15 +78,5 @@ class LookupPipelineTest {
             });
         assertThat(mapping.slotColumns().stream().map(c -> c.sqlName()))
             .containsExactly("film_id", "actor_id");
-
-        var filmClass = ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE).stream()
-            .filter(t -> t.name().equals("Film"))
-            .findFirst()
-            .orElseThrow();
-
-        var methodNames = filmClass.methodSpecs().stream().map(m -> m.name()).toList();
-        // The keyset is rendered inside the arm, no helper method beside it.
-        assertThat(methodNames).contains("$project").doesNotContain("filmActorsInputRows");
-        assertThat(TypeSpecAssertions.hasFieldsArm(filmClass, "filmActors")).isTrue();
     }
 }

@@ -2,11 +2,29 @@
 # limits it to as many rows as the caller asks for, the argument a PAGE binder takes; a filter
 # argument the field's condition method compares; and on a single child, an argument @condition
 # overriding the comparison it would write, which takes the argument as a parameter of its method too.
+# A filter input's fields narrow the same way: a list field is compared as a set, and a node id field
+# is decoded into the key columns it is compared on beside an input field's override @condition.
 # Each is read off the field's own arguments, at the table the read lands on. The emitter's execution
 # test runs the store's units over them.
 
-type Customer @table(name: "customer") {
+interface Node { id: ID! }
+
+type Customer implements Node @table(name: "customer") @node {
+    id: ID!
     firstName: String @field(name: "first_name")
+}
+
+# A list of names, compared as a set: first_name IN the names given.
+input CustomerNamesFilter {
+    names: [String!] @field(name: "first_name")
+}
+
+# Customers picked by node id beside an override @condition on their first name.
+input CustomerPickFilter {
+    ids: [ID!] @nodeId(typeName: "Customer")
+    firstName: String @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+        method: "customerFirstNameEquals"}, override: true)
 }
 
 type Store @table(name: "store") {
@@ -15,6 +33,12 @@ type Store @table(name: "store") {
         @reference(path: [{key: "customer_store_id_fkey"}]) @defaultOrder(primaryKey: true)
     # The customers whose first name the caller gives.
     customersNamed(firstName: String @field(name: "first_name")): [Customer!]!
+        @reference(path: [{key: "customer_store_id_fkey"}]) @defaultOrder(primaryKey: true)
+    # The customers whose first name is among the names a filter input lists.
+    customersNamedAny(filter: CustomerNamesFilter): [Customer!]!
+        @reference(path: [{key: "customer_store_id_fkey"}]) @defaultOrder(primaryKey: true)
+    # The customers a filter input picks by node id, kept where its first name @condition keeps them.
+    customersPicked(filter: CustomerPickFilter): [Customer!]!
         @reference(path: [{key: "customer_store_id_fkey"}]) @defaultOrder(primaryKey: true)
 }
 
@@ -43,6 +67,10 @@ extend schema @expectEquals(relation: "graphitron_occurrence_taken",
   Film.languageFiltered(name:),      PARAMETER
   Store.customersFirstN(first:),     PAGE
   Store.customersNamed(firstName:),  COMPARED
+  Store.customersNamedAny(filter.names:),   COMPARED
+  Store.customersPicked(filter.firstName:), CONDITION
+  Store.customersPicked(filter.firstName:), PARAMETER
+  Store.customersPicked(filter.ids:),       COMPARED
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_condition_signature",
@@ -50,4 +78,12 @@ extend schema @expectEquals(relation: "graphitron_occurrence_condition_signature
   coordinate,            bound,           takes_context, takes_session, takes_parent_keys
   Film.languageFiltered, public.language, FALSE,         FALSE,         FALSE
   Store.customersNamed,  public.customer, FALSE,         FALSE,         FALSE
+  Store.customersNamedAny, public.customer, FALSE,       FALSE,         FALSE
+  Store.customersPicked, public.customer, FALSE,         FALSE,         FALSE
+  """)
+
+# The picked ids are decoded into the customer's key column, on the table the list lands on.
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id", where: "coordinate LIKE 'Store.%'", rows: """
+  coordinate,                          bound,           position, node_type_name, column_name
+  Store.customersPicked(filter.ids:),  public.customer, 0,        Customer,       customer_id
   """)

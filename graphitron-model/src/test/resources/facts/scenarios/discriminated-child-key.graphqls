@@ -1,0 +1,28 @@
+# The parent key a single child of a discriminated interface is read on. Inventory.media is one
+# MediaItem, an interface whose participants share film and are told apart by text_rating, reached
+# down inventory_film_id_fkey from the side holding the foreign key. Its fetcher reads the hop's
+# source-side column off the inventory row, film_id, so that is the column the row carries for it.
+# Film is the interface's one participant; Query.inventories is only there to reach Inventory.
+
+interface MediaItem @table(name: "film") @discriminate(on: "text_rating") {
+  title: String
+}
+
+type Film implements MediaItem @table(name: "film") @discriminator(value: "G") {
+  title: String
+}
+
+type Inventory @table(name: "inventory") {
+  media: MediaItem @reference(path: [{key: "inventory_film_id_fkey"}])
+}
+
+type Query {
+  inventories: [Inventory!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key_column", where: "coordinate = 'Inventory.media'", rows: """
+  coordinate,       key_position, read_table, read_column
+  Inventory.media,  0,            inventory,  film_id
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

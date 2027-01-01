@@ -1,8 +1,6 @@
 package no.sikt.graphitron.rewrite.generators;
 
 import no.sikt.graphitron.rewrite.TypeFetcherRenderTestSupport;
-import no.sikt.graphitron.rewrite.ProjectionRenderTestSupport;
-import com.palantir.javapoet.TypeSpec;
 import no.sikt.graphitron.model.config.RunContext;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
@@ -17,17 +15,11 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_JOOQ_PACKAGE;
 
 /**
- * A filter input used as the {@code filter:} argument of a reference/list child field that
- * mixes {@code @nodeId}-decoded fields with {@code @condition} fields must generate without
- * throwing. The {@code @nodeId} decode is lifted into a per-class private static helper drained
- * onto the coordinate's own condition glue class ({@code <Parent>Conditions}) — since call-site
- * convergence the hosting {@code <Type>} / {@code <Type>Fetchers} classes emit only the one-line
- * glue call and carry no decode machinery, so the inline and the {@code @splitQuery} shape share
- * one helper on one class.
- *
- * <p>Part B: a condition-only filter input (no {@code @nodeId}/key fields) must also generate. A
- * same-table field with no path, which once reached the renderer as an empty join path, is now
- * refused at classification, its filter notwithstanding.
+ * A condition-only filter input (no {@code @nodeId}/key fields) used as the {@code filter:} argument
+ * of a reference/list child field must generate its fetchers. A same-table field with no path, which
+ * once reached the renderer as an empty join path, is now refused at classification, its filter
+ * notwithstanding. A filter mixing a {@code @nodeId} field with an override {@code @condition} is the
+ * fact document {@code scenarios/inline-read-narrowing}.
  *
  * <p>Uses the {@code nodeidfixture} jOOQ catalog so the composite-key {@code Bar} NodeType
  * (PK {@code (id_1, id_2)}, FK {@code bar_id_1_fkey} → {@code baz}) is reachable from SDL.
@@ -40,41 +32,11 @@ class NodeIdReferenceFilterPipelineTest {
         DEFAULT_OUTPUT_PACKAGE, DEFAULT_JOOQ_PACKAGE
     );
 
-    private static final String MIXED_FILTER_INPUT = """
-        input BarFilter {
-            ids: [ID!] @nodeId(typeName: "Bar")
-            cityNames: String @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "argCondition"}, override: true)
-        }
-        """;
-
     private static final String CONDITION_ONLY_INPUT = """
         input BarFilter {
             cityNames: String @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "argCondition"}, override: true)
         }
         """;
-
-    @Test
-    void inlineReferenceField_mixedNodeIdAndConditionFilter_hostCarriesNoDecodeHelper() {
-        var sdl = MIXED_FILTER_INPUT + """
-            type Bar implements Node @table(name: "bar") @node { id: ID! name: String }
-            type Baz implements Node @table(name: "baz") @node {
-                id: ID! @nodeId
-                bars(filter: BarFilter): [Bar!] @reference(path: [{key: "bar_id_1_fkey"}])
-            }
-            type Query { baz: Baz }
-            """;
-
-        // The @nodeId decode lives with the coordinate's glue; the Baz type class emits only the
-        // glue call and carries no helper.
-        assertNoDecodeHelperOn(
-            ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE).stream()
-                .filter(t -> t.name().equals("Baz")).findFirst().orElseThrow());
-    }
-
-    private static void assertNoDecodeHelperOn(TypeSpec host) {
-        assertThat(host.methodSpecs())
-            .noneMatch(m -> m.name().startsWith("decodeBar"));
-    }
 
     @Test
     void inlineReferenceField_conditionOnlyFilter_generatesWithRealFk() {

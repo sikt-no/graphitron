@@ -29,6 +29,14 @@ input FilmKey {
 
 type Film @table(name: "film") { title: String }
 
+type Customer @table(name: "customer") { customerId: Int @field(name: "customer_id") }
+
+type Store @table(name: "store") {
+    # CONVERTED: an ID onto an integer column of a child list read inline, as a root argument's is.
+    customersByStoreId(storeIds: [ID!] @field(name: "store_id")): [Customer!]!
+        @reference(path: [{key: "customer_store_id_fkey"}])
+}
+
 type Query {
     films(
         # ENUM_CONSTANT: rating is a column of the generated MpaaRating enum.
@@ -45,6 +53,8 @@ type Query {
 
     # A lookup's keys read the same conversion.
     filmById(film_id: [ID!]! @lookupKey): [Film]!
+
+    stores: [Store!]!
 }
 
 extend schema @expectEquals(relation: "graphitron_occurrence_column_conversion", rows: """
@@ -56,4 +66,5 @@ extend schema @expectEquals(relation: "graphitron_occurrence_column_conversion",
   Query.films(rating:),        public.film, ENUM_CONSTANT
   Query.films(textRating:),    public.film, DIRECT
   Query.films(title:),         public.film, DIRECT
+  Store.customersByStoreId(storeIds:), public.customer, CONVERTED
   """)

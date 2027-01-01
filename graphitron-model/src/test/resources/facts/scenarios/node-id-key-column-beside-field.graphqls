@@ -1,0 +1,30 @@
+# A field reading one of the columns its type's composite node id packs. Bar's node id packs id_1 and
+# id_2, its key in key order, and firstKey reads id_1 as a column of its own: two occurrences binding
+# the same column of the same row, which the projection selects once when both are asked for. name is
+# the near miss, a column no node id position reads.
+
+interface Node { id: ID! }
+
+type Bar implements Node @table(name: "nodeidfixture.bar") @node(typeId: "Bar", keyColumns: ["id_1", "id_2"]) {
+  id: ID! @nodeId
+  firstKey: String @field(name: "id_1")
+  name: String
+}
+
+type Query {
+  bars: [Bar!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id", where: "coordinate = 'Bar.id'", rows: """
+  coordinate, node_type_name, table_name, column_name, position
+  Bar.id,     Bar,            bar,        id_1,        0
+  Bar.id,     Bar,            bar,        id_2,        1
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_column", where: "coordinate LIKE 'Bar.%'", rows: """
+  coordinate,    table_name, column_name
+  Bar.firstKey,  bar,        id_1
+  Bar.name,      bar,        name
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

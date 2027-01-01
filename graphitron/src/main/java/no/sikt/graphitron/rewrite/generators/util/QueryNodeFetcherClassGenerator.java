@@ -36,7 +36,7 @@ public class QueryNodeFetcherClassGenerator {
      * projects and {@link #nodeTypeResolverRegistration} reads: {@link QueryNodeEmitter#TYPENAME_COLUMN},
      * the emitter spelling its own vocabulary. The {@code __}-wrapping keeps it apart from
      * consumer-controlled table columns; it reaches generated code as a string literal, so the
-     * dunder-identifier meta-test ({@code DunderFreeEmissionPipelineTest}) leaves it alone.
+     * dunder-identifier meta-test ({@code GeneratedSourcesLintTest.emittedSourcesHaveNoDunderIdentifiers}) leaves it alone.
      */
     public static final String TYPENAME_COLUMN           = QueryNodeEmitter.TYPENAME_COLUMN;
     public static final String NODE_INTERFACE_NAME       = "Node";

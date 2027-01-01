@@ -55,13 +55,6 @@ public final class ProjectionEmitter {
     /** Why an occurrence of a unit is not rendered from the store yet. */
     public enum Reason {
         /**
-         * A field resolved by a producer of its own, a split, a service, a batched or polymorphic
-         * fetch, whose parent row must carry the columns its loader keys on, where no lift states
-         * them on the unit's table: a producer whose source has no primary key, or one under a
-         * record a producer handed over rather than a row the unit selects.
-         */
-        CHILD_PRODUCER_COLUMNS,
-        /**
          * A child read inline down a path not rendered yet: one whose path is not one chain of steps
          * from the unit's row to its type's table, each joined on its column pairs, by its condition
          * method or both, a list with an order read against a table other than the one it lands on,
@@ -494,7 +487,14 @@ public final class ProjectionEmitter {
     private static Reason reasonFor(ProjectionQuery.Arm arm, ProjectionQuery.Unit unit,
                                     Map<String, ProjectionQuery.Unit> callable, Map<String, ProjectionQuery.Unit> units) {
         var unitTable = unit.key();
-        if ("PRODUCER".equals(arm.side())) return handed(arm, unitTable) ? null : Reason.CHILD_PRODUCER_COLUMNS;
+        if ("PRODUCER".equals(arm.side())) {
+            if (handed(arm, unitTable)) return null;
+            // A producer whose loader keys on no column of the unit's row has a source with no key,
+            // which the store refuses at the field as KEY_TABLE_WITHOUT_PRIMARY_KEY.
+            throw new IllegalStateException("The store states no column of " + unitTable.name() + " that "
+                + arm.coordinate() + "'s loader keys on, though it refuses a producer with no source key as "
+                + "KEY_TABLE_WITHOUT_PRIMARY_KEY");
+        }
         if (arm.reads() == null) return Reason.UNSTATED;
         return switch (arm.reads()) {
             case "EXPRESSION" -> expression(arm, unitTable) != null ? null : Reason.UNSTATED;

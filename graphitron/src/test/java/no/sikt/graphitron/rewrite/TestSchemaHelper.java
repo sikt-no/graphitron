@@ -255,18 +255,6 @@ public final class TestSchemaHelper {
     }
 
     /**
-     * {@link #withStoreOver(String, java.util.function.Function)} captured against the catalog and the
-     * test classpath {@code ctx} names, as a run captures it: for a fixture whose subject reads the
-     * tables, such as the projection units.
-     */
-    public static <T> T withStoreOver(String schemaText, RunContext ctx,
-            java.util.function.Function<no.sikt.graphitron.model.read.StoreHandle, T> body) {
-        return FactGraphs.inline().read(STEM, withNode(schemaText),
-            no.sikt.graphitron.model.test.CatalogInput.of(ctx), testClasspath(),
-            graph -> body.apply(graph.handle()));
-    }
-
-    /**
      * The plan a run produces for {@code schemaText}, store-backed: capture fills a store against
      * the test catalog, the plan's producers read it, and the store closes behind them, the
      * relations it yielded being values.

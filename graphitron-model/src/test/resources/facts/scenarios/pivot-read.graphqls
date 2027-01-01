@@ -53,4 +53,9 @@ extend schema @expectEquals(relation: "graphitron_occurrence_pivot", rows: """
   Address.byActive,    ByActive,      public.customer,         activebool,     first_name
   Language.lastTitles, ByRating,      public.film,             rating,         title
   """)
+# The split pivot's loader keys on the film it is read under, so the film row carries its key column.
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key_column", where: "coordinate = 'Film.titlesSplit'", rows: """
+  coordinate,        key_position, read_table, read_column
+  Film.titlesSplit,  0,            film,       film_id
+  """)
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site", where: "1 = 1")

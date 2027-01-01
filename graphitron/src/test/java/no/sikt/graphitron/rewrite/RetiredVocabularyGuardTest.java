@@ -88,14 +88,14 @@ class RetiredVocabularyGuardTest {
         // These two name test helpers, so only their prose habitat is guarded: the identifier scan
         // skips test code regions and the reverse-enforcer reads main sources only. A stale mention
         // fails the build; a helper revived under the old name would not.
-        new Retired("appendsFullParentRow", "TypeSpecAssertions.armProjectsColumn"),
+        new Retired("appendsFullParentRow", "the graphitron_occurrence_source_key_column claims in the fact documents"),
         new Retired("serviceChildKeyExtractionForksOnTypedRecord", "serviceChildKeyExtractionIsUnconditional"),
         // The interim required-projection machinery the gated correlation-key arms replaced: the
         // unconditional walk, its containment cross-check, and the command slot that carried it.
         new Retired("collectRequiredProjection", "the gated correlation-key arms in ProjectionCommands"),
         new Retired("ParentProjectionContainmentCheck", "the capability-to-membership census in the projection membership test"),
         new Retired("requiredProjection", "the gated correlation-key Project arm"),
-        new Retired("appendsRequiredColumn", "TypeSpecAssertions.armProjectsColumn")
+        new Retired("appendsRequiredColumn", "the graphitron_occurrence_source_key_column claims in the fact documents")
     );
 
     /**

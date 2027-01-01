@@ -118,7 +118,7 @@ public final class EntityFetcherDispatchClassGenerator {
      * deliberate collision-avoidance device (the alias shares the column namespace with
      * consumer-controlled table columns), not the dunder convention banned for Java identifiers;
      * it reaches generated code only as a string literal, which the dunder guard
-     * ({@code DunderFreeEmissionPipelineTest}) masks before scanning. The literal's one home is
+     * ({@code GeneratedSourcesLintTest.emittedSourcesHaveNoDunderIdentifiers}) masks before scanning. The literal's one home is
      * {@link no.sikt.graphitron.command.ReservedAliases#TYPENAME}.
      */
     public static final String TYPENAME_COLUMN = no.sikt.graphitron.command.ReservedAliases.TYPENAME;

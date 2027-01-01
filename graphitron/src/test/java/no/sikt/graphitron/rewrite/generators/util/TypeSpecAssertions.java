@@ -11,8 +11,8 @@ import java.util.regex.Pattern;
  * Structural assertions over generated {@link TypeSpec}s and
  * {@link no.sikt.graphitron.rewrite.generators.schema.FetcherRegistrationsEmitter} output.
  * Exists to replace the {@code assertThat(method.code().toString()).contains(...)} pattern
- * banned by CLAUDE.md — callers ask typed questions ("does {@code $project} project this field?",
- * "what kind of data fetcher is wired for this field?") instead of grepping raw rendered bodies.
+ * banned by CLAUDE.md: callers ask typed questions ("what kind of data fetcher is wired for this
+ * field?") instead of grepping raw rendered bodies.
  *
  * <p>Body-scan fragility is confined to this file. If the emitter's output shape changes, one
  * place needs updating instead of every call site.
@@ -33,16 +33,6 @@ public final class TypeSpecAssertions {
         LAMBDA,
         /** {@code PropertyDataFetcher.fetching(…)} — graphql-java reflective accessor for untyped POJO parents. */
         PROPERTY_FETCHER
-    }
-
-    /**
-     * True when {@code type}'s projection unit's switch over the selection (the private {@code own}
-     * method its {@code $project} delegates to) contains a switch arm for {@code fieldName}. The
-     * switch arm is emitted as {@code case "fieldName" -> …} (JavaPoet renders with the quoted field
-     * name); this helper searches for that literal.
-     */
-    public static boolean hasFieldsArm(TypeSpec type, String fieldName) {
-        return projectionArms(type).contains("case \"" + fieldName + "\"");
     }
 
     /**
@@ -94,22 +84,6 @@ public final class TypeSpecAssertions {
     }
 
     /**
-     * True when {@code type}'s {@code $project} switch arm for {@code fieldName} projects the
-     * jOOQ column named by its Java name (e.g. {@code "FILM_ID"}): the gated correlation-key
-     * shape, {@code case "fieldName" -> ... fields.add(table.COL)}. The arm span is taken from
-     * the arm's {@code case} label to the next {@code case} label (or the body end), which is
-     * exact for the flat depth-0 arms the callers assert on.
-     */
-    public static boolean armProjectsColumn(TypeSpec type, String fieldName, String columnJavaName) {
-        String body = projectionArms(type);
-        int start = body.indexOf("case \"" + fieldName + "\"");
-        if (start < 0) return false;
-        int end = body.indexOf("case \"", start + 1);
-        String arm = end < 0 ? body.substring(start) : body.substring(start, end);
-        return arm.contains("fields.add(table." + columnJavaName + ")");
-    }
-
-    /**
      * True when the fetcher method {@code fieldName} in {@code fetcherType} extracts a
      * {@code SourceKey.Wrap.TableRecord} key with no runtime branch on the parent's shape: a
      * {@code key.set(...)} per key column and no {@code instanceof}. The PK-only contract is what
@@ -119,22 +93,6 @@ public final class TypeSpecAssertions {
     public static boolean serviceChildKeyExtractionIsUnconditional(TypeSpec fetcherType, String fieldName) {
         String body = methodBody(fetcherType, fieldName).orElse("");
         return body.contains("key.set(") && !body.contains("instanceof");
-    }
-
-    /**
-     * True when the {@code $project} switch arm for {@code fieldName} opens with the
-     * occurrence argument-consistency guard
-     * ({@code SelectionOccurrences.requireConsistentArguments(...)}). The arm span is taken from
-     * the arm's {@code case "fieldName"} label to the next {@code case} label (or the body end),
-     * which is exact for the flat depth-0 arms the callers assert on.
-     */
-    public static boolean armGuardsArgumentConsistency(TypeSpec type, String fieldName) {
-        String body = projectionArms(type);
-        int start = body.indexOf("case \"" + fieldName + "\"");
-        if (start < 0) return false;
-        int end = body.indexOf("case \"", start + 1);
-        String arm = end < 0 ? body.substring(start) : body.substring(start, end);
-        return arm.contains(".requireConsistentArguments(");
     }
 
     /**
@@ -151,11 +109,6 @@ public final class TypeSpecAssertions {
         boolean bareRead = type.methodSpecs().stream()
             .anyMatch(m -> m.code().toString().contains("configuration().data("));
         return guarded && !bareRead;
-    }
-
-    /** The switch over the selection a projection unit's {@code $project} delegates to, its {@code own} method. */
-    private static String projectionArms(TypeSpec type) {
-        return methodBody(type, "own").orElse("");
     }
 
     private static Optional<String> methodBody(TypeSpec type, String methodName) {

@@ -1,6 +1,5 @@
 package no.sikt.graphitron.rewrite;
 
-import no.sikt.graphitron.rewrite.generators.util.TypeSpecAssertions;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
@@ -22,9 +21,9 @@ import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_
  * <p>Pre-fix the generated {@code $project} method appended the column twice and jOOQ's
  * {@code FieldsImpl.indexOf} logged an INFO "Ambiguous match" on every fetched row. The fix is
  * a {@link java.util.LinkedHashSet} accumulator that dedupes by jOOQ {@code Field} identity at
- * runtime. This test pins the structural contract: the classifier surfaces both overlapping
- * arms, and the generator emits a case arm for each. Runtime dedupe is asserted at the
- * execution tier; see {@code graphitron-sakila-example}.
+ * runtime. This test pins the classifier's half: it surfaces both overlapping arms. The store's
+ * half, and the projection selecting the column once, is the fact document
+ * {@code scenarios/node-id-key-column-beside-field} and the emitter's execution test over it.
  */
 @PipelineTier
 class DedupeReferenceProjectionPipelineTest {
@@ -66,20 +65,5 @@ class DedupeReferenceProjectionPipelineTest {
             .isInstanceOf(ChildField.ColumnBackedField.class);
         assertThat(((ChildField.ColumnBackedField) overlapField).columns().get(0).sqlName())
             .isEqualTo("id_1");
-    }
-
-    @Test
-    void generated$projectEmitsCaseArmForBothOverlappingFields() {
-        var sdl = OVERLAP_SDL;
-        var fooClass = ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE).stream()
-            .filter(t -> t.name().equals("Foo"))
-            .findFirst().orElseThrow();
-
-        assertThat(TypeSpecAssertions.hasFieldsArm(fooClass, "id"))
-            .as("Foo.$project must contain a case arm for the composite @nodeId field")
-            .isTrue();
-        assertThat(TypeSpecAssertions.hasFieldsArm(fooClass, "overlappingKey"))
-            .as("Foo.$project must contain a case arm for the sibling overlapping @field")
-            .isTrue();
     }
 }

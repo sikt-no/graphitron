@@ -9,7 +9,8 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * What {@link ProjectionQuery} states for a type whose rows only the node dispatch hands it, for one a
+ * Which units a run writes, one per table type and named for it, and what {@link ProjectionQuery}
+ * states for a type whose rows only the node dispatch hands it, for one a
  * connection over a routine's rows reaches, and for a node id whose one foreign key is inferred: each a
  * unit whose every occurrence reads what the store states, which {@link ProjectionEmitter} renders.
  */
@@ -32,6 +33,17 @@ class ProjectionQueryUnitTest {
                     org.assertj.core.groups.Tuple.tuple("name", "COLUMN"));
             assertThat(ProjectionEmitter.emitAll(units, "projections").get("Language"))
                 .isInstanceOf(ProjectionEmitter.Result.Emitted.class);
+            return null;
+        });
+    }
+
+    @Test
+    @DisplayName("a run writes a unit per table type, named for the type, two types on one table two units, none for a nesting type or the root")
+    void aRunWritesOneUnitPerTableType() {
+        FACTS.read("scenarios/nesting-name-beside-table-type", graph -> {
+            assertThat(ProjectionEmitter.emitEvery(ProjectionQuery.live(graph.handle()), "projections"))
+                .containsOnlyKeys("Film", "FilmMeta")
+                .allSatisfy((type, unit) -> assertThat(unit.name()).isEqualTo(type));
             return null;
         });
     }

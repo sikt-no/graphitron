@@ -1,9 +1,6 @@
 package no.sikt.graphitron.rewrite.generators;
 
 import no.sikt.graphitron.rewrite.TypeFetcherRenderTestSupport;
-import no.sikt.graphitron.rewrite.ProjectionRenderTestSupport;
-import com.palantir.javapoet.MethodSpec;
-import com.palantir.javapoet.TypeSpec;
 import no.sikt.graphitron.model.config.RunContext;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
 import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
@@ -23,11 +20,10 @@ import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_
 /**
  * An inline (non-{@code @splitQuery}) {@code @reference} list field serves its filter arguments
  * off its own {@code SelectedField}'s argument map, not the ancestor fetcher's {@code env}.
- * Behaviour is pinned at the execution tier ({@code GraphQLQueryTest}); this pipeline tier pins
- * the structural consequence that keeps the {@code -Werror} consumer compile green: the argument
- * extraction (and any unchecked cast it needs) lives in the coordinate's condition glue method,
- * while the {@code $project} host passes the map through and stays unstamped. Asserts on the
- * generated {@link MethodSpec}'s annotations, never on body strings (banned at every tier).
+ * Behaviour is pinned at the execution tier ({@code GraphQLQueryTest}); this pipeline tier pins the
+ * classifier's lowering of the arguments and that the fetcher side generates. What the store states
+ * of the same shapes, a list filter compared and an ID converted onto its column, is claimed in the
+ * fact documents {@code scenarios/inline-read-narrowing} and {@code scenarios/column-conversion}.
  *
  * <p>Most cases use the {@code nodeidfixture} jOOQ catalog so the composite-key {@code Bar} NodeType
  * (PK {@code (id_1, id_2)}, FK {@code bar_id_1_fkey} → {@code baz}) is reachable from SDL, matching
@@ -53,21 +49,6 @@ class InlineFilterArgumentSourcePipelineTest {
         }
         """;
 
-    private static MethodSpec fieldsMethod(TypeSpec type) {
-        return type.methodSpecs().stream()
-            .filter(m -> m.name().equals("$project")).findFirst().orElseThrow();
-    }
-
-    private static boolean stampsUncheckedSuppression(MethodSpec method) {
-        return method.annotations().stream()
-            .filter(a -> a.type().toString().equals("java.lang.SuppressWarnings"))
-            .flatMap(a -> a.members().getOrDefault("value", List.of()).stream())
-            // The value member renders as the quoted literal "unchecked"; assert the value, not just
-            // the annotation's presence, so a future @SuppressWarnings with some other reason does
-            // not pass this as the unchecked-cast suppression.
-            .anyMatch(v -> v.toString().equals("\"unchecked\""));
-    }
-
     private static final String LIST_FILTER_SDL = LIST_FILTER_INPUT + """
         type Bar implements Node @table(name: "bar") @node { id: ID! name: String }
         type Baz implements Node @table(name: "baz") @node {
@@ -76,16 +57,6 @@ class InlineFilterArgumentSourcePipelineTest {
         }
         type Query { baz: Baz }
         """;
-
-    @Test
-    void inlineReferenceFilter_listArg_projectHostStaysUnstamped() {
-        // The (List<String>) binding-local cast is glue's, so the suppression is glue's; the
-        // $project host only passes sf.getArguments() and must stay unstamped.
-        var sdl = LIST_FILTER_SDL;
-        var baz = ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE).stream()
-            .filter(t -> t.name().equals("Baz")).findFirst().orElseThrow();
-        assertThat(stampsUncheckedSuppression(fieldsMethod(baz))).isFalse();
-    }
 
     // A top-level JooqConvert+list filter arg: a direct [ID!] @field(name: "store_id") column arg on
     // an inline @reference list field over a non-@node target (store → customer). The ID wire type
@@ -122,7 +93,6 @@ class InlineFilterArgumentSourcePipelineTest {
         assertThatCode(() -> {
             var sdl = JOOQ_CONVERT_LIST_SDL;
             var schema = TestSchemaHelper.buildSchema(sdl);
-            ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE);
             TypeFetcherRenderTestSupport.generate(schema, DEFAULT_OUTPUT_PACKAGE);
         }).doesNotThrowAnyException();
     }
@@ -133,7 +103,6 @@ class InlineFilterArgumentSourcePipelineTest {
         assertThatCode(() -> {
             var sdl = LIST_FILTER_SDL;
             var schema = TestSchemaHelper.buildSchema(sdl, FIXTURE_CTX);
-            ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE);
             TypeFetcherRenderTestSupport.generate(schema, DEFAULT_OUTPUT_PACKAGE);
         }).doesNotThrowAnyException();
     }

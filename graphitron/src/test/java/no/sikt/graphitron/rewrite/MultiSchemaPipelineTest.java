@@ -1,12 +1,6 @@
 package no.sikt.graphitron.rewrite;
 
-import com.palantir.javapoet.ArrayTypeName;
 import com.palantir.javapoet.ClassName;
-import com.palantir.javapoet.JavaFile;
-import com.palantir.javapoet.ParameterizedTypeName;
-import com.palantir.javapoet.TypeName;
-import com.palantir.javapoet.TypeSpec;
-import com.palantir.javapoet.WildcardTypeName;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
@@ -15,17 +9,14 @@ import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import no.sikt.graphitron.model.config.RunContext;
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_JOOQ_PACKAGE;
 
 /**
- * SDL → classified schema → generated {@code TypeSpec} pipeline coverage for the
- * fixture catalog's {@code multischema_a} and {@code multischema_b} schemas. The sub-package
+ * SDL → classified schema pipeline coverage for the fixture catalog's {@code multischema_a} and {@code multischema_b} schemas. The sub-package
  * layout makes one bug class visible: imports emitted as {@code <jooqPackage>.tables.X},
  * dropping the schema segment, which no generated class answers to.
  *
@@ -34,13 +25,12 @@ import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_
  * FK traversal ({@code Gadget.widget}) that must route through the FK-holder schema's
  * {@code Keys} class.
  *
- * <p>Assertions land at two typed surfaces: model-level ({@link no.sikt.graphitron.model.jooq.TableRef}
+ * <p>Assertions land at the model-level typed surfaces ({@link no.sikt.graphitron.model.jooq.TableRef}
  * / {@link no.sikt.graphitron.model.jooq.ForeignKeyRef} / the FK-derived {@link JoinStep.Hop}),
- * the slots every emitted {@code ClassName} flows from, so model correctness propagates to
- * emit correctness by construction; and structural emit-side, walked through JavaPoet's typed
- * graph plus the parsed import list. The pipeline tier bans code-string assertions over
- * rendered method bodies (per {@code development-principles.adoc}), and a substring scan over
- * {@code JavaFile.toString()} would be that ban dressed up as FQN inspection.
+ * the slots every emitted {@code ClassName} flows from. The emitted classes resolving against
+ * the schema sub-packages is pinned where they compile and run, in {@code graphitron-sakila-example}'s
+ * {@code MultiSchemaQueryTest}, and the store's reading of the schemas in the fact document
+ * {@code scenarios/catalog-tables}.
  */
 @PipelineTier
 class MultiSchemaPipelineTest {
@@ -147,132 +137,5 @@ class MultiSchemaPipelineTest {
         // jooqPackage emits root.tables.Widget here.
         assertThat(CatalogRefs.tableClass(firstHop.targetTable()))
             .isEqualTo(ClassName.get(DEFAULT_JOOQ_PACKAGE + ".multischema_a.tables", "Widget"));
-    }
-
-    // ---- Typed-graph emit walk: every fixture-bound ClassName lives under a schema sub-package ----
-
-    @Test
-    void everyFixtureBoundClassNameInEmittedTypeSpecsLivesUnderASchemaSubPackage() {
-        var schema = buildSchema();
-
-        for (TypeSpec spec : allEmittedTypeSpecs(schema)) {
-            for (ClassName cn : referencedClassNames(spec)) {
-                if (!cn.canonicalName().startsWith(DEFAULT_JOOQ_PACKAGE + ".")) continue;
-                // Every multi-schema fixture reference must be under multischema_a.* or
-                // multischema_b.*; the bare-root forms (jooqPackage.tables.X, jooqPackage.Keys,
-                // jooqPackage.Tables) are exactly the bug shape and must never appear.
-                assertThat(cn.packageName())
-                    .as("ClassName %s in TypeSpec %s lives at %s; expected a multischema_a / "
-                        + "multischema_b sub-package",
-                        cn.canonicalName(), spec.name(), cn.packageName())
-                    .startsWith(DEFAULT_JOOQ_PACKAGE + ".multischema_");
-            }
-        }
-    }
-
-    // ---- Typed-graph emit walk: each shape case lands its expected ClassName somewhere ----
-
-    @Test
-    void typeClasses_emitTheirBackingTableClassAsAReachableClassName() {
-        var schema = buildSchema();
-        // The backing jOOQ table's ClassName is reachable from the TypeSpec graph whether
-        // JavaPoet imports it or inlines it (simple-name collision with the GraphQL type,
-        // e.g. the Widget typeclass referencing the jOOQ Widget).
-        assertThat(referencedClassNames(typeClass(schema, "Widget")))
-            .contains(ClassName.get(DEFAULT_JOOQ_PACKAGE + ".multischema_a.tables", "Widget"));
-        assertThat(referencedClassNames(typeClass(schema, "Event")))
-            .contains(ClassName.get(DEFAULT_JOOQ_PACKAGE + ".multischema_a.tables", "Event"));
-        assertThat(referencedClassNames(typeClass(schema, "Gadget")))
-            .contains(ClassName.get(DEFAULT_JOOQ_PACKAGE + ".multischema_b.tables", "Gadget"));
-    }
-
-    // ---- helpers ----
-
-    private static TypeSpec typeClass(GraphitronSchema schema, String typeName) {
-        return ProjectionRenderTestSupport.renderProjections(SDL, MULTI_OUTPUT_PACKAGE).stream()
-            .filter(t -> t.name().equals(typeName))
-            .findFirst()
-            .orElseThrow(() -> new AssertionError("no projection unit named " + typeName + " was rendered"));
-    }
-
-    /**
-     * Every {@link TypeSpec} the fixture SDL produces on the emit surface covered here
-     * (TypeClass).
-     */
-    private static List<TypeSpec> allEmittedTypeSpecs(GraphitronSchema schema) {
-        return ProjectionRenderTestSupport.renderProjections(SDL, MULTI_OUTPUT_PACKAGE);
-    }
-
-    /**
-     * Every {@link ClassName} reachable from the TypeSpec's structurally-typed surfaces
-     * (return, parameter, exception, and field types) plus the parsed import list of the
-     * rendered {@link JavaFile}. ClassNames appearing only inline inside CodeBlocks are not
-     * reachable here, but every such reference flows from a typed model slot
-     * ({@link no.sikt.graphitron.model.jooq.TableRef#tableClassName()},
-     * {@link no.sikt.graphitron.model.jooq.ForeignKeyRef#keysClassName()},
-     * {@link JoinStep.Hop#targetTable()}) pinned by the model-level assertions above.
-     */
-    private static Set<ClassName> referencedClassNames(TypeSpec spec) {
-        var out = new LinkedHashSet<ClassName>();
-        for (var method : spec.methodSpecs()) {
-            collectClassNames(method.returnType(), out);
-            for (var param : method.parameters()) {
-                collectClassNames(param.type(), out);
-            }
-            for (var ex : method.exceptions()) {
-                collectClassNames(ex, out);
-            }
-        }
-        for (var field : spec.fieldSpecs()) {
-            collectClassNames(field.type(), out);
-        }
-        out.addAll(parsedImports(spec));
-        return out;
-    }
-
-    /** Recursively unpacks a {@link TypeName} into the concrete {@link ClassName}s it mentions. */
-    private static void collectClassNames(TypeName type, Set<ClassName> out) {
-        if (type == null) return;
-        switch (type) {
-            case ClassName cn -> out.add(cn);
-            case ParameterizedTypeName pt -> {
-                out.add(pt.rawType());
-                for (var arg : pt.typeArguments()) collectClassNames(arg, out);
-            }
-            case ArrayTypeName at -> collectClassNames(at.componentType(), out);
-            case WildcardTypeName wt -> {
-                for (var b : wt.upperBounds()) collectClassNames(b, out);
-                for (var b : wt.lowerBounds()) collectClassNames(b, out);
-            }
-            default -> {
-                // TypeVariableName / primitive / void: no concrete ClassName to surface.
-            }
-        }
-    }
-
-    /**
-     * Parses {@code import <fqn>;} lines out of the rendered {@link JavaFile} into typed
-     * {@link ClassName} values. Imports are a structurally-typed surface (one FQN per line,
-     * no body content), so parsing them stays inside the tier's no-body-string rule.
-     */
-    private static List<ClassName> parsedImports(TypeSpec spec) {
-        String rendered = JavaFile.builder(MULTI_OUTPUT_PACKAGE, spec).indent("    ").build().toString();
-        return rendered.lines()
-            .map(String::trim)
-            .filter(l -> l.startsWith("import ") && l.endsWith(";"))
-            .map(l -> l.substring("import ".length(), l.length() - 1))
-            .map(l -> l.startsWith("static ") ? l.substring("static ".length()) : l)
-            .map(MultiSchemaPipelineTest::classNameFromCanonical)
-            .toList();
-    }
-
-    /**
-     * Rebuilds a canonical FQN as a {@link ClassName}. The {@code static } prefix is
-     * stripped upstream, so the input is always a top-level type name.
-     */
-    private static ClassName classNameFromCanonical(String canonical) {
-        int dot = canonical.lastIndexOf('.');
-        if (dot < 0) return ClassName.get("", canonical);
-        return ClassName.get(canonical.substring(0, dot), canonical.substring(dot + 1));
     }
 }

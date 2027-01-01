@@ -10,7 +10,8 @@
 # Film.contents pages Content, whose participants share content; its hop is content_film_id_fkey,
 # pairing film_id with film_id, read by film_pkey. Its one need, the interface's, lands on content, so
 # its lift starts at that hop as Stream.events' does. Film.contentList reads the same participants as
-# a list rather than a connection. Nothing here is refused.
+# a list rather than a connection, batched on the film's key, so the film row carries film_id for it.
+# Nothing here is refused.
 #
 # Stream.eventsWhere pages Event as Stream.events does, filtered: a @condition on the field, one on
 # an argument and one on an input field under its filter, a column compared by its title argument,
@@ -157,10 +158,11 @@ extend schema @expectEquals(relation: "graphitron_occurrence_lift", rows: """
   Stream.rowsList,      EventRow,         FIRST_HOP
   """)
 
-extend schema @expectEquals(relation: "graphitron_occurrence_source_key_column", where: "coordinate IN ('EventRow.sameStream', 'EventRow.streams', 'Stream.rows')", rows: """
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key_column", where: "coordinate IN ('EventRow.sameStream', 'EventRow.streams', 'Stream.rows', 'Film.contentList')", rows: """
   coordinate,          key_position, read_table,       read_column
   EventRow.sameStream, 0,            jti_event,        event_id
   EventRow.streams,    0,            jti_event,        stream_id
+  Film.contentList,    0,            film,             film_id
   Stream.rows,         0,            jti_event_stream, stream_id
   """)
 

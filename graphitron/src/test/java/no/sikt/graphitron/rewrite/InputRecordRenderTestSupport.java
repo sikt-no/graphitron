@@ -8,9 +8,8 @@ import java.util.List;
 
 /**
  * Test-side twin of the pipeline's input-record fold ({@code GraphQLRewriteGenerator}): the
- * type-unit relation decides membership, one render call per row. Mirrors
- * {@link ProjectionRenderTestSupport}'s role for tests that previously called the retired
- * whole-population {@code InputRecordGenerator.generate}.
+ * type-unit relation decides membership, one render call per row, for tests that previously called
+ * the retired whole-population {@code InputRecordGenerator.generate}.
  */
 public final class InputRecordRenderTestSupport {
 

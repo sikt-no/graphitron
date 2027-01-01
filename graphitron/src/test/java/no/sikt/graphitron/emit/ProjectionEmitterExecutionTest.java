@@ -91,6 +91,12 @@ class ProjectionEmitterExecutionTest {
     private static final String CARRIED = "carried";
     private static EmittedCodeHarness carriedHarness;
     private static Method projectCarriedCustomer;
+    private static final String OVERLAPPING = "overlapping";
+    private static final String CONVERTED = "converted";
+    private static final no.sikt.graphitron.rewrite.test.jooq.nodeidfixture.tables.Bar BAR =
+        no.sikt.graphitron.rewrite.test.jooq.nodeidfixture.Tables.BAR;
+    private static EmittedCodeHarness overlappingHarness;
+    private static Method projectBar;
 
     @BeforeAll
     static void emit() throws Exception {
@@ -177,6 +183,16 @@ class ProjectionEmitterExecutionTest {
         carriedHarness = compile(CARRIED, ProjectionEmitter.emitAll(carried.units(), CARRIED), carried, "Customer");
         projectCarriedCustomer = carriedHarness.load(CARRIED + ".types.Customer").getMethod("$project", Map.class,
             Tables.CUSTOMER.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
+        // A child list narrowed by an [ID!] argument whose column converts: the unit renders and compiles.
+        var converted = read("scenarios/column-conversion", CONVERTED);
+        compile(CONVERTED, ProjectionEmitter.emitAll(converted.units(), CONVERTED), converted, "Store",
+            "Customer");
+        // A composite node id beside a field reading one of the key columns it packs.
+        var overlapping = read("scenarios/node-id-key-column-beside-field", OVERLAPPING);
+        overlappingHarness = compile(OVERLAPPING, ProjectionEmitter.emitAll(overlapping.units(), OVERLAPPING),
+            overlapping, "Bar");
+        projectBar = overlappingHarness.load(OVERLAPPING + ".types.Bar").getMethod("$project", Map.class,
+            BAR.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
     }
 
     /**
@@ -287,6 +303,7 @@ class ProjectionEmitterExecutionTest {
         if (keyedHarness != null) keyedHarness.close();
         if (sessionHarness != null) sessionHarness.close();
         if (carriedHarness != null) carriedHarness.close();
+        if (overlappingHarness != null) overlappingHarness.close();
     }
 
     @Test
@@ -928,6 +945,22 @@ class ProjectionEmitterExecutionTest {
         // Film.facts holds an @externalField, so it is never absent and projects no flag beside the title.
         var fields = fields(grouped(field("title"), aliased("again", "title")));
         assertThat(fields).containsExactly(FILM.TITLE);
+    }
+
+    @Test
+    @DisplayName("a column a composite node id packs and a field beside it reads is projected once when both are selected")
+    void aNodeIdKeyColumnReadBesideIt() throws Exception {
+        @SuppressWarnings("unchecked")
+        var fields = (List<Field<?>>) projectBar.invoke(null, grouped(field("id"), field("firstKey")), BAR, null,
+            org.jooq.impl.DSL.noCondition());
+        assertThat(fields).containsExactly(BAR.ID_1, BAR.ID_2);
+        @SuppressWarnings("unchecked")
+        var fieldOnly = (List<Field<?>>) projectBar.invoke(null, grouped(field("firstKey")), BAR, null,
+            org.jooq.impl.DSL.noCondition());
+        assertThat(fieldOnly).as("the field's own arm reads the column").containsExactly(BAR.ID_1);
+        assertThat(TestDatabase.dsl().select(fields).from(BAR).fetch().fields())
+            .as("the statement selects id_1 once, so its reader finds one column by the name")
+            .filteredOn(f -> f.getName().equals("id_1")).hasSize(1);
     }
 
     @Test

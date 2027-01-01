@@ -1,4 +1,4 @@
-"A table-bound type's projection unit is its fields' occurrences and, inline beneath a nesting field, the nesting type's: Film projects its title's column, the key column its node id packs, its language's name down a path, an @externalField computed from its row and, through the non-null nesting field facts, the length and release_year columns of the same film row, the language's name again and an @externalField computed from that row. The participants of a discriminated interface write an interface field under the interface's name. Language.spoken is a nullable nesting field, present wherever the language row is. Category lists its films inline, by title or by a column down a path, a film lists the films sharing a category with it the same way, and AddressRow reads its one city inline. SplitFilterParent reads a column and its one target down a key a condition narrows."
+"A table-bound type's projection unit is its fields' occurrences and, inline beneath a nesting field, the nesting type's: Film projects its title's column, the key column its node id packs, its language's name down a path, an actor's first name down two key hops through a junction, an @externalField computed from its row and, through the non-null nesting field facts, the length and release_year columns of the same film row, the language's name again and an @externalField computed from that row. The participants of a discriminated interface write an interface field under the interface's name. Language.spoken is a nullable nesting field, present wherever the language row is. Category lists its films inline, by title or by a column down a path, a film lists the films sharing a category with it the same way, and AddressRow reads its one city inline. SplitFilterParent reads a column and its one target down a key a condition narrows."
 
 interface Node { id: ID! }
 
@@ -7,6 +7,8 @@ type Film implements Node @table(name: "film") @node {
   title: String!
   "A column down a path, read by a subselect from the film row."
   languageName: String @reference(path: [{key: "film_language_id_fkey"}]) @field(name: "name")
+  "A column down two key hops through the film_actor junction, so to-many: an actor's first name, bound on actor."
+  actorFirstName: String @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}]) @field(name: "first_name")
   "Computed from the film row: whether its language is English."
   isEnglish: Boolean @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.FilmExtensions"})
   "Non-null, so it is the film row's whatever its columns hold."
@@ -107,6 +109,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_column", where: "co
   coordinate,               table_name, column_name
   Film.title,               film,       title
   Film.languageName,        language,   name
+  Film.actorFirstName,      actor,      first_name
   Film.facts.length,        film,       length
   Film.facts.releaseYear,   film,       release_year
   Film.facts.languageName,  language,   name

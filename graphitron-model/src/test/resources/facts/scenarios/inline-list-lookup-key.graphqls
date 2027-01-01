@@ -109,4 +109,11 @@ extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key_landing"
   Query.detailsByKey,   public.presence_detail, Query.detailsByKey(key.host:), 0,     NODE_ID,  PresenceHost,   presence_detail, host_id
   """)
 
+# The split list's loader keys on the film it is read under, so its parent row carries the film's own
+# key column: film_id, read off the film row whatever keys the caller narrows the list by.
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key_column", where: "coordinate = 'Film.actorsSplit'", rows: """
+  coordinate,        key_position, read_table, read_column
+  Film.actorsSplit,  0,            film,       film_id
+  """)
+
 extend schema @assertEmpty(relation: "graphitron_entry_defect")
