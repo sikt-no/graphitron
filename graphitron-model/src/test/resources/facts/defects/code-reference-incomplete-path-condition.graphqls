@@ -1,4 +1,4 @@
-# A path element's condition that names no method to call is CONDITION_WITHOUT_METHOD at the condition
+# A path element's condition that names no method to call is CODE_REFERENCE_INCOMPLETE at the condition
 # as written, the rule a @condition breaks the same way. Neither name has a default, so a condition with
 # no className and one with no method each draw it, on a @reference path of a field and of an argument,
 # a @referenceFor path, and a sort key's path. The *Complete fields are the near miss: the same element
@@ -33,24 +33,33 @@ type Query {
 }
 
 extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
-  code,                     coordinate
-  CONDITION_WITHOUT_METHOD, Customer.addressNoClass
-  CONDITION_WITHOUT_METHOD, Customer.addressNoMethod
-  CONDITION_WITHOUT_METHOD, Language.filmsSortedNoClass
-  CONDITION_WITHOUT_METHOD, Query.customers(noClass:)
+  code,                      coordinate
+  CODE_REFERENCE_INCOMPLETE, Customer.addressNoClass
+  CODE_REFERENCE_INCOMPLETE, Customer.addressNoMethod
+  CODE_REFERENCE_INCOMPLETE, Language.filmsSortedNoClass
+  CODE_REFERENCE_INCOMPLETE, Query.customers(noClass:)
   """)
 
 extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
-  code,                     coordinate
-  CONDITION_WITHOUT_METHOD, Customer.addressComplete
+  code,                      coordinate
+  CODE_REFERENCE_INCOMPLETE, Customer.addressComplete
   """)
 
 # At the condition object as written, the position its code reference holds where it has one: the
 # object value under the element, not the element.
-extend schema @expectEquals(relation: "graphitron_entry_defect", where: "code = 'CONDITION_WITHOUT_METHOD'", rows: """
+extend schema @expectEquals(relation: "graphitron_entry_defect", where: "code = 'CODE_REFERENCE_INCOMPLETE'", rows: """
   source_line, source_column
   13,          53
   15,          53
   26,          82
   31,          69
+  """)
+
+# The detail names the kind of reference.
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'CODE_REFERENCE_INCOMPLETE'", rows: """
+  code,                      detail
+  CODE_REFERENCE_INCOMPLETE, condition
+  CODE_REFERENCE_INCOMPLETE, condition
+  CODE_REFERENCE_INCOMPLETE, condition
+  CODE_REFERENCE_INCOMPLETE, condition
   """)

@@ -36,7 +36,7 @@ input ReferenceElement {
 | Name | Type | Default | Description
 | `table` | `String` | inferred from the field's target type | The jOOQ table identifier for this hop's destination. Overrides the type-level `@table` if both are present.
 | `key` | `String` | inferred when unique | The foreign-key constraint name (matching jOOQ's `Keys` class), or a primary key, which joins two tables that both have its columns (see <<joining-on-a-primary-key>>). Beside a `table`, the key has to lead there (see <<key-and-table>>). Required when more than one foreign key exists between the source and destination tables for a hop. Accepts a leading schema qualifier (`schema.constraint`) for cross-schema constraint-name collisions; see <<Schema-qualified keys>>.
-| `condition` | `ExternalCodeReference` | none | An external Java method that returns a `org.jooq.Condition` to add to the join. Acts as an `ON` condition when neither `table` nor `key` is set, otherwise as an extra `WHERE` constraint on the joined hop. Both `className` and `method` are required: a `condition` naming either one alone is refused as xref:../defects.adoc#condition-without-method[`CONDITION_WITHOUT_METHOD`].
+| `condition` | `ExternalCodeReference` | none | An external Java method that returns a `org.jooq.Condition` to add to the join. Acts as an `ON` condition when neither `table` nor `key` is set, otherwise as an extra `WHERE` constraint on the joined hop. Both `className` and `method` are required: a `condition` naming either one alone is refused as xref:../defects.adoc#code-reference-incomplete[`CODE_REFERENCE_INCOMPLETE`].
 |===
 
 == Canonical example

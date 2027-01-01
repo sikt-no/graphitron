@@ -1,4 +1,4 @@
-# A @service that names no method to call is SERVICE_WITHOUT_METHOD at the @service as written. The
+# A @service that names no method to call is CODE_REFERENCE_INCOMPLETE at the @service as written. The
 # field's value is its method's, and the directive defaults neither the class nor the method, so a
 # service: with no className and one with no method each draw the defect; a service: left out
 # altogether is the schema's to refuse, the argument being required. Written at a root and under an
@@ -24,15 +24,24 @@ type Query {
 }
 
 extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
-  code,                   coordinate
-  SERVICE_WITHOUT_METHOD, Query.filmsNoClass
-  SERVICE_WITHOUT_METHOD, Query.filmsNoMethod
-  SERVICE_WITHOUT_METHOD, Film.noClass
-  SERVICE_WITHOUT_METHOD, Film.noMethod
+  code,                      coordinate
+  CODE_REFERENCE_INCOMPLETE, Query.filmsNoClass
+  CODE_REFERENCE_INCOMPLETE, Query.filmsNoMethod
+  CODE_REFERENCE_INCOMPLETE, Film.noClass
+  CODE_REFERENCE_INCOMPLETE, Film.noMethod
   """)
 
 extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
-  code,                   coordinate
-  SERVICE_WITHOUT_METHOD, Query.filmsComplete
-  SERVICE_WITHOUT_METHOD, Film.languagesComplete
+  code,                      coordinate
+  CODE_REFERENCE_INCOMPLETE, Query.filmsComplete
+  CODE_REFERENCE_INCOMPLETE, Film.languagesComplete
+  """)
+
+# The detail names the kind of reference.
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'CODE_REFERENCE_INCOMPLETE'", rows: """
+  code,                      detail
+  CODE_REFERENCE_INCOMPLETE, service
+  CODE_REFERENCE_INCOMPLETE, service
+  CODE_REFERENCE_INCOMPLETE, service
+  CODE_REFERENCE_INCOMPLETE, service
   """)

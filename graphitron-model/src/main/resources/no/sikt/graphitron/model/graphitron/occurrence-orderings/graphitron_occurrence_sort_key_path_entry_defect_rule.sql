@@ -7,7 +7,7 @@
 -- nesting.
 -- A sort key's path element writing a condition: an ordering path follows key joins only. The
 -- condition is the code reference written inside the element naming a method; one naming none is
--- CONDITION_WITHOUT_METHOD's.
+-- CODE_REFERENCE_INCOMPLETE's.
 SELECT DISTINCT k.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_PATH_CONDITION' AS code,
        CAST(NULL AS VARCHAR) AS detail, 'occurrence-orderings' AS stage
   FROM graphitron_occurrence_ordering_key k
@@ -160,7 +160,7 @@ SELECT DISTINCT a.graph_name,
 UNION ALL
 -- An element of a sort key's path, reached by the hops before it, naming a key or a table that
 -- does not exist, whatever it names beside it, or naming nothing, at the element, as a join path's is. The detail is the name written. One writing a condition is
--- SORT_KEY_PATH_CONDITION's, or CONDITION_WITHOUT_METHOD's.
+-- SORT_KEY_PATH_CONDITION's, or CODE_REFERENCE_INCOMPLETE's.
 SELECT DISTINCT k.graph_name, e.source_name, e.source_line, e.source_column, 'ELEMENT_UNRESOLVED',
        -- The key where it is misspelled, else the table.
        (SELECT COALESCE(MIN(CASE WHEN n.part = 'KEY' THEN n.spelling END), MIN(n.spelling))

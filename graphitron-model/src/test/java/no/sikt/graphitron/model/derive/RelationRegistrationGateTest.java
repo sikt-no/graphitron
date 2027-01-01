@@ -142,7 +142,7 @@ class RelationRegistrationGateTest {
             "graphitron_ast_binding_entry", "graphitron_ast_node_id_entry",
             "graphitron_ast_foreign_node_id_entry", "graphitron_ast_foreign_node_id_keycolumn_entry",
             // A @condition's override, read off every site on the same terms. The fact documents
-            // condition-filter and condition-without-method pin it at all three sites.
+            // condition-filter and code-reference-incomplete-condition pin it at all three sites.
             "graphitron_ast_condition_entry",
             // Every entry of every argMapping, read off the vocabulary's name for one; pinned by the
             // fact document argmapping-pair.graphqls, one mapping per directive that takes one. A

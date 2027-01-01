@@ -1,4 +1,4 @@
-# A @condition that names no method to call is CONDITION_WITHOUT_METHOD at the @condition as written.
+# A @condition that names no method to call is CODE_REFERENCE_INCOMPLETE at the @condition as written.
 # The predicate a @condition adds is its method's, and the directive defaults neither the class nor the
 # method, so each of the three ways of leaving one out draws the defect: no condition: argument at all,
 # a condition: with no className, and one with no method. Each is written on the three places a
@@ -38,23 +38,23 @@ type Query {
 }
 
 extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
-  code,                     coordinate
-  CONDITION_WITHOUT_METHOD, Query.filmsBare
-  CONDITION_WITHOUT_METHOD, Query.filmsNoClass
-  CONDITION_WITHOUT_METHOD, Query.filmsNoMethod
-  CONDITION_WITHOUT_METHOD, Query.filmsByArgument(bare:)
-  CONDITION_WITHOUT_METHOD, Query.filmsByArgument(noClass:)
-  CONDITION_WITHOUT_METHOD, Query.filmsByArgument(noMethod:)
-  CONDITION_WITHOUT_METHOD, FilmConditionFilter.bare
-  CONDITION_WITHOUT_METHOD, FilmConditionFilter.noClass
-  CONDITION_WITHOUT_METHOD, FilmConditionFilter.noMethod
+  code,                      coordinate
+  CODE_REFERENCE_INCOMPLETE, Query.filmsBare
+  CODE_REFERENCE_INCOMPLETE, Query.filmsNoClass
+  CODE_REFERENCE_INCOMPLETE, Query.filmsNoMethod
+  CODE_REFERENCE_INCOMPLETE, Query.filmsByArgument(bare:)
+  CODE_REFERENCE_INCOMPLETE, Query.filmsByArgument(noClass:)
+  CODE_REFERENCE_INCOMPLETE, Query.filmsByArgument(noMethod:)
+  CODE_REFERENCE_INCOMPLETE, FilmConditionFilter.bare
+  CODE_REFERENCE_INCOMPLETE, FilmConditionFilter.noClass
+  CODE_REFERENCE_INCOMPLETE, FilmConditionFilter.noMethod
   """)
 
 extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
-  code,                     coordinate
-  CONDITION_WITHOUT_METHOD, Query.filmsComplete
-  CONDITION_WITHOUT_METHOD, Query.filmsByArgument(complete:)
-  CONDITION_WITHOUT_METHOD, FilmConditionFilter.complete
+  code,                      coordinate
+  CODE_REFERENCE_INCOMPLETE, Query.filmsComplete
+  CODE_REFERENCE_INCOMPLETE, Query.filmsByArgument(complete:)
+  CODE_REFERENCE_INCOMPLETE, FilmConditionFilter.complete
   """)
 
 # What the decode records of each, as written, at all three places in one relation: an override the
@@ -78,4 +78,18 @@ extend schema @expectEquals(relation: "graphitron_ast_code_reference_entry", whe
   15,          filmTitlePrefixCondition
   31,
   33,          filmTitlePrefixCondition
+  """)
+
+# The detail names the kind of reference.
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'CODE_REFERENCE_INCOMPLETE'", rows: """
+  code,                      detail
+  CODE_REFERENCE_INCOMPLETE, condition
+  CODE_REFERENCE_INCOMPLETE, condition
+  CODE_REFERENCE_INCOMPLETE, condition
+  CODE_REFERENCE_INCOMPLETE, condition
+  CODE_REFERENCE_INCOMPLETE, condition
+  CODE_REFERENCE_INCOMPLETE, condition
+  CODE_REFERENCE_INCOMPLETE, condition
+  CODE_REFERENCE_INCOMPLETE, condition
+  CODE_REFERENCE_INCOMPLETE, condition
   """)

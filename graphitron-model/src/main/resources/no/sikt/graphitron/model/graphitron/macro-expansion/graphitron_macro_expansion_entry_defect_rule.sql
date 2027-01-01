@@ -5,7 +5,7 @@
 -- key in a statement of its own, which the function's result is not part of for a condition to
 -- join from; a later step's condition joins two tables of that statement and is no defect. The
 -- condition is the code reference written inside the element naming a method; one naming none is
--- CONDITION_WITHOUT_METHOD's.
+-- CODE_REFERENCE_INCOMPLETE's.
 SELECT first_step.graph_name, first_step.source_name, first_step.element_line AS source_line,
        first_step.element_column AS source_column,
        'CONDITION_ON_WRITE_RESULT' AS code, CAST(NULL AS VARCHAR) AS detail, 'macro-expansion' AS stage

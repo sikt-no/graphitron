@@ -494,7 +494,7 @@ class ServiceCatalog {
         var argByJavaName = argBindings.byJavaName();
         if (className == null || methodName == null) {
             throw new IllegalStateException("a condition reference names no className or no method, which"
-                + " the store refuses as CONDITION_WITHOUT_METHOD before the walk reads it");
+                + " the store refuses as CODE_REFERENCE_INCOMPLETE before the walk reads it");
         }
         // nameability: checked (a class in a module this one does not declare is refused by the store
         // as CODE_CLASS_IN_UNDECLARED_MODULE, one it did not read as CODE_REFERENCE_CLASS_NOT_READ)
@@ -672,7 +672,7 @@ class ServiceCatalog {
      * Neither can produce a false rejection.
      *
      * <p>Both {@code className} and {@code methodName} are required: a reference naming no class the
-     * store refuses as {@code EXTERNAL_FIELD_WITHOUT_CLASS} before the walk reads it, and the
+     * store refuses as {@code CODE_REFERENCE_INCOMPLETE} before the walk reads it, and the
      * {@code @externalField} caller defaults {@code methodName} to the GraphQL field name when the
      * directive omits {@code method:}.
      */

@@ -69,7 +69,7 @@ final class ExternalFieldDirectiveResolver {
         String extClassName = extRef != null ? extRef.className() : null;
         if (extClassName == null) {
             throw new IllegalStateException("@externalField on '" + name + "' names no className, which"
-                + " the store refuses as EXTERNAL_FIELD_WITHOUT_CLASS before the walk reads it");
+                + " the store refuses as CODE_REFERENCE_INCOMPLETE before the walk reads it");
         }
         // When `method` is omitted from the @externalField reference, default to the GraphQL
         // field name. The static-method-name-equals-field-name convention is the common case;
