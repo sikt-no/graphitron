@@ -1,0 +1,44 @@
+# A child read whose path steps through a routine under a parent table with no primary key is refused
+# at the field as KEY_TABLE_WITHOUT_PRIMARY_KEY, the detail the parent's table: the
+# routine's rows would be keyed by its arguments, which no key states, so nothing tells its parents
+# apart. Stint has none. Stint.filmsPage is a connection stepping on to film, Stint.films a split list
+# whose path to film is derived, Stint.rows a split list over the routine's own rows, and Stint.refs a
+# split list whose row type holds only a table-bound field. The near miss, Stint.filmsInline, the same
+# path read inline in the parent's query, is keyed by nothing and draws nothing.
+
+type Film @table(name: "film") { filmId: Int @field(name: "film_id"), title: String }
+type Row { title: String }
+type Ref { film: Film }
+
+type Stint @table(name: "stint") {
+  filmsPage(m: Int!): [Film!] @asConnection
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.person_id, pMinLength: m")
+    @reference(path: [{table: "film"}])
+  films(m: Int!): [Film!] @splitQuery
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.person_id, pMinLength: m")
+  rows(m: Int!): [Row!] @splitQuery
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.person_id, pMinLength: m")
+    @defaultOrder(fields: [{name: "film_id"}])
+  refs(m: Int!): [Ref!] @splitQuery
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.person_id, pMinLength: m")
+    @defaultOrder(fields: [{name: "film_id"}])
+  filmsInline(m: Int!): [Film!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.person_id, pMinLength: m")
+}
+
+type Query { stints: [Stint!] @defaultOrder(fields: [{name: "person_id"}]) }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                          coordinate
+  KEY_TABLE_WITHOUT_PRIMARY_KEY, Stint.filmsPage
+  KEY_TABLE_WITHOUT_PRIMARY_KEY, Stint.films
+  KEY_TABLE_WITHOUT_PRIMARY_KEY, Stint.rows
+  KEY_TABLE_WITHOUT_PRIMARY_KEY, Stint.refs
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'KEY_TABLE_WITHOUT_PRIMARY_KEY'", rows: """
+  code,                          detail
+  KEY_TABLE_WITHOUT_PRIMARY_KEY, stint
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion")

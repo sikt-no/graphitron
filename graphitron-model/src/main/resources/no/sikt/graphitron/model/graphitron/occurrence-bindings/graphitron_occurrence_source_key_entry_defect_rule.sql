@@ -5,7 +5,8 @@
 -- with none by its path's first step where that step rides a key and carries no condition, so there
 -- is nothing to tell its parents apart by. The detail is the table. For example Crew.members, read at
 -- Stint.crew.members by a condition alone off stint, which has no primary key, gives one
--- KEY_TABLE_WITHOUT_PRIMARY_KEY row naming stint.
+-- KEY_TABLE_WITHOUT_PRIMARY_KEY row naming stint. A path stepping through a routine under such a table
+-- is refused alike: its rows would be keyed by the routine's arguments, which no key states.
 -- One row per field however many occurrences it is subject at, the detail the first such table by name.
 SELECT s.graph_name, d.source_name, d.source_line, d.source_column,
        'KEY_TABLE_WITHOUT_PRIMARY_KEY' AS code, MIN(s.key_table) AS detail, 'occurrence-bindings' AS stage

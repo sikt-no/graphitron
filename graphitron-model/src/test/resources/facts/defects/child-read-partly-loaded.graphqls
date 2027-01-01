@@ -2,22 +2,25 @@
 # the field, the detail naming an occurrence held back: the field has one fetcher, which chooses the
 # occurrence a fetch serves by its execution path, and so loads every occurrence of it or none.
 #
-# Crew has no table of its own and is reached from StintPerson and Stint, so Crew.films is read at
-# StintPerson.crew.films and Stint.crew.films, a path stepping through films_for_actor. stint has no
-# primary key, and a path through a routine under it would be keyed by the routine's arguments, which
-# no key states, so its occurrence takes no keys off the parent and is held back (KEY), while
-# StintPerson's is keyed on stint_person's primary key and would load: CHILD_READ_PARTLY_LOADED at
-# Crew.films, the detail Stint.crew.films. Residence.addresses, read at two occurrences the store loads
-# both of, is the near miss (scenarios/nested-child-load-occurrences).
+# FilmCardWrapper has no table of its own and is reached twice, so FilmCardWrapper.films is read at
+# InventoryHost.filmCardData.films and FilmHolder.wrapper.films. Under InventoryHost the wrapper is a
+# FilmCardData object, whose class has no member returning records of the tables the field's
+# participants are on, so that occurrence takes no keys off its parent and is held back (KEY), beside
+# NO_KEY_FROM_PARENT; under FilmHolder it nests on film's row and is keyed on film's primary key, so it
+# would load: CHILD_READ_PARTLY_LOADED at FilmCardWrapper.films, the detail InventoryHost.filmCardData.films.
+# Residence.addresses, read at two occurrences the store loads both of, is the near miss
+# (scenarios/nested-child-load-occurrences).
 
-type CrewFilm { filmId: Int @field(name: "film_id") }
-type StintPerson @table(name: "stint_person") { crew: Crew }
-type Stint @table(name: "stint") { crew: Crew }
-type Crew {
-  films(minLength: Int!): [CrewFilm!]! @splitQuery
-    @routine(name: "films_for_actor", argMapping: "pActorId: $source.person_id, pMinLength: minLength")
-    @defaultOrder(fields: [{name: "film_id"}])
+type Inventory @table(name: "inventory") { inventoryId: Int! @field(name: "inventory_id") }
+type Content @table(name: "content") { contentId: Int! @field(name: "content_id") }
+union FilmReferrer = Inventory | Content
+
+type FilmCardWrapper { films: [FilmReferrer!]! }
+
+type InventoryHost @table(name: "inventory") {
+  filmCardData: FilmCardWrapper @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions"})
 }
+type FilmHolder @table(name: "film") { wrapper: FilmCardWrapper }
 
 type Address @table(name: "address") { addressId: Int @field(name: "address_id") }
 type Customer @table(name: "customer") { residence: Residence }
@@ -28,23 +31,24 @@ type Residence {
 }
 
 type Query {
-  people: [StintPerson!]!
-  stints: [Stint!]!
+  hosts: [InventoryHost!]!
+  holders: [FilmHolder!]!
   customers: [Customer!]!
   staff: [Staff!]!
 }
 
 extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", rows: """
-  coordinate,       exclusion
-  Stint.crew.films, KEY
+  coordinate,                       exclusion
+  InventoryHost.filmCardData.films, KEY
   """)
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   code,                     coordinate
-  CHILD_READ_PARTLY_LOADED, Crew.films
+  CHILD_READ_PARTLY_LOADED, FilmCardWrapper.films
+  NO_KEY_FROM_PARENT,       FilmCardWrapper.films
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'CHILD_READ_PARTLY_LOADED'", rows: """
   code,                     detail
-  CHILD_READ_PARTLY_LOADED, Stint.crew.films
+  CHILD_READ_PARTLY_LOADED, InventoryHost.filmCardData.films
   """)

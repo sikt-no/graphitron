@@ -2,14 +2,17 @@ extend schema @withConfiguration(sessionState: true)
 extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
 
 # A guarded connection over an interface a discriminator tells apart, in a read the store does not
-# load: Stinted.contentsOfFilms steps through films_for_actor under stint, which has no primary key, so
-# the read would be keyed by the routine's arguments, which no key states; it takes no keys off the
-# parent, the store holds it back (KEY) and its marker is refused. Stinted.contents, the same connection
-# by a condition alone off stint, is refused as KEY_TABLE_WITHOUT_PRIMARY_KEY and not held back, so its
-# marker draws nothing more. Near misses: Catalogued.contentsPage, the same connection off a table with
-# a primary key, which the store loads; and Catalogued.contentsByKey, read by lookup keys, refused as a
-# lookup on a connection and one over a discriminated interface, and by nothing about its marker, since
-# a read by lookup keys is one the store loads.
+# load: CardContents.contents is read off a FilmCardData object, whose class has no member returning
+# content records, so it takes no keys off its parent, the store holds it back (KEY) and its marker is
+# refused. A plain object type carries no @accept, so the guard is also VOUCHER_GUARD_WITHOUT_ACCEPT
+# and VouchedInventory's @accept, guarding nothing, VOUCHER_ACCEPT_UNGUARDED: the backstop is reached
+# only beside them, no valid schema holding such a read back having been found. Stinted.contents, the
+# same connection by a condition alone off stint, which has no primary key, is refused as
+# KEY_TABLE_WITHOUT_PRIMARY_KEY and not held back, so its marker draws nothing more. Near misses:
+# Catalogued.contentsPage, the same connection off a table with a primary key, which the store loads;
+# and Catalogued.contentsByKey, read by lookup keys, refused as a lookup on a connection and one over a
+# discriminated interface, and by nothing about its marker, since a read by lookup keys is one the
+# store loads.
 
 type Catalogued @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vouchesFor: "title") {
   filmId: ID! @field(name: "film_id")
@@ -24,10 +27,13 @@ type Stinted @table(name: "stint") @key(fields: "personId") @accept(scope: "s", 
   validFrom: String @field(name: "valid_from")
   contents: [Content!] @asConnection @requiresVoucher
     @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.VoucherGuardFixtures", method: "contentOf"}}])
-  contentsOfFilms(minLength: Int!): [Content!] @asConnection @requiresVoucher
-    @routine(name: "films_for_actor", argMapping: "pActorId: $source.person_id, pMinLength: minLength")
-    @reference(path: [{table: "film"}, {key: "content_film_id_fkey"}])
 }
+
+type VouchedInventory @table(name: "inventory") @key(fields: "inventoryId") @accept(scope: "s", vouchesFor: "inventoryId") {
+  inventoryId: ID! @field(name: "inventory_id")
+  filmCardData: CardContents @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions"})
+}
+type CardContents { contents: [Content!] @asConnection @requiresVoucher }
 
 interface Content @table(name: "content") @discriminate(on: "content_type") {
   contentId: Int! @field(name: "content_id")
@@ -36,11 +42,11 @@ type FilmContent implements Content @table(name: "content") @discriminator(value
   contentId: Int! @field(name: "content_id")
 }
 
-type Query { catalogued: [Catalogued!]! stinted: [Stinted!]! }
+type Query { catalogued: [Catalogued!]! stinted: [Stinted!]! inventories: [VouchedInventory!]! }
 
 extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", rows: """
-  coordinate,              exclusion
-  Stinted.contentsOfFilms, KEY
+  coordinate,                                exclusion
+  VouchedInventory.filmCardData.contents,    KEY
   """)
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
@@ -48,5 +54,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   LOOKUP_KEY_ON_CONNECTION,         Catalogued.contentsByKey(contentId:)
   LOOKUP_DISCRIMINATED_UNSUPPORTED, Catalogued.contentsByKey
   KEY_TABLE_WITHOUT_PRIMARY_KEY,    Stinted.contents
-  VOUCHER_GUARD_TARGET_UNSUPPORTED, Stinted.contentsOfFilms
+  VOUCHER_GUARD_TARGET_UNSUPPORTED, CardContents.contents
+  VOUCHER_GUARD_WITHOUT_ACCEPT,     CardContents.contents
+  VOUCHER_ACCEPT_UNGUARDED,         VouchedInventory
   """)

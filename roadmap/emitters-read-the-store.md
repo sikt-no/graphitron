@@ -1578,9 +1578,9 @@ consider an sql query a private thing and each emitter should have its own").
       `filmsConnectionSplit` and `filmCardsSplit` are the store's, `RoutineFieldExecutionTest`
       green across the flip. `defects/tenant-fan-out-not-loaded` now pins the backstop on a fanned
       `@splitQuery @pivot` (PIVOT). The walk's batched routine child read
-      (`FieldBuilder.classifyChildRoutineChain`'s `BatchedTableField` arm) still loads a routine
-      child `KEY` holds back, a path through a routine under a parent with no primary key, so it
-      goes with `KEY`, not here. R1274's
+      (`FieldBuilder.classifyChildRoutineChain`'s `BatchedTableField` arm) served a routine child
+      under a parent with no primary key; the store refuses that shape now (Alf, 2027-01-01), so the
+      arm is a deletion candidate, not something that goes with `KEY`. R1274's
       landing 7j2, ruling AF. A path stepping on from the routine to a table is loaded already, the routine called per
       row it departs; `ROUTINE_STEP` holds a path ending in a table-valued routine's rows, read as a
       type bound to no table, whose projection the keyed page does not select. As planned: Children
@@ -1902,7 +1902,8 @@ consider an sql query a private thing and each emitter should have its own").
       refusal proven for a source over several tables or a handed record whose path finds no start,
       and no valid schema reaching the arm through either was found; the census of those two classes
       below checks their fan-out too. Also from the handover: the subject's identity holds its key
-      table, pruned leaf to root and merged root to leaf, and its grain names the routine exception.
+      table, pruned leaf to root and merged root to leaf, and its grain named the routine exception
+      until Alf refused that shape (2027-01-01).
     * **The exclusions `LOOKUP`, `ROUTINE` and `KEY` hold nothing.** `in progress` (the R1274
       session, 2026-12-31). `LOOKUP` is gone. `ROUTINE` is gone: it was mis-scoped, firing on any
       write or call producer over participants a discriminator tells apart, which the read rule
@@ -1910,18 +1911,24 @@ consider an sql query a private thing and each emitter should have its own").
       `@routine` over an interface is `POLYMORPHIC_RETURN_UNSUPPORTED`, a child `@service` with
       participants `SERVICE_CHILD_POLYMORPHIC_UNSUPPORTED`). The read rule's discriminator arm now
       admits only a select or a lookup, and `defects/polymorphic-routine-or-write-return` pins that
-      `Mutation.insertContent` is no read. `KEY` is a producer no source-key rule states, such as a path stepping
-      through a routine under a parent with no primary key, a handed record whose path finds no
-      start, or a source over several tables. Each is taken or refused by a stored defect, so none
+      `Mutation.insertContent` is no read. `KEY` is a producer no source-key rule states: a handed record whose
+      path finds no start, a source over several tables, or an object whose class has no member
+      for the key (`NO_KEY_FROM_PARENT` when its participants are on tables of their own). Each is taken or refused by a stored defect, so none
       is left to the walk. The architect's advice (2026-12-31): split `KEY` by cause rather than
       answer it with one code. "'No key' is no row" went first and took the condition-only first hop
       off `stint` out of `KEY`. A path stepping through a routine under a parent with no primary
-      key is generated correctly inline, but split or as a connection it throws in
-      `ProjectionEmitter.emitEvery` (`CHILD_PRODUCER_COLUMNS`), a throw an author can reach (the
-      sidekick's run on trunk, 2026-12-31). The census (2026-12-31) finds it nowhere but the two
-      fact documents written as backstop examples: not in the example, the walk's tests or FS.
-      Whether the store takes it (a second subtype keyed on the routine's arguments) or refuses it
-      with a stored defect is Alf's, with the R1274 session recommending refusal. A handed
+      key is refused (Alf, 2027-01-01) as `KEY_TABLE_WITHOUT_PRIMARY_KEY`: the selected rule's
+      routine exception is gone, so such a producer is a subject with no key, and the split and
+      connection forms no longer reach the throw in `ProjectionEmitter.emitEvery`
+      (`CHILD_PRODUCER_COLUMNS`) the sidekick found; `defects/key-table-without-primary-key-routine`
+      pins the four forms, the inline read its near miss. The census had found the shape nowhere but
+      two fact documents. `CHILD_READ_PARTLY_LOADED` and `VOUCHER_GUARD_TARGET_UNSUPPORTED` now take
+      their examples from an object whose class has no member for the key. The architect's handover
+      (2027-01-01): keep those two arms and `NO_KEY_FROM_PARENT` until `KEY` holds nothing, then
+      delete the three together with their documents as the exclusion relation empties; the voucher
+      example is reached only beside `VOUCHER_GUARD_WITHOUT_ACCEPT` and `VOUCHER_ACCEPT_UNGUARDED`.
+      Whether any valid schema still reaches `ProjectionEmitter`'s `CHILD_PRODUCER_COLUMNS` for a
+      source with no primary key is for the census too; its javadoc names that cause. A handed
       record whose path finds no start and a source over several tables are censused first, each
       checked for a `@tenantFanOut` refusal under its own code, since `TENANT_FAN_OUT_NOT_LOADED` is
       gone.

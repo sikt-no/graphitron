@@ -11,7 +11,8 @@
 -- is keyed on the source's primary key; under a source with none, a path of several hops is keyed on
 -- its first hop as a single hop is, and one whose first hop rides no key is a subject with no key,
 -- which KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field: nothing tells its parents
--- apart. A path stepping through a routine is the exception, keyed by the routine's arguments. A
+-- apart. A path stepping through a routine is no exception: its rows would be keyed by the
+-- routine's arguments, which no key states, so it too is a subject with no key. A
 -- producer with several needs, a union or an interface over several tables, has no one need to read a
 -- key off and is keyed on the source's primary key, the one key every need's path leaves from. One
 -- row per producer: the lifts its query starts from the key, one per need, are
@@ -69,8 +70,3 @@ SELECT p.graph_name,
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source os
                     WHERE os.graph_name = src.graph_name AND os.coordinate = src.coordinate
                       AND os.tables = 'MANY')
-   -- A path stepping through a routine under a source with no key is keyed by the routine's
-   -- arguments, which no column key states: left unstated, held back as KEY.
-   AND (ck.coordinate IS NOT NULL OR pk.constraint_name IS NOT NULL
-        OR NOT EXISTS (SELECT 1 FROM graphitron_join_path_step_routine sr
-                        WHERE sr.graph_name = p.graph_name AND sr.coordinate = p.coordinate))
