@@ -1913,7 +1913,7 @@ consider an sql query a private thing and each emitter should have its own").
       admits only a select or a lookup, and `defects/polymorphic-routine-or-write-return` pins that
       `Mutation.insertContent` is no read. `KEY` is a producer no source-key rule states: a handed record whose
       path finds no start, a source over several tables, or an object whose class has no member
-      for the key (`NO_KEY_FROM_PARENT` when its participants are on tables of their own). Each is taken or refused by a stored defect, so none
+      for the key (`NO_KEY_FROM_PARENT` when it reads over participants, on tables of their own or told apart by a discriminator). Each is taken or refused by a stored defect, so none
       is left to the walk. The architect's advice (2026-12-31): split `KEY` by cause rather than
       answer it with one code. "'No key' is no row" went first and took the condition-only first hop
       off `stint` out of `KEY`. A path stepping through a routine under a parent with no primary
@@ -1933,10 +1933,18 @@ consider an sql query a private thing and each emitter should have its own").
       several tables among the `KEY` rows: a child of an interface or union over several tables is
       read per participant, one table each, and none reaches `KEY`. Every `KEY` row in the corpus is
       refused at its own field (`NO_KEY_FROM_PARENT`, `ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED`,
-      `PIVOT_SLOT_DIRECTIVE`), save in the deliberately broken `defects/entry-family-bare`. One gap:
-      a child over participants a discriminator tells apart, under an object whose class has no
-      member for the key, is held back as `KEY` with no refusal, inline and split, since
-      `NO_KEY_FROM_PARENT` matches only participants on tables of their own.
+      `PIVOT_SLOT_DIRECTIVE`), save in the deliberately broken `defects/entry-family-bare`. The one gap the census found, a child over participants a discriminator tells apart under an
+      object whose class has no member for the key, is closed: `NO_KEY_FROM_PARENT`'s read-admission
+      arm now matches every participant (`defects/no-key-from-parent-discriminated`), and the
+      generator's safety net throws on any held-back read over participants. Next, per the
+      architect: no accepted graph now holds a read back, so the generator throws on any exclusion,
+      the backstop arms `CHILD_READ_PARTLY_LOADED` and `VOUCHER_GUARD_TARGET_UNSUPPORTED` and their
+      codes go as second findings that tell the author nothing new, and
+      `graphitron_occurrence_read_exclusion` goes with its readers (`ReadAdmission`,
+      `ConnectionQuery`, `ChildLoadQuery`) and the walk's load of held-back reads. Whether
+      `NO_KEY_FROM_PARENT`'s participant arm moves to the depth stage's selection arm, which reads
+      the source key's absence directly, is checked then. The walk's `FieldBuilder` refusal of a
+      free-form DTO parent goes with the walk.
     * **The walk's joined-table route is deleted.** `open` (audit 2026-12-30: its blockers are done; still live are `JoinedTableReprojection`, `JoinedTableBound`, `resolveJoinedTableParticipant` and the joined branches of `DiscriminatedTableFragments`), on every node above and on "A child
       read inline is emitted from the store", which flips split and inline single children together
       (R1274's ruling AJ). R1274's landings 8 and 9. The re-read after a DML write is a child load

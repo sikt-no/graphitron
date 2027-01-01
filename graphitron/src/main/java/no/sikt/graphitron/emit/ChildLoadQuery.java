@@ -316,8 +316,9 @@ public final class ChildLoadQuery {
             if (v.admitted()) admitted.add(v.coordinate());
             else excluded.put(v.coordinate(), v.exclusions());
         });
-        // Only the store's load reads a child over participants on tables of their own, so one it holds
-        // back would answer nothing, and the store refuses each such read before generation: the key it
+        // Only the store's load reads a child over participants, on tables of their own or told apart by a
+        // discriminator, so one it holds back would answer nothing, and the store refuses each such read
+        // before generation: the key it
         // cannot read off the parent as NO_KEY_FROM_PARENT; a routine's or a service's rows of several
         // types as POLYMORPHIC_RETURN_UNSUPPORTED and SERVICE_CHILD_POLYMORPHIC_UNSUPPORTED; a @pivot
         // returning a union or an interface as PIVOT_PROJECTION_NOT_OBJECT; and a routing by the parent
@@ -327,11 +328,11 @@ public final class ChildLoadQuery {
         if (!excluded.isEmpty()) {
             var x = GRAPHITRON_OCCURRENCE_PARTICIPANT;
             var heldOverParticipants = new java.util.TreeSet<>(store.dsl().selectDistinct(x.COORDINATE).from(x)
-                .where(x.GRAPH_NAME.eq(store.graphName()), x.RECOGNIZED_BY.eq("TABLE"), x.COORDINATE.in(excluded.keySet()))
+                .where(x.GRAPH_NAME.eq(store.graphName()), x.COORDINATE.in(excluded.keySet()))
                 .fetch(x.COORDINATE));
             if (!heldOverParticipants.isEmpty()) {
                 throw new IllegalStateException("Graphitron generator bug (child over participants): the store holds back "
-                    + heldOverParticipants + ", reads over participants on tables of their own only its load reads, where it refuses every"
+                    + heldOverParticipants + ", reads over participants only its load reads, where it refuses every"
                     + " one it does not load: NO_KEY_FROM_PARENT, POLYMORPHIC_RETURN_UNSUPPORTED,"
                     + " SERVICE_CHILD_POLYMORPHIC_UNSUPPORTED, PIVOT_PROJECTION_NOT_OBJECT and TENANT_READ_ACROSS_SCOPES");
             }

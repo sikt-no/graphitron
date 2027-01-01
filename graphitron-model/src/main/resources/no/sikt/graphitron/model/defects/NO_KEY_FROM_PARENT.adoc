@@ -4,7 +4,7 @@ Under a parent holding an object of a class rather than a table's row, a field t
 
 *Next step.* Give the parent's class a member returning records of the field's table. See the xref:directives/service.adoc#constraints[`@service` constraints].
 
-A field returning a union or an interface whose participants sit on tables of their own is keyed the same way, by the table its path to them starts at: under a parent holding an object, a member of its class returning records of that table, such as a film's record where each participant references a film.
+A field returning a union or an interface is keyed the same way, whether its participants sit on tables of their own or share one a discriminator tells them apart in, by the table its path to them starts at: under a parent holding an object, a member of its class returning records of that table, such as a film's record where each participant references a film.
 
 *Next step.* Give the parent's class a member returning records of the table the participants' paths start at.
 

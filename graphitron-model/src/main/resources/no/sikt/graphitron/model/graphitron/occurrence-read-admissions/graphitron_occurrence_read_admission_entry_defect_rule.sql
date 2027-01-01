@@ -43,11 +43,11 @@ SELECT DISTINCT r.graph_name, el.source_name, el.source_line, el.source_column,
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_read_exclusion e
                 WHERE e.graph_name = held.graph_name AND e.coordinate = held.coordinate)
 UNION ALL
--- A child read over participants on tables of their own that no key read off the parent's value
--- keys, at the field, the detail the class the parent holds where the object rules claim one: only
--- the store's load reads children over such participants, and with no key it has nothing to batch
--- the parents by. The author's fix is NO_KEY_FROM_PARENT's, a member of the parent's class returning
--- records of the table the field's path starts at.
+-- A child read over participants, on tables of their own or told apart by a discriminator, that no
+-- key read off the parent's value keys, at the field, the detail the class the parent holds where the
+-- object rules claim one: only the store's load reads children over participants, and with no key it
+-- has nothing to batch the parents by. The author's fix is NO_KEY_FROM_PARENT's, a member of the
+-- parent's class returning records of the table the field's path starts at.
 SELECT o.graph_name, el.source_name, el.source_line, el.source_column,
        'NO_KEY_FROM_PARENT', MIN(co.class_name), 'occurrence-read-admissions'
   FROM graphitron_occurrence_read_exclusion e
@@ -57,6 +57,5 @@ SELECT o.graph_name, el.source_name, el.source_line, el.source_column,
     ON co.graph_name = e.graph_name AND co.coordinate = e.coordinate
  WHERE e.graph_name = ?1 AND e.exclusion = 'KEY'
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_participant x
-                WHERE x.graph_name = e.graph_name AND x.coordinate = e.coordinate
-                  AND x.recognized_by = 'TABLE')
+                WHERE x.graph_name = e.graph_name AND x.coordinate = e.coordinate)
  GROUP BY o.graph_name, el.source_name, el.source_line, el.source_column

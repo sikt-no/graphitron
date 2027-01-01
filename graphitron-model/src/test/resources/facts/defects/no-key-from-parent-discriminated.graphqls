@@ -1,0 +1,38 @@
+# A child read over participants a discriminator tells apart, under a parent holding an object whose
+# class offers no member returning records of the table the field's path starts at, is refused at the
+# field, inline and split alike: only the store's load reads children over participants, and with no
+# key off the parent it has nothing to batch the parents by. InventoryExtensions.filmCardData hands over
+# a FilmCardData, which holds a film record under film() and nothing of content. The near miss,
+# CardContents.film, is keyed by that member.
+
+interface Content @table(name: "content") @discriminate(on: "content_type") {
+  id: Int! @field(name: "content_id")
+}
+type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") {
+  id: Int! @field(name: "content_id")
+}
+type Film @table(name: "film") { title: String }
+
+type CardContents {
+  contents: [Content!]!
+  contentsSplit: [Content!]! @splitQuery
+  film: Film
+}
+
+type InventoryHost @table(name: "inventory") {
+  filmCardData: CardContents @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions"})
+}
+
+type Query { hosts: [InventoryHost!]! }
+
+extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", rows: """
+  coordinate,                                exclusion
+  InventoryHost.filmCardData.contents,       KEY
+  InventoryHost.filmCardData.contentsSplit,  KEY
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,               coordinate
+  NO_KEY_FROM_PARENT, CardContents.contents
+  NO_KEY_FROM_PARENT, CardContents.contentsSplit
+  """)
