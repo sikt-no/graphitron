@@ -77,30 +77,12 @@ import static org.jooq.impl.DSL.selectOne;
  * <p>A node fetcher is a {@link NodeFetcher}, its root method only handing the request to the node
  * dispatcher.
  *
- * <p>Roots flip piece by piece, so a producer the store does not state whole yet is {@link NotYet}, its
- * reason the stored fact that holds it back, and its fetcher stays the walk's. A routine read is never
- * held back: the store refuses every shape that would hold one. The census in
- * {@code EmissionCensusTest} pins each reason, and a reason goes with the node that states its shape.
+ * <p>Every root the store accepts is stated whole: each shape it cannot read is refused by a store
+ * defect, so a root reaching one here is a generator bug, thrown naming the refusal.
  */
 public final class RootQuery {
 
     private RootQuery() {}
-
-    /** Why a root's fetcher is not emitted from the store yet. */
-    public enum Reason {
-        /** It builds a connection the store states no order for, which paging needs. */
-        NO_ORDER,
-        /**
-         * A table it reads carries the tenant column and no one route reaches it: its read scope is
-         * across a tenant's tables and global ones, or it reads over several tables a tenant's is among,
-         * or it reads a tenant's tables and the store states it no connection, which it refuses.
-         */
-        TENANTED,
-        /** It is read through a {@code @pivot}. */
-        PIVOT,
-        /** It produces no records of one table-bound type. */
-        NOT_ONE_TABLE
-    }
 
     /** One root producer's verdict, keyed by its occurrence. */
     public sealed interface Result {
@@ -118,14 +100,6 @@ public final class RootQuery {
             Objects.requireNonNull(coordinate, "coordinate");
             Objects.requireNonNull(parentType, "parentType");
             Objects.requireNonNull(fieldName, "fieldName");
-        }
-    }
-
-    /** A root the store holds back, and why. */
-    public record NotYet(String coordinate, Reason reason) implements Result {
-        public NotYet {
-            Objects.requireNonNull(coordinate, "coordinate");
-            Objects.requireNonNull(reason, "reason");
         }
     }
 
@@ -558,7 +532,6 @@ public final class RootQuery {
             boolean connection = row.value11() != null;
             var at = new Producer(row.value1(), row.value2(), row.value3(), row.value4(), row.value5(),
                 connection ? row.value17() : row.value6(), row.value7(), row.value8(), row.value9());
-            Reason reason = null;
             var told = discriminated.get(at.coordinate());
             boolean routineRead = "ROUTINE".equals(at.kind());
             if (Boolean.TRUE.equals(row.value10()) && told == null) {
@@ -583,10 +556,9 @@ public final class RootQuery {
                     + " which POLYMORPHIC_RETURN_UNSUPPORTED defers");
             }
             RoutineRead routine = routineRead ? routine(store, at, routineArguments, nodeIdDecodes) : null;
-            if (routine != null && routine.reason() != null) reason = routine.reason();
             // A discriminated lookup would join its keys' rows on the shared table, which the store
             // refuses as LOOKUP_DISCRIMINATED_UNSUPPORTED.
-            else if (told != null && "LOOKUP".equals(at.kind())) {
+            if (told != null && "LOOKUP".equals(at.kind())) {
                 throw new IllegalStateException("Graphitron generator bug (root lookup): the store states "
                     + at.coordinate() + " a lookup of participants a discriminator tells apart, which"
                     + " LOOKUP_DISCRIMINATED_UNSUPPORTED refuses");
@@ -603,17 +575,31 @@ public final class RootQuery {
                         + at.coordinate() + " a lookup of " + at.returnType() + " producing " + at.shape()
                         + ", where a lookup of a table type produces a list of its records or one");
                 }
-                reason = Reason.NOT_ONE_TABLE;
+                // A root select or lookup is minted only for a type with a @table or for an interface or
+                // union with a member on one, the latter read over participants above, and produces the
+                // records of the table its type binds, one or a list: it misses that table only where its
+                // @table resolves no table, which TABLE_UNRESOLVED refuses.
+                throw new IllegalStateException("Graphitron generator bug (root read): the store states "
+                    + at.coordinate() + " a read producing " + at.shape() + " of " + at.returnType()
+                    + " off no table its type binds, where a root read's type binds the table it reads and"
+                    + " TABLE_UNRESOLVED refuses a @table naming none");
             }
-            // A read across a tenant's tables and global ones is held back, and a tenant's read the
-            // store states no connection for, which it refuses. A scatter runs on each tenant's key
-            // whatever tables it reads, so its scope holds nothing back.
-            else if ("ACROSS".equals(row.value12()) && !"SCATTER".equals(row.value20())) reason = Reason.TENANTED;
-            else if ("TENANT".equals(row.value12()) && row.value20() == null) reason = Reason.TENANTED;
-            else if (Boolean.TRUE.equals(row.value13())) reason = Reason.PIVOT;
+            // A read across a tenant's tables and global ones, and a tenant's read no route reaches, have
+            // no connection, which the store refuses as TENANT_READ_ACROSS_SCOPES and UNROUTED_ROOT_READ.
+            // A scatter runs on each tenant's key whatever tables it reads.
+            if ("ACROSS".equals(row.value12()) && !"SCATTER".equals(row.value20())
+                    || "TENANT".equals(row.value12()) && row.value20() == null) {
+                throw new IllegalStateException("Graphitron generator bug (root read scope): the store states "
+                    + at.coordinate() + " no connection, where it refuses a read no route reaches");
+            }
+            // A root field has no row to fold a pivot into, which the store refuses as PIVOT_AT_ROOT.
+            if (Boolean.TRUE.equals(row.value13())) {
+                throw new IllegalStateException("Graphitron generator bug (root pivot): the store states "
+                    + at.coordinate() + " a read through a @pivot, which PIVOT_AT_ROOT refuses");
+            }
             // A lookup has no order of its own to hold it back: its list follows its keys, which the
             // store refuses it without.
-            else if ("LOOKUP".equals(at.kind())) {
+            if ("LOOKUP".equals(at.kind())) {
                 if (!lookups.containsKey(at.coordinate())) {
                     throw new IllegalStateException("Graphitron generator bug (root lookup): the store states "
                         + at.coordinate() + " a lookup and no key of it, where a @lookupKey argument binding no"
@@ -627,12 +613,13 @@ public final class RootQuery {
                     + at.coordinate() + " a sort key down a path landing on no column, which"
                     + " SORT_KEY_COLUMN_OFF_PATH or SORT_KEY_PATH_UNRESOLVED refuses");
             }
+            // Every read of a table the store accepts has a default order, the table's key where none is
+            // written, and a connection over a table with no key to read is refused as
+            // LIST_ORDER_UNDETERMINED.
             else if (connection && !dispatches.containsKey(at.coordinate())) {
-                reason = Reason.NO_ORDER;
-            }
-            if (reason != null) {
-                out.put(at.coordinate(), notYet(at, reason));
-                continue;
+                throw new IllegalStateException("Graphitron generator bug (root order): the store states "
+                    + at.coordinate() + " a connection with no order, where every connection it accepts has a"
+                    + " default order and LIST_ORDER_UNDETERMINED refuses one with none");
             }
             if ("TENANT".equals(row.value12()) && !"ROUTED".equals(row.value20()) && !"SCATTER".equals(row.value20())) {
                 throw new IllegalStateException("Graphitron generator bug (root read scope): the store states "
@@ -649,8 +636,9 @@ public final class RootQuery {
                     + ", a table with no generated class, which the lookup's keys are read against");
             }
             if (table == null) {
-                out.put(at.coordinate(), notYet(at, Reason.NOT_ONE_TABLE));
-                continue;
+                throw new IllegalStateException("Graphitron generator bug (root read): the store states "
+                    + at.coordinate() + " a read of " + at.schema() + "." + at.table() + ", a table with no"
+                    + " generated class, where TABLE_UNRESOLVED refuses a @table naming no table the catalog holds");
             }
             // A faceted connection's facets are stated wherever its facets are generated; the store
             // refuses every other faceted connection.
@@ -689,27 +677,19 @@ public final class RootQuery {
     }
 
     /**
-     * A root held back for {@code reason}. A query root's routine read is never held back: every
-     * reason it could be is refused by a store defect or cannot arise from the facts the store holds,
-     * so one reaching here is a generator bug, named with the reason.
-     */
-    private static NotYet notYet(Producer at, Reason reason) {
-        if ("ROUTINE".equals(at.kind())) {
-            throw new IllegalStateException("Graphitron generator bug (root routine read): the store states "
-                + at.coordinate() + " a routine read held back as " + reason + ", where every reason a query"
-                + " root's routine read could be held back for is refused by a store defect or cannot arise");
-        }
-        return new NotYet(at.coordinate(), reason);
-    }
-
-    /**
      * A routine read as the store states it: the routine, the table its rows are read off and that
      * table's {@code schema.table}, or why it is held back.
      */
-    private record RoutineRead(Routine routine, TableRef terminal, String terminalBound, Reason reason) {
-        static RoutineRead held(Reason reason) {
-            return new RoutineRead(null, null, null, reason);
-        }
+    private record RoutineRead(Routine routine, TableRef terminal, String terminalBound) {}
+
+    /**
+     * A query root's routine read the store states and cannot read whole: every such read is refused
+     * by a store defect, so one reaching here is a generator bug.
+     */
+    private static IllegalStateException routineUnread(Producer at, String what) {
+        return new IllegalStateException("Graphitron generator bug (root routine read): the store states "
+            + at.coordinate() + " a routine read " + what + ", where the store refuses every routine read"
+            + " it cannot read whole");
     }
 
     /**
@@ -734,11 +714,11 @@ public final class RootQuery {
             .where(pr.GRAPH_NAME.eq(graph), pr.COORDINATE.eq(at.coordinate()), sr.ROUTINES_CLASS_FQN.isNotNull())
             .fetchOne();
         if (call == null) {
-            return RoutineRead.held(Reason.NOT_ONE_TABLE);
+            throw routineUnread(at, "calling a routine with no generated call");
         }
         var result = tableRef(store, call.value1(), call.value2(), call.value3());
         if (result == null) {
-            return RoutineRead.held(Reason.NOT_ONE_TABLE);
+            throw routineUnread(at, "whose result has no generated table");
         }
         var arguments = routineArguments.getOrDefault(at.coordinate(), List.of());
         var decodes = new LinkedHashMap<String, NodeIdDecodeQuery.Decode>();
@@ -752,7 +732,7 @@ public final class RootQuery {
         var fieldCoordinate = at.parentType() + "." + at.fieldName();
         var hops = hops(store, fieldCoordinate, at.returnType(), result);
         if (hops == null) {
-            return RoutineRead.held(Reason.NOT_ONE_TABLE);
+            throw routineUnread(at, "whose path past its result is not stated whole");
         }
         var left = hops.isEmpty() ? result : hops.getLast().target();
         var js = GRAPHITRON_JOIN_PATH_STEP;
@@ -765,7 +745,7 @@ public final class RootQuery {
             .fetchOne();
         String bound = last == null ? call.value2() + "." + call.value3() : last.value1() + "." + last.value2();
         return new RoutineRead(new Routine(call.value4(), call.value5(), result, arguments, decodes, hops), left,
-            bound, null);
+            bound);
     }
 
     /**

@@ -608,8 +608,8 @@ class EmissionCensusTest {
     }
 
     /**
-     * Which of the example's root reads the store states whole, so their fetchers are read off it,
-     * and why each of the rest stays the walk's, by the stored fact that holds it back.
+     * How the store states each of the example's root reads: whole, as a node fetcher, or over
+     * participants on tables of their own; it holds none back.
      */
     @Test
     void theCensusOfTheExampleSchemasRootReads() {
@@ -617,7 +617,6 @@ class EmissionCensusTest {
         var emitted = census.emitted();
         var nodes = census.nodes();
         var multiTables = census.multiTables();
-        var held = census.held();
         org.assertj.core.api.SoftAssertions.assertSoftly(soft -> {
             soft.assertThat(nodes).as("the node fetchers the store emits")
                 .containsExactly("Query.internalNode", "Query.node", "Query.nodes");
@@ -715,7 +714,6 @@ class EmissionCensusTest {
                 "Query.xlatCompChildrenByParentIds");
             // Each line goes as its shape is stated; a root moving between lines is a change to look at,
             // not to re-pin.
-            soft.assertThat(held).as("the roots the walk keeps").isEmpty();
         });
     }
 
@@ -1036,8 +1034,7 @@ class EmissionCensusTest {
 
     /**
      * Which of the multi-tenant example's root reads the store states whole, which of those it routes
-     * by the tenant their arguments name, as their stored connection says, and why each of the rest
-     * stays the walk's. A read marked {@code @tenantFanOut} runs on each tenant's key in turn, a scatter
+     * by the tenant their arguments name, as their stored connection says. A read marked {@code @tenantFanOut} runs on each tenant's key in turn, a scatter
      * the store emits.
      */
     @Test
@@ -1070,7 +1067,6 @@ class EmissionCensusTest {
                 "Query.filmsNarrowableByIds", "Query.filmsNarrowableByWireId",
                 "Query.filmsOfTenant", "Query.filmsUnderOverride", "Query.languages", "Query.languagesConnection",
                 "Query.shelves");
-            soft.assertThat(census.held()).as("the roots the walk keeps").isEmpty();
             // The shelves' items page, routed by each shelf's tenant, read at the second column of the
             // shelf's key, the stored PARENT_ROW slot's position.
             var items = tenantConnections.get("Shelf.items");
@@ -1082,23 +1078,19 @@ class EmissionCensusTest {
     }
 
     /** One schema's root reads, sorted by what the store states of each. */
-    private record RootCensus(List<String> emitted, List<String> nodes, List<String> multiTables,
-                              Map<String, List<String>> held) {
+    private record RootCensus(List<String> emitted, List<String> nodes, List<String> multiTables) {
         static RootCensus of(Map<String, RootQuery.Result> results) {
-            var census = new RootCensus(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new TreeMap<>());
+            var census = new RootCensus(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
             for (var result : results.values()) {
                 switch (result) {
                     case RootQuery.Emitted e -> census.emitted().add(e.coordinate());
                     case RootQuery.NodeFetcher n -> census.nodes().add(n.coordinate());
                     case RootQuery.MultiTable m -> census.multiTables().add(m.coordinate());
-                    case RootQuery.NotYet n -> census.held().computeIfAbsent(n.reason().name(),
-                        k -> new ArrayList<>()).add(n.coordinate());
                 }
             }
             java.util.Collections.sort(census.emitted());
             java.util.Collections.sort(census.nodes());
             java.util.Collections.sort(census.multiTables());
-            census.held().values().forEach(java.util.Collections::sort);
             return census;
         }
     }

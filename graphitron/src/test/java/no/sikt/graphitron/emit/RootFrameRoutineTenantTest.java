@@ -86,6 +86,6 @@ class RootFrameRoutineTenantTest {
     void aRoutineReadNamingNoTenantIsNotEmitted() {
         assertThatThrownBy(() -> FACTS.read("defects/unrouted-routine-read", graph -> RootQuery.read(graph.handle())))
             .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("a routine read held back as TENANTED");
+            .hasMessageContaining("Query.filmRows no connection, where it refuses a read no route reaches");
     }
 }
