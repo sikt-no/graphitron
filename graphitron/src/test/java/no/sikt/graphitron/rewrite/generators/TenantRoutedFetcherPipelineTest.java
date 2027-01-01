@@ -95,24 +95,6 @@ class TenantRoutedFetcherPipelineTest {
     }
 
     @Test
-    void inheritedChildRowsMethodReadsTheHandedDownTenant() {
-        var schema = multiTenant("""
-            type Film @table(name: "film") {
-                title: String
-                inventories: [Inventory!]! @splitQuery @reference(path: [{key: "inventory_film_id_fkey"}])
-            }
-            type Inventory @table(name: "inventory") { inventoryId: Int }
-            type Query {
-                films(filmId: Int! @field(name: "film_id")): [Film!]!
-            }
-            """);
-
-        assertThat(render(schema, "FilmFetchers", "rowsInventories"))
-            .contains("dslFor(env, fake.code.generated.schema.OwnedConnections.divinedTenant(fake.code.generated.schema.ConnectionKey.tenantIn(env.getLocalContext())))")
-            .doesNotContain("getDslContext(env)");
-    }
-
-    @Test
     void insertMutationDivinesFromItsInputFieldAndRoutes() {
         var sdl = """
             type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
@@ -215,89 +197,6 @@ class TenantRoutedFetcherPipelineTest {
             .singleElement()
             .satisfies(p -> assertThat(p.type()).isEqualTo(ClassName.OBJECT));
         assertThat(helper.modifiers()).contains(Modifier.PRIVATE, Modifier.STATIC);
-    }
-
-    @Test
-    void inheritedBatchedChildPartitionsItsLoaderNamePerTenant() {
-        var schema = multiTenant("""
-            type Film @table(name: "film") {
-                title: String
-                inventories: [Inventory!]! @splitQuery @reference(path: [{key: "inventory_film_id_fkey"}])
-            }
-            type Inventory @table(name: "inventory") { inventoryId: Int }
-            type Query {
-                films(filmId: Int! @field(name: "film_id")): [Film!]!
-            }
-            """);
-
-        assertThat(render(schema, "FilmFetchers", "inventories"))
-            .contains("java.lang.String name = fake.code.generated.schema.OwnedConnections.tenantLoaderName(env, \"Film\");")
-            .doesNotContain("String.join");
-    }
-
-    /**
-     * The discriminated interface child's batched half partitions its loader the same way, and
-     * the assertion is on the emitted <em>name expression</em> rather than on the presence of a
-     * loader: a batch loader resolves one {@code DSLContext} from the environment captured at
-     * loader creation, so a tenant-mixed batch would execute every key against the first key's
-     * tenant and serve one tenant's rows to another. No verdict-level fact can see that, and the
-     * name is passed per emission site rather than structurally forced, so this is the check.
-     */
-    @Test
-    void inheritedBatchedDiscriminatedInterfaceChildPartitionsItsLoaderNamePerTenant() {
-        var schema = multiTenant("""
-            interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
-                title: String @field(name: "TITLE")
-            }
-            type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") {
-                title: String @field(name: "TITLE")
-            }
-            type Film @table(name: "film") {
-                title: String
-                contents: [Content!]! @reference(path: [{key: "content_film_id_fkey"}])
-            }
-            type Query {
-                films(filmId: Int! @field(name: "film_id")): [Film!]!
-            }
-            """);
-
-        assertThat(render(schema, "FilmFetchers", "contents"))
-            .contains("java.lang.String name = fake.code.generated.schema.OwnedConnections.tenantLoaderName(env, \"Film\");")
-            .doesNotContain("String.join");
-    }
-
-    @Test
-    void untenantedBatchedChildKeepsTheBarePathNameThroughTheSharedSeam() {
-        var schema = multiTenant("""
-            type Customer @table(name: "customer") {
-                email: String
-                address: Address @splitQuery @reference(path: [{key: "customer_address_id_fkey"}])
-            }
-            type Address @table(name: "address") { postalCode: String @field(name: "postal_code") }
-            type Query { customers: [Customer!]! }
-            """);
-
-        assertThat(render(schema, "CustomerFetchers", "address"))
-            .contains("java.lang.String name = fake.code.generated.schema.OwnedConnections.loaderName(env, \"Customer\");")
-            .doesNotContain("tenantLoaderName");
-    }
-
-    @Test
-    void singleTenantLoaderNameKeepsTheInlinePathJoin() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") {
-                title: String
-                inventories: [Inventory!]! @splitQuery @reference(path: [{key: "inventory_film_id_fkey"}])
-            }
-            type Inventory @table(name: "inventory") { inventoryId: Int }
-            type Query {
-                films(filmId: Int! @field(name: "film_id")): [Film!]!
-            }
-            """, TestConfiguration.testContext());
-
-        assertThat(render(schema, "FilmFetchers", "inventories"))
-            .contains("java.lang.String name = java.lang.String.join(\"/\", env.getExecutionStepInfo().getPath().getKeysOnly()) + \"@Film\";")
-            .doesNotContain("OwnedConnections");
     }
 
     @Test
@@ -419,9 +318,5 @@ class TenantRoutedFetcherPipelineTest {
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("'FilmStock.unassigned'")
             .hasMessageContaining("assigned it no binding");
-        org.assertj.core.api.Assertions.assertThatThrownBy(
-                () -> TenantDslEmitter.loaderNameDeclaration(ctx, "unassigned", "name", DEFAULT_OUTPUT_PACKAGE))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("'FilmStock.unassigned'");
     }
 }

@@ -1953,10 +1953,16 @@ consider an sql query a private thing and each emitter should have its own").
       backstop arms go as second findings that tell the author nothing new: `CHILD_READ_PARTLY_LOADED`
       with its code, and `VOUCHER_GUARD_TARGET_UNSUPPORTED`'s read-admission arm (the code stays, the
       fetchers stage's refusal of a marker on a union, a plain interface or a `@service`).
-      `NO_KEY_FROM_PARENT`'s participant arm reads the source key's absence directly. Still to go:
-      the walk's load of child reads the store does not load, a commit of its own after the
-      sidekick's deletion of the walk's read of what the parent holds. The walk's `FieldBuilder` refusal of a
-      free-form DTO parent goes with the walk.
+      `NO_KEY_FROM_PARENT`'s participant arm reads the source key's absence directly. The walk's
+      load of child reads is gone too, as a commit of its own: every batched child in the example
+      is a store load (95 of 95), so `TypeFetcherGenerator`'s two batched arms throw as safety nets,
+      no launcher row is minted for a child (`Launch.BATCHED_CHILD_CATALOG`, `Invocation.Batched`,
+      the correlated `LaunchSource` arms and the batched glue go), and the machinery only those arms
+      reached is deleted: `BatchedRowsFragments`, `SplitRowsMethodEmitter`, `DataLoaderFetcherEmitter`,
+      `RowsMethodCall`, `KeyRestriction`, `BatchedGlueQuery`, `BatchKeyField.emitsSingleRecordPerKey`,
+      the key-extraction family in `GeneratorUtils` and the walk's loader-name and voucher helpers in
+      `TenantDslEmitter`. The walk's `FieldBuilder` refusal of a free-form DTO parent goes with the
+      walk.
     * **The walk's joined-table route is deleted.** `open` (audit 2026-12-30: its blockers are done; still live are `JoinedTableReprojection`, `JoinedTableBound`, `resolveJoinedTableParticipant` and the joined branches of `DiscriminatedTableFragments`), on every node above and on "A child
       read inline is emitted from the store", which flips split and inline single children together
       (R1274's ruling AJ). R1274's landings 8 and 9. The re-read after a DML write is a child load

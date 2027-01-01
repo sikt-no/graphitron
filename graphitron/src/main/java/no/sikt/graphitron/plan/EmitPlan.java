@@ -100,24 +100,6 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
                                    String outputPackage,
                                    StoreHandle store,
                                    no.sikt.graphitron.rewrite.FetcherOwnership ownership) {
-        return produce(schema, federationLink, usesOneOf, outputPackage, store, ownership,
-            store == null ? no.sikt.graphitron.emit.ChildLoadQuery.Loads.none()
-                : no.sikt.graphitron.emit.ChildLoadQuery.read(store));
-    }
-
-    /**
-     * {@link #produce(GraphitronSchema, boolean, boolean, String, StoreHandle,
-     * no.sikt.graphitron.rewrite.FetcherOwnership)} over {@code childLoads}, the child connections the
-     * store loads, the run's one {@link no.sikt.graphitron.emit.ChildLoadQuery#read} answer, which the
-     * launchers read.
-     */
-    public static EmitPlan produce(GraphitronSchema schema,
-                                   boolean federationLink,
-                                   boolean usesOneOf,
-                                   String outputPackage,
-                                   StoreHandle store,
-                                   no.sikt.graphitron.rewrite.FetcherOwnership ownership,
-                                   no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
         var units = new GeneratedUnits(outputPackage);
         var globals = new ArrayList<GlobalCommand>();
 
@@ -152,7 +134,7 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
         // frame reader after the plan: a verdict that goes with the walk's root arm, so it is shared as
         // one read rather than stored.
         var rootReads = store == null ? Map.<String, RootQuery.Result>of() : RootQuery.read(store);
-        var launchers = LauncherCommands.produce(schema, conditions, outputPackage, store, rootReads, childLoads);
+        var launchers = LauncherCommands.produce(schema, conditions, outputPackage, store, rootReads);
         LauncherCommands.requireResolvedOrderingsAreLowered(launchers);
         return new EmitPlan(globals, conditions,
             launchers,

@@ -40,27 +40,4 @@ public interface BatchKeyField {
      * {@code ChildField} record, so wiring it through is mechanical.
      */
     String name();
-
-    /**
-     * Whether this field's rows-method emits exactly one record per DataLoader key.
-     *
-     * <p>True iff the field is single-cardinality ({@code !returnType().wrapper().isList()}) or
-     * carries {@link LoaderRegistration.Dispatch#LOAD_MANY} (the {@code loader.loadMany} contract:
-     * one record per element-PK key, regardless of the field's GraphQL cardinality; unreachable
-     * on {@link ChildField.BatchedTableField}'s Table-sourced arm, whose constructor pins
-     * {@code LOAD_ONE}). False for list-cardinality batched / lookup fields (which return a
-     * {@code List<Record>} per key).
-     *
-     * <p>The two consumer sites are
-     * {@code TypeFetcherGenerator}'s {@code scatterSingleByIdx} helper-emission gate and the
-     * launcher producer's batched result-shape fold (single-record vs record-list); both ask
-     * the same uniform question of multiple variants and so collapse onto this capability
-     * rather than each repeating the disjunction. The batched polymorphic pair sits outside
-     * both sites (it inlines its own scatter and renders through no launcher row) and
-     * overrides to a stated {@code false}; the iff above scopes to the leaves those two
-     * sites dispatch on.
-     */
-    default boolean emitsSingleRecordPerKey() {
-        return false;
-    }
 }

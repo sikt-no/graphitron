@@ -225,11 +225,9 @@ class LauncherCommandsPipelineTest {
     }
 
     @Test
-    void batchedChildLists_thePlainArmProjectsTheOrdering_theLookupLaunchesThroughNoRow() {
-        // The plain @splitQuery child projects the coordinate's ordering into the list shape, so a
-        // declared sort survives the model-to-command boundary. The @lookupKey sibling is the
-        // store's to load and launches through no row. The single-record-per-key sibling is the
-        // honest unordered shape and rides its own arm.
+    void batchedChildren_launchThroughNoRow() {
+        // A batched child is the store's load, whatever its shape: plain, lookup-keyed or one
+        // record per key, none launches through a row.
         var schema = TestSchemaHelper.buildSchema("""
             type Actor @table(name: "actor") { actorId: Int @field(name: "actor_id") }
             type Language @table(name: "language") { name: String }
@@ -247,24 +245,9 @@ class LauncherCommandsPipelineTest {
         var conditions = ConditionCommands.produce(schema, DEFAULT_OUTPUT_PACKAGE);
         var relation = LauncherCommands.produce(schema, conditions, DEFAULT_OUTPUT_PACKAGE, null);
 
-        var plain = relation.rowFor("Film", "actorsSplit").orElseThrow();
-        assertThat(plain.invocation()).isInstanceOf(no.sikt.graphitron.command.Invocation.Batched.class);
-        assertThat(((ResultShape.RecordList) plain.result()).ordering())
-            .as("the plain batched list arm's ordering slot")
-            .isInstanceOf(Ordering.Columns.class);
-        var plainOrdering = (Ordering.Columns) ((ResultShape.RecordList) plain.result()).ordering();
-        assertThat(plainOrdering.spec().entries())
-            .extracting(c -> ((no.sikt.graphitron.rewrite.model.OrderBySpec.ColumnOrderEntry) c).column().sqlName())
-            .containsExactly("actor_id");
-
-        assertThat(relation.rowFor("Film", "actorsByLookup"))
-            .as("a child lookup launches through no row; the store loads it")
-            .isEmpty();
-
-        // One record per key carries no ordering: there is nothing to sort, and the arm says so
-        // rather than resolving a spec the emission would have no place to render.
-        assertThat(relation.rowFor("Film", "languageSplit").orElseThrow().result())
-            .isInstanceOf(ResultShape.SingleRecord.class);
+        for (var fieldName : java.util.List.of("actorsSplit", "actorsByLookup", "languageSplit")) {
+            assertThat(relation.rowFor("Film", fieldName)).as(fieldName).isEmpty();
+        }
     }
 
     @Test

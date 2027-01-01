@@ -527,7 +527,7 @@ class GraphQLQueryTest {
 
     @Test
     void store_customersByAddressDistrictSplit_splitFkTargetOverride_filtersByForeignTable() {
-        // @splitQuery child path (SplitRowsMethodEmitter, the third WHERE-emitting site). Same
+        // @splitQuery child path (the store's child load, the third WHERE-emitting site). Same
         // FK-target EXISTS as the inline sibling, embedded in the batched rows-method instead.
         QUERY_COUNT.set(0);
         Map<String, Object> data = execute(
@@ -1294,8 +1294,8 @@ class GraphQLQueryTest {
         // so Film.title resolves from the framework-fetched record (the lifted FilmRecord
         // only carried the PK).
         //
-        // Single-cardinality record-parent fields are admitted (BatchKeyField.emitsSingleRecordPerKey()
-        // is true for them, so the loader hands back one record per key); this test exercises the
+        // Single-cardinality record-parent fields are admitted (the loader hands back one record
+        // per key); this test exercises the
         // KeyLift.Accessor (Arity.ONE) path end-to-end against PostgreSQL.
         Map<String, Object> data = execute(
             "{ inventoryById(inventory_id: [1, 2, 3]) { inventoryId filmCardData { film { filmId title } } } }");

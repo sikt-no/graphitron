@@ -182,33 +182,6 @@ public sealed interface ParentSourceBinding {
                 return CodeBlock.of("null");
             }
         }
-
-        /** A synchronous {@code DataFetcherResult<V>}, null data on the null escape. */
-        record Sync(TypeName valueType) implements EscapeForm {
-            @Override public CodeBlock wrap(CodeBlock data) {
-                return CodeBlock.of("$T.<$T>newResult().data($L).build()",
-                    ClassName.get("graphql.execution", "DataFetcherResult"),
-                    FetcherResult.boxed(valueType), data);
-            }
-            @Override public CodeBlock nullValue() {
-                return wrap(CodeBlock.of("null"));
-            }
-        }
-
-        /**
-         * An asynchronous {@code CompletableFuture<DataFetcherResult<V>>}. The null escape is a
-         * future completed with {@code null}, which graphql-java renders as a {@code null} field.
-         */
-        record Async(TypeName valueType) implements EscapeForm {
-            @Override public CodeBlock wrap(CodeBlock data) {
-                return CodeBlock.of("$T.completedFuture($L)",
-                    ClassName.get("java.util.concurrent", "CompletableFuture"), new Sync(valueType).wrap(data));
-            }
-            @Override public CodeBlock nullValue() {
-                return CodeBlock.of("$T.completedFuture(null)",
-                    ClassName.get("java.util.concurrent", "CompletableFuture"));
-            }
-        }
     }
 
     // -----------------------------------------------------------------------
@@ -222,10 +195,7 @@ public sealed interface ParentSourceBinding {
 
     /**
      * Leaves whose fetcher reads the parent's backing object through an outcome-answering seam:
-     * the batched builders and polymorphic emitters consume this binding (after the deletion of
-     * the source-defaulting {@code GeneratorUtils.buildRecordParentKeyExtraction} overload,
-     * obtaining a binding is how those builders get a source expression at all, so the compiler
-     * enforces consumption); the {@link no.sikt.graphitron.rewrite.model.SourceEnvelope}-carrying
+     * the emitters that read a parent's backing object consume this binding; the {@link no.sikt.graphitron.rewrite.model.SourceEnvelope}-carrying
      * leaf answers the same question through its classify-time envelope, this binding's leaf-level
      * twin.
      */

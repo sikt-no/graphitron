@@ -215,8 +215,8 @@ Confirmed against `BuildContext.argBoolean` (which defaults `ARG_OVERRIDE` to
 already a callable reference carrying a table slot + arg-value parameters (the
 slot's declared type is the author's, `Table<?>` or the coordinate's own
 generated class; the emitter substitutes a coordinate-typed expression). The
-downstream emitters (the lookup rows core `LookupRows`,
-`SplitRowsMethodEmitter`) already AND-in each `ConditionFilter` without
+downstream emitters (the lookup rows core `LookupRows`, the store's child
+load) already AND-in each `ConditionFilter` without
 knowing its provenance. Input-field conditions land alongside field-level
 and arg-level conditions in the same filter list.
 

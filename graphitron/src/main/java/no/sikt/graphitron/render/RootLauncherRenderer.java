@@ -3,7 +3,6 @@ package no.sikt.graphitron.render;
 import no.sikt.graphitron.emit.ConnectionConstruction;
 import no.sikt.graphitron.command.CarrierDsl;
 import no.sikt.graphitron.command.FacetPlan;
-import no.sikt.graphitron.command.Invocation;
 import no.sikt.graphitron.command.LaunchSource;
 import no.sikt.graphitron.command.LauncherCommand;
 import no.sikt.graphitron.command.Ordering;
@@ -74,31 +73,12 @@ public final class RootLauncherRenderer {
     public static MethodSpec render(LauncherCommand row, CarrierDsl carrierDsl,
             no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections,
             java.util.Set<no.sikt.graphitron.command.UnitRef> sessionUnits, ArgPathHelperRegistry argHelpers) {
-        return render(row, carrierDsl, connections, sessionUnits, CodeBlock.of(""), argHelpers);
-    }
-
-    /**
-     * The batched overload: {@code batchedDslDeclaration} is the coordinate's single-tenant
-     * {@code dsl} declaration fragment, per-family argument assembly handed in by the shell
-     * (the tenancy binding's declaration form is classification-side emission the command must
-     * not hold). Ignored by every non-batched row.
-     */
-    public static MethodSpec render(LauncherCommand row, CarrierDsl carrierDsl,
-            no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections,
-            java.util.Set<no.sikt.graphitron.command.UnitRef> sessionUnits, CodeBlock batchedDslDeclaration,
-            ArgPathHelperRegistry argHelpers) {
         var builder = MethodSpec.methodBuilder(row.unit().methodName())
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(valueTypeOf(row, connections));
-        // The parameter list is a derived view over the invocation, total over the delivery
-        // axis so a new arm is a compile error here rather than a silent default: a direct
-        // launcher takes the one resolved DSLContext its entry point
-        // acquired; a batched launcher takes its loader keys.
-        switch (row.invocation()) {
-            case Invocation.Batched batched ->
-                builder.addParameter(BatchedRowsFragments.keysType(batched), "keys");
-            case Invocation.Direct ignored -> builder.addParameter(DSL_CONTEXT, "dsl");
-        }
+        // A direct launcher, the one delivery arm, takes the one resolved DSLContext its entry
+        // point acquired.
+        builder.addParameter(DSL_CONTEXT, "dsl");
         builder.addParameter(ENV, "env");
 
         switch (row.source()) {
@@ -124,14 +104,6 @@ public final class RootLauncherRenderer {
                             carrierDsl));
                 }
             }
-            // Ahead of the Correlated arm below, which its sibling seal dominates: the topology
-            // is shared, only the select list forks.
-            case LaunchSource.DiscriminatedCorrelatedChain chain ->
-                builder.addCode(BatchedRowsFragments.discriminatedBody(row, chain,
-                    batchedDslDeclaration, carrierDsl, connections, argHelpers));
-            case LaunchSource.Correlated.Projected chain ->
-                builder.addCode(BatchedRowsFragments.body(row, chain, batchedDslDeclaration,
-                    carrierDsl, connections, sessionUnits, argHelpers));
             case LaunchSource.DiscriminatedTable disc -> {
                 String tableLocal = TableLocal.name(disc.table());
                 builder.addCode(TableLocal.declare(disc.table()));
@@ -170,23 +142,17 @@ public final class RootLauncherRenderer {
      * cannot disagree.
      */
     public static TypeName valueTypeOf(LauncherCommand row, no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections) {
-        // Total over the delivery axis, so a new arm is a compile error at this view too.
-        return switch (row.invocation()) {
-            case Invocation.Batched ignored -> BatchedRowsFragments.valueTypeOf(row, connections);
-            case Invocation.Direct ignored -> {
-                yield switch (row.result()) {
-                    case ResultShape.RecordList ignored2 -> RESULT_OF_RECORD;
-                    case ResultShape.SingleRecord ignored2 -> RECORD;
-                    case ResultShape.Connection connection ->
-                        ConnectionConstruction.classOf(className(connection.helper()),
-                            connections.at(row.coordinate().getTypeName(), row.coordinate().getFieldName()));
-                };
-            }
+        return switch (row.result()) {
+            case ResultShape.RecordList ignored -> RESULT_OF_RECORD;
+            case ResultShape.SingleRecord ignored -> RECORD;
+            case ResultShape.Connection connection ->
+                ConnectionConstruction.classOf(className(connection.helper()),
+                    connections.at(row.coordinate().getTypeName(), row.coordinate().getFieldName()));
         };
     }
 
     /**
-     * The one composition fragment both invocation arms share: the select chain over a
+     * The one composition fragment: the select chain over a
      * caller-supplied select expression, the inline {@code $project} call, with {@code dsl} bound
      * by the signature.
      */

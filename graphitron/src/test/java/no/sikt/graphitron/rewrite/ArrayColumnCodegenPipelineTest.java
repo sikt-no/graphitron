@@ -17,7 +17,7 @@ import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
  * is the binary descriptor {@code [Ljava.lang.Boolean;}). Its {@code rank} child is a typed-record
  * {@code @service} ({@code getArrayHolderRankByRecord(Set<ArrayHolderRecord>)}), so its key wrap is
  * {@code SourceKey.Wrap.TableRecord}, so the generated service datafetcher's key extraction runs
- * over this table ({@code GeneratorUtils.buildKeyExtraction}, the typed-record arm).
+ * over this table.
  *
  * <p>The original crash was narrower than what this now pins: before the catalog-boundary type-lift,
  * the extraction enumerated every column and called {@code ClassName.bestGuess("[Ljava.lang.Boolean;")}
@@ -29,7 +29,7 @@ import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
  * service parent does not break generation.
  *
  * <p>The fetcher generator ({@code TypeFetcherGenerator}, not the type-class generator) is the one
- * that reaches {@code buildKeyExtraction}, so this drives it directly. The assertion is behavioural
+ * that extracts the key, so this drives it directly. The assertion is behavioural
  * (generation completes and emits the fetcher class), not a code-string match on the emitted
  * {@code Boolean[].class} argument; the emitted-string form is pinned instead by the
  * {@code ArrayColumnTypeDecodeTest} boundary decode (columnType renders {@code java.lang.Boolean[]},

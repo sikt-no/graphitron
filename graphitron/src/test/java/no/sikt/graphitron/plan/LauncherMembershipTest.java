@@ -75,13 +75,12 @@ class LauncherMembershipTest {
         """;
 
     /**
-     * The 5 minting coordinates the fixture exercises, pinned so the fixture stays honest. A write
+     * The minting coordinates the fixture exercises, pinned so the fixture stays honest. A write
      * is a store-owned field, its fetcher rendered whole from the store, so neither update mints a
-     * launcher row.
+     * launcher row, and a child is the store's load, so neither child does.
      */
     private static final List<String> EXPECTED_COVERED = List.of(
-        "Query.films", "Query.content",
-        "Film.languages", "Film.contents");
+        "Query.films", "Query.content");
 
     /** The fixture, walked once for the class. */
     private static final GraphitronSchema schema = TestSchemaHelper.buildSchema(SDL);
@@ -120,7 +119,7 @@ class LauncherMembershipTest {
         assertThat(observedFamilies)
             .as("every launch family the walk still mints is observed over the fixture (NONE"
                 + " included: the non-member witnesses)")
-            .containsExactlyInAnyOrder(Launch.NONE, Launch.ROOT_CATALOG, Launch.BATCHED_CHILD_CATALOG);
+            .containsExactlyInAnyOrder(Launch.NONE, Launch.ROOT_CATALOG);
 
         var observedSources = new LinkedHashSet<Class<?>>();
         for (var row : relation.rows()) {
@@ -184,7 +183,7 @@ class LauncherMembershipTest {
             .toList();
         assertThat(expected)
             .as("the fixture must exercise every launch family member")
-            .hasSize(4);
+            .hasSize(2);
         assertThat(relation.rows())
             .extracting(r -> r.coordinate().getTypeName() + "." + r.coordinate().getFieldName())
             .containsExactlyInAnyOrderElementsOf(expected);

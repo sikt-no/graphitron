@@ -11,16 +11,14 @@ import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Structural pins for the unified emission seams: every batched-rows DataFetcher emission site
- * routes through {@link DataLoaderFetcherEmitter#build}, and every launcher (root and rows
- * method alike) renders through {@code RootLauncherRenderer.render} over a launcher command row
- * ({@code fetcherEmitter_unifiedDispatch}, {@code launcherRenderer_unifiedRenderSites}).
+ * Structural pins for the unified emission seams: every launcher renders through
+ * {@code RootLauncherRenderer.render} over a launcher command row
+ * ({@code launcherRenderer_unifiedRenderSites}), and DataLoaders are built in named homes only.
  *
- * <p>Implementation: source-file scan. The unified-emitter call count is asserted against the
- * generators package's source files (excluding the unified emitters themselves). A handcrafted
- * regression — a fourth DataFetcher builder that bypasses {@code DataLoaderFetcherEmitter.build},
- * or a launcher body built inline instead of through the renderer — moves one
- * call site, moves the count, and trips the assertion.
+ * <p>Implementation: source-file scan. The render call count is asserted against the
+ * generators package's source files (excluding the renderer itself). A launcher body built
+ * inline instead of through the renderer moves one call site, moves the count, and trips the
+ * assertion.
  *
  * <p>If a new emission site is legitimately added, update the expected count here; the
  * deliberate moment of
@@ -35,39 +33,17 @@ class UnifiedEmissionPinsTest {
     private static final Path MAIN_SOURCES = Path.of("src/main/java/no/sikt/graphitron");
 
     @Test
-    void fetcherEmitter_unifiedDispatch() throws IOException {
-        // Every DataFetcher MethodSpec emit site in the generators package routes through
-        // DataLoaderFetcherEmitter.build. Current site (1): TypeFetcherGenerator's
-        // buildBatchedDataFetcher (the former buildSplitQueryDataFetcher /
-        // buildRecordBasedDataFetcher pair was merged onto the one source-shape-gated builder;
-        // generated output stayed byte-identical). The child service builder left with the walk's
-        // service leaves, and the @pivot specialisation with the split pivot the store loads.
-        long unifiedCalls = countAcrossGenerators(
-            Pattern.compile("\\bDataLoaderFetcherEmitter\\.build\\b"),
-            "DataLoaderFetcherEmitter.java");
-        assertThat(unifiedCalls)
-            .as("Every R38 DataFetcher emit site outside DataLoaderFetcherEmitter itself routes "
-                + "through DataLoaderFetcherEmitter.build. The one site, "
-                + "buildBatchedDataFetcher, "
-                + "is the current enumeration. A handcrafted "
-                + "bypass replaces one call here with inline "
-                + "DataFetcher MethodSpec construction; the count drop trips this pin.")
-            .isEqualTo(1);
-    }
-
-    @Test
     void launcherRenderer_unifiedRenderSites() throws IOException {
         // The rows-method skeleton retired with the service fold: every rows-method (and root
         // launcher) body now renders through RootLauncherRenderer.render over a launcher
         // command row. This pin is the skeleton pin's successor with a live failure mode
         // (asserting zero RowsMethodSkeleton calls after its deletion could never fail again):
-        // it counts the render call sites in the generators package. Current sites (4), all in
+        // it counts the render call sites in the generators package. Current sites (2), both in
         // TypeFetcherGenerator: the two root arms (table and interface; the routine fold merged
         // the routine-sourced root onto the table arm, the fork living in the launcher row's
-        // source arm),
-        // the two child arms (batched table with the keyed-lookup fork inside, batched
-        // discriminated interface). The service arms left with the walk's service leaves, the
-        // batched pivot's with the split pivot the store loads, and the DML reentry companion's call with the walk's DML path. A handcrafted bypass replaces one call
+        // source arm). The service arms left with the walk's service leaves, the batched pivot's
+        // with the split pivot the store loads, the DML reentry companion's call with the walk's
+        // DML path, and the two batched child arms with the batched children the store loads. A handcrafted bypass replaces one call
         // with inline MethodSpec construction and drops the count; a legitimately new launcher
         // family raises it, and touching this number is the review point.
         long renderSites = countAcrossGenerators(
@@ -77,19 +53,18 @@ class UnifiedEmissionPinsTest {
             .as("Every launcher emit site in generators/ routes through "
                 + "RootLauncherRenderer.render; a count move in either direction is a "
                 + "deliberate edit here")
-            .isEqualTo(4);
+            .isEqualTo(2);
     }
 
     @Test
     void dataLoaderFactory_registrationHomes() throws IOException {
         // The DataLoader-regime census: every source file (recursively under generators/) that
         // builds a loader through LoaderConstruction is a registration home, and the homes are
-        // named exactly so a new hand-rolled regime cannot hide. The two:
-        // DataLoaderFetcherEmitter (the unified seam; container-forked entry point) and
+        // named exactly so a new hand-rolled regime cannot hide. The one:
         // util/EntityFetcherDispatchClassGenerator (the entity loader per type, key alternative
-        // and connection key that _entities reads through). The node lookup's loader is built in
-        // emit, by QueryNodeEmitter, outside this walk. A third match means a third regime: fold it
-        // through the seam or name it here deliberately.
+        // and connection key that _entities reads through). The node lookup's and the child
+        // loads' loaders are built in emit, outside this walk. A second match means a second
+        // regime: name it here deliberately.
         Pattern construction = Pattern.compile("LoaderConstruction\\s*\\.(positional|mapped)\\(");
         var homes = new java.util.TreeMap<String, Long>();
         try (var stream = Files.walk(GENERATORS_DIR)) {
@@ -108,7 +83,6 @@ class UnifiedEmissionPinsTest {
                 + "call count); a new entry is a new DataLoader regime and a deliberate "
                 + "review point")
             .containsExactly(
-                java.util.Map.entry("DataLoaderFetcherEmitter.java", 2L),
                 java.util.Map.entry("EntityFetcherDispatchClassGenerator.java", 1L));
     }
 

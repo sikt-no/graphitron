@@ -1199,8 +1199,7 @@ public class ConnectionHelperClassGenerator {
      * per request and DataLoaders are request-scoped. Synchronized because the connections of one
      * batch may resolve on different threads under an executor strategy.
      *
-     * <p>Producers: the batched connection rows method {@link no.sikt.graphitron.render.BatchedRowsFragments} renders
-     * and the keyed page {@link no.sikt.graphitron.emit.ChildLoadEmitter} renders.
+     * <p>Producer: the keyed page {@link no.sikt.graphitron.emit.ChildLoadEmitter} renders.
      */
     private static TypeSpec batchCountsClass(String outputPackage, ClassName totalCountRef, TypeName tableWildcard) {
         var batchCountsRef = ClassName.get(outputPackage + ".util", CLASS_NAME, BATCH_COUNTS_CLASS_NAME);

@@ -71,23 +71,6 @@ class NodeIdReferenceFilterPipelineTest {
                 .filter(t -> t.name().equals("Baz")).findFirst().orElseThrow());
     }
 
-    @Test
-    void splitQueryReferenceField_mixedNodeIdAndConditionFilter_hostCarriesNoDecodeHelper() {
-        var schema = TestSchemaHelper.buildSchema(MIXED_FILTER_INPUT + """
-            type Bar implements Node @table(name: "bar") @node { id: ID! name: String }
-            type Baz implements Node @table(name: "baz") @node {
-                id: ID! @nodeId
-                bars(filter: BarFilter): [Bar!] @splitQuery @reference(path: [{key: "bar_id_1_fkey"}])
-            }
-            type Query { baz: Baz }
-            """, FIXTURE_CTX);
-
-        // Same as the inline twin: no helper on the rows method's host.
-        assertNoDecodeHelperOn(
-            TypeFetcherRenderTestSupport.generate(schema, DEFAULT_OUTPUT_PACKAGE).stream()
-                .filter(t -> t.name().equals("BazFetchers")).findFirst().orElseThrow());
-    }
-
     private static void assertNoDecodeHelperOn(TypeSpec host) {
         assertThat(host.methodSpecs())
             .noneMatch(m -> m.name().startsWith("decodeBar"));

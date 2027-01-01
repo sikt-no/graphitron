@@ -43,7 +43,7 @@ record LoaderRegistration(
 
 The values together describe one DataLoader-backed source side. Splitting them at these seams is what makes the boundary cases representable: a `@service`-backed field has a `SourceKey` and no `KeyLift` (its key extraction is the wrap-driven read the `Sources` signature authors); the carrier passthrough leaf (`SingleRecordIdField`) carries a first-class `SourceEnvelope` and no `LoaderRegistration` (no DataLoader at all).
 
-On the merged batched leaves the lift is total: a table-parent `@splitQuery` field carries `KeyLift.FkColumns`, a genuine member of the axis — the key tuple is projected off the held jOOQ record by column, exactly the mechanism `FkColumns` names on a record-backed parent. A total `lift` removes an absence case and tells no lie; that the Table arm's emit path is still wrap-driven (`GeneratorUtils.buildKeyExtraction`) while only the constructor's `checkResidueAgreement` consumes the stored lift today is deliberate provisioning for the unified fetcher, not a second meaning. The parent-backing fact itself is the leaf's stored `SourceShape` — it cannot be recovered from the lift, since `FkColumns` is legitimately carried by both a table-row parent and a jOOQ-record-backed result parent.
+On the merged batched leaves the lift is total: a table-parent `@splitQuery` field carries `KeyLift.FkColumns`, a genuine member of the axis — the key tuple is projected off the held jOOQ record by column, exactly the mechanism `FkColumns` names on a record-backed parent. A total `lift` removes an absence case and tells no lie; that only the constructor's `checkResidueAgreement` consumes the stored lift, the store loading every batched child, is a totality fact, not a second meaning. The parent-backing fact itself is the leaf's stored `SourceShape` — it cannot be recovered from the lift, since `FkColumns` is legitimately carried by both a table-row parent and a jOOQ-record-backed result parent.
 
 === `Wrap`: per-row key shape
 
@@ -97,15 +97,7 @@ Each invariant is one paragraph at a single place but governs the emit shape at 
 
 Each emit site reads off whichever axis it actually forks on, without re-deriving the axis from a conflated identity:
 
-* `GeneratorUtils.buildRecordParentKeyExtraction` switches exhaustively over the field's `KeyLift` to choose the parent-side extraction emit shape, then within the arity-bearing arms reads the arm's own `Arity` to choose single-vs-list emit. Two axes, two reads; the dispatch is exhaustive over each axis independently.
-
-* `GeneratorUtils.buildKeyExtraction` (for table-bound parents on the split-query and service paths) switches over `sourceKey.wrap()` to choose between `DSL.row(...)`, `parent.into(table.col, ...)`, and a per-column copy onto a fresh typed record; one axis, one read. All three arms read the same `sourceKey.columns()`, so the axis picks the shape of the key and never its contents.
-
-* `DataLoaderFetcherEmitter.build` reads `registration.container()` to pick `LoaderConstruction.positional` vs `LoaderConstruction.mapped` (`DataLoaderFactory.newDataLoader` vs `newMappedDataLoader`, each built with `ErrorRouter.loaderOptions(env)`, the one spelling every loader-building emitter shares), and `registration.dispatch()` to pick `loader.load(key)` vs `loader.loadMany(keys)`. Two axes, two reads; the same `SourceKey` can be paired with either container.
-
-* `RowsMethodCall.batchLoaderLambda` reads `registration.container()` to choose `List<K>` vs `Set<K>` for the lambda's keys parameter; one axis, one read.
-
-* `RootLauncherRenderer.render` frames every rows-method and root-launcher body, from a launcher command row. The per-shape skeleton that used to dispatch body framing on a permit projected from the field variant retired with the service fold, so the seam between body construction and outer-method framing is the command row itself; `UnifiedEmissionPinsTest` counts the render call sites that keep it there.
+* `RootLauncherRenderer.render` frames every root-launcher body, from a launcher command row. The per-shape skeleton that used to dispatch body framing on a permit projected from the field variant retired with the service fold, so the seam between body construction and outer-method framing is the command row itself; `UnifiedEmissionPinsTest` counts the render call sites that keep it there.
 
 * `FetcherEmitter`'s carrier leaves fork on the leaf's `SourceEnvelope` component to narrow `Outcome.Success` before the read; the bulk arrival is the field's own wrapper position (`returnType().wrapper().isList()`), not a stored count.
 

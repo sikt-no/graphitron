@@ -13,12 +13,9 @@ import no.sikt.graphitron.model.diagnostics.Arity;
  * same mechanism a record-backed result parent uses.
  *
  * <p>Carried by {@link ChildField.BatchedTableField} (the Table-sourced arm always carries
- * {@link FkColumns}, lookup-keyed or not), and the other batched leaves. Dispatched exhaustively by
- * {@code GeneratorUtils.buildRecordParentKeyExtraction} on the record-sourced paths. The
- * Table-sourced emit path is wrap-driven ({@code GeneratorUtils.buildKeyExtraction} against
- * the parent's own table row; re-deriving the read through the lift would be a second spelling
- * of the same projection), so the Table arm's stored {@link FkColumns} is a constructor-checked
- * totality fact ({@link #checkResidueAgreement}), not an emit input. {@code @service}-backed
+ * {@link FkColumns}, lookup-keyed or not), and the other batched leaves. The store loads every
+ * batched child, so the lift is a constructor-checked totality fact
+ * ({@link #checkResidueAgreement}), not an emit input. {@code @service}-backed
  * fields never carry a lift: their key extraction is authored by the {@code Sources} signature.
  *
  * <p>The emitted key-row shape is a total derivation of the arm ({@link #wrap()}): the member-read

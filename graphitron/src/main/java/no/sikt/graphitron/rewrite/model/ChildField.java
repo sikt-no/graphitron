@@ -446,10 +446,8 @@ public sealed interface ChildField extends OutputField
                         + "(KeyLift.FkColumns); a member-read lift (" + lift.getClass().getSimpleName()
                         + ") is a class-backed-parent mechanism");
                 }
-                // (6) every table-sourced mint dispatches LOAD_ONE. The LOAD_MANY disjunct of
-                // emitsSingleRecordPerKey is therefore unreachable on the Table arm by
-                // construction, so a mint cannot silently flip a table-sourced field's
-                // per-key cardinality.
+                // (6) every table-sourced mint dispatches LOAD_ONE, so a mint cannot silently
+                // flip a table-sourced field's per-key cardinality.
                 if (loaderRegistration.dispatch() != LoaderRegistration.Dispatch.LOAD_ONE) {
                     throw new IllegalArgumentException(
                         "BatchedTableField with sourceShape=Table must dispatch LOAD_ONE; the "
@@ -493,18 +491,6 @@ public sealed interface ChildField extends OutputField
                         + "record-parent Connection mint exists");
                 }
             }
-        }
-        @Override
-        public boolean emitsSingleRecordPerKey() {
-            // One definition for both arms; two structurally distinct triggers fold onto the
-            // same router decision in SplitRowsMethodEmitter: (a) single-cardinality fields
-            // whose data-fetcher wants `Record` per key (one row per parent), and (b) the
-            // loader.loadMany contract whose per-key value is `Record` regardless of field
-            // cardinality. The LoaderRegistration.Dispatch projection is the single source of
-            // truth for (b): TypeFetcherGenerator's record-based fetcher reads the same
-            // predicate to decide its valueType, so the two emit sites cannot drift.
-            return !returnType().wrapper().isList()
-                || loaderRegistration().dispatch() == LoaderRegistration.Dispatch.LOAD_MANY;
         }
         @Override public DomainReturnType domainReturnType() {
             return new DomainReturnType.Record(returnType.table());
@@ -796,10 +782,6 @@ public sealed interface ChildField extends OutputField
                     "BatchedPivotField must dispatch LOAD_ONE; the loadMany contract is an "
                     + "accessor-arity (record-parent) shape");
             }
-        }
-        /** One projection record per key, always: the pivot invariant, not a cardinality fold. */
-        @Override public boolean emitsSingleRecordPerKey() {
-            return true;
         }
         /** See {@link PivotField#domainReturnType()}: the same generic-record identity. */
         @Override public DomainReturnType domainReturnType() {

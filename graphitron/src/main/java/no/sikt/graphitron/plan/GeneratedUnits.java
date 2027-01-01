@@ -176,17 +176,6 @@ public final class GeneratedUnits {
     }
 
     /**
-     * {@code <Parent>Fetchers#rows<Field>}: a batched child coordinate's launcher unit, the
-     * DataLoader-backed rows method taking the batch keys. Same formula as the root launcher's
-     * scheme and deliberately a separate method: the two populations join the relation from
-     * different families, and the day one of them needs a different formula the fork happens
-     * here, in the one minting locus.
-     */
-    public UnitMethodRef rowsMethod(String parentTypeName, String fieldName) {
-        return new UnitMethodRef(fetchers(parentTypeName), "rows" + upperCamel(fieldName));
-    }
-
-    /**
      * {@code <Parent>Fetchers#<field>OrderBy}: a coordinate's emitted ordering helper, present
      * exactly when the ordering rides a runtime {@code @orderBy} argument. Minted onto the
      * launcher row's {@code Ordering.Helper} arm; the helper itself is emitted by the fetcher

@@ -158,61 +158,6 @@ class TypeFetcherGeneratorTest {
             List.of(splitQueryField(parentType, fieldName)));
     }
 
-    @Test
-    void splitQuery_generatesAsyncFetcherAndRowsMethod() {
-        var spec = TypeFetcherGenerator.generateTypeSpec("Language", LANGUAGE_TABLE,
-            List.of(splitQueryField("Language", "films")));
-        assertThat(spec.methodSpecs()).extracting(MethodSpec::name).contains("films", "rowsFilms");
-        assertThat(method(spec, "films").returnType().toString())
-            .isEqualTo("java.util.concurrent.CompletableFuture<graphql.execution.DataFetcherResult<java.util.List<org.jooq.Record>>>");
-    }
-
-    @Test
-    void splitQuery_asyncDataFetcherIsPublicStatic() {
-        var m = method(specWithSplitQuery("Language", "films"), "films");
-        assertThat(m.modifiers()).containsExactlyInAnyOrder(
-            javax.lang.model.element.Modifier.PUBLIC, javax.lang.model.element.Modifier.STATIC);
-    }
-
-    @Test
-    void splitQuery_asyncDataFetcherTakesEnv() {
-        var m = method(specWithSplitQuery("Language", "films"), "films");
-        assertThat(m.parameters()).extracting(p -> p.type().toString())
-            .containsExactly("graphql.schema.DataFetchingEnvironment");
-    }
-
-    @Test
-    void splitQuery_rowsMethodNameCapitalizesFieldName() {
-        assertThat(specWithSplitQuery("Language", "actors").methodSpecs())
-            .extracting(MethodSpec::name)
-            .contains("rowsActors");
-    }
-
-    @Test
-    void splitQuery_rowsMethodIsPublicStatic() {
-        var m = method(specWithSplitQuery("Language", "films"), "rowsFilms");
-        assertThat(m.modifiers()).containsExactlyInAnyOrder(
-            javax.lang.model.element.Modifier.PUBLIC, javax.lang.model.element.Modifier.STATIC);
-    }
-
-    @Test
-    void splitQuery_rowsMethodTakesTypedKeyListAndEnv() {
-        var m = method(specWithSplitQuery("Language", "films"), "rowsFilms");
-        assertThat(m.parameters()).extracting(p -> p.type().toString())
-            .containsExactly(
-                "java.util.List<org.jooq.Row1<java.lang.Integer>>",
-                "graphql.schema.DataFetchingEnvironment");
-        assertThat(m.parameters()).extracting(p -> p.name())
-            .containsExactly("keys", "env");
-    }
-
-    @Test
-    void splitQuery_rowsMethodReturnsListOfListOfRecord() {
-        var m = method(specWithSplitQuery("Language", "films"), "rowsFilms");
-        assertThat(m.returnType().toString())
-            .isEqualTo("java.util.List<java.util.List<org.jooq.Record>>");
-    }
-
     // ===== QueryTableField with OrderBySpec.Argument → orderBy helper method =====
 
     private static QueryField.QueryTableField queryTableFieldWithOrderByArg(String fieldName) {

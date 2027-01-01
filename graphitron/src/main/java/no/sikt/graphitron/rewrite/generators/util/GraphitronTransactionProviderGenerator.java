@@ -135,7 +135,7 @@ import java.util.List;
  * The provider instance is built once per pinned connection, inside the carrier entry that owns
  * the connection's one cached {@code DSLContext}, and holds that connection's only scope stack.
  * That is sound because SQL on one pinned connection runs on one thread at a
- * time ({@code RowsMethodCall} emits synchronous batch loaders; a scatter worker owns its key's
+ * time (the frame emits synchronous batch loaders; a scatter worker owns its key's
  * connection exclusively); no two transactions on the pinned connection are ever open
  * concurrently.
  */

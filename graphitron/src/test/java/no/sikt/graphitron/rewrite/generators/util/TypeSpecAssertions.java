@@ -114,8 +114,7 @@ public final class TypeSpecAssertions {
      * {@code SourceKey.Wrap.TableRecord} key with no runtime branch on the parent's shape: a
      * {@code key.set(...)} per key column and no {@code instanceof}. The PK-only contract is what
      * makes one read serve both parent arrival shapes, so the <em>absence</em> of the fork is the
-     * observable. A shape assertion over the read family rather than a full code-string pin. See
-     * {@code GeneratorUtils.buildKeyExtraction}.
+     * observable. A shape assertion over the read family rather than a full code-string pin.
      */
     public static boolean serviceChildKeyExtractionIsUnconditional(TypeSpec fetcherType, String fieldName) {
         String body = methodBody(fetcherType, fieldName).orElse("");

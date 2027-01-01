@@ -70,8 +70,6 @@ import java.util.Set;
  */
 public class TypeFetcherGenerator {
 
-
-
     /**
      * Canonical entry point. {@code launchers} is the plan's launcher command relation: a
      * coordinate with a row gets the launcher emission (the rendered {@code rows<Field>} unit
@@ -201,7 +199,7 @@ public class TypeFetcherGenerator {
             List<GraphitronField> nestedFields, String outputPackage,
             no.sikt.graphitron.plan.LauncherRelation runLaunchers) {
         return no.sikt.graphitron.plan.LauncherCommands.produceWithoutSchema(nestedFields, outputPackage,
-            runLaunchers.carrierDsl(), runLaunchers.connections(), runLaunchers.batchedGlue(),
+            runLaunchers.carrierDsl(), runLaunchers.connections(),
             runLaunchers.facets());
     }
 
@@ -611,27 +609,12 @@ public class TypeFetcherGenerator {
                     builder.addMethod(buildQueryTableFetcher(ctx, qtf, launcherRow,
                         rootFrames.frameFor(qtf.parentTypeName(), qtf.name()), rootFrames.tenantType(), outputPackage));
                     builder.addMethod(no.sikt.graphitron.render.RootLauncherRenderer
-                        .render(launcherRow, launchers.carrierDsl(), ctx.connections(), ctx.sessionUnits(), CodeBlock.of(""),
+                        .render(launcherRow, launchers.carrierDsl(), ctx.connections(), ctx.sessionUnits(),
                             ctx.argPathHelpers()));
                 }
-                case ChildField.BatchedTableField btf -> {
-                    // One fetcher builder for both source shapes: the stored
-                    // source-shape fact gates the key lift and the record-arm prelude inside
-                    // buildBatchedDataFetcher; the framing is shared.
-                    var batchedRow = launchers.rowFor(btf.parentTypeName(), btf.name())
-                        .orElseThrow(() -> new IllegalStateException(
-                            "Graphitron generator bug (batched child dispatch): coordinate '"
-                            + btf.qualifiedName() + "' has no launcher row and the store loads no read for it;"
-                            + " a child lookup the store loads or refuses, and the producer's membership and"
-                            + " this dispatch have drifted otherwise"));
-                    builder.addMethod(buildBatchedDataFetcher(ctx, btf, btf.returnType(), btf.sourceKey(), btf.lift(), parentTable, resultType, parentSource, outputPackage, batchedRow));
-                    var dslDeclaration = TenantDslEmitter.routesByVoucher(ctx, btf.name())
-                        ? TenantDslEmitter.vouchedRead(outputPackage)
-                        : TenantDslEmitter.resolve(ctx, btf, outputPackage).declaration();
-                    builder.addMethod(no.sikt.graphitron.render.RootLauncherRenderer
-                        .render(batchedRow, launchers.carrierDsl(), ctx.connections(), ctx.sessionUnits(), dslDeclaration,
-                            ctx.argPathHelpers()));
-                }
+                case ChildField.BatchedTableField btf -> throw new IllegalStateException(
+                    "Graphitron generator bug (batched child): the store loads no read for " + btf.qualifiedName()
+                    + ", where it loads every batched child it accepts and refuses the rest");
                 // A node fetcher the store states renders from it; the walk's field otherwise.
                 case QueryField.QueryNodeField f -> builder.addMethod(
                     launchers.nodeFetcherFor(f.parentTypeName(), f.name())
@@ -677,24 +660,9 @@ public class TypeFetcherGenerator {
                     "Graphitron generator bug (discriminated interface child): " + f.qualifiedName()
                     + " is neither loaded by the store nor refused; the read admission and this"
                     + " dispatch have drifted");
-                case ChildField.BatchedTableInterfaceField f -> {
-                    // The batched twin: the plain batched child's entry point verbatim (the
-                    // source shape is Table, so the key lift is the wrap-driven column
-                    // projection and the prelude is empty) over the launcher's discriminated
-                    // correlated rows method.
-                    var interfaceBatchedRow = launchers.rowFor(f.parentTypeName(), f.name())
-                        .orElseThrow(() -> new IllegalStateException(
-                            "Graphitron generator bug (batched interface child dispatch): coordinate '"
-                            + f.qualifiedName() + "' has no launcher row;"
-                            + " the producer's membership and this dispatch have drifted"));
-                    builder.addMethod(buildBatchedDataFetcher(ctx, f, f.returnType(), f.sourceKey(),
-                        f.lift(), parentTable, resultType, parentSource, outputPackage,
-                        interfaceBatchedRow));
-                    builder.addMethod(no.sikt.graphitron.render.RootLauncherRenderer.render(
-                        interfaceBatchedRow, launchers.carrierDsl(), ctx.connections(), ctx.sessionUnits(),
-                        TenantDslEmitter.resolve(ctx, f, outputPackage).declaration(),
-                        ctx.argPathHelpers()));
-                }
+                case ChildField.BatchedTableInterfaceField f -> throw new IllegalStateException(
+                    "Graphitron generator bug (batched interface child): the store loads no read for "
+                    + f.qualifiedName() + ", where it loads every batched child it accepts and refuses the rest");
                 // ParticipantColumnReferenceField: the participant's own unit projects the value under
                 // its result-key alias; the read of it back is reified by FetcherEmitter.bind into a
                 // named source-only method (wrapped in LightFetcher), collected below. No-op arm here.
@@ -806,89 +774,11 @@ public class TypeFetcherGenerator {
                     namingVocabulary.orderByHelperMethod(typeName, qtif.name()).methodName(),
                     arg, names, tableRef, outputPackage, sortKeys));
                 collectSortKeyMethods(sortKeyMethods, helperOrders(arg), sortKeys);
-            } else if (field instanceof ChildField.BatchedTableInterfaceField btif
-                    && btif.orderBy() instanceof OrderBySpec.Argument arg) {
-                // The batched discriminated child orders the whole batch through the launcher's
-                // Ordering.Helper arm, which calls the same minted ref; emit it here, exactly as
-                // the interface root's arm above does for its own coordinate.
-                var tableRef = btif.returnType().table();
-                var names = GeneratorUtils.ResolvedTableNames.of(tableRef, btif.returnType().returnTypeName(), outputPackage);
-                var sortKeys = sortKeyNames(typeName, btif.name(), outputPackage);
-                builder.addMethod(buildOrderByHelperMethod(
-                    namingVocabulary.orderByHelperMethod(typeName, btif.name()).methodName(),
-                    arg, names, tableRef, outputPackage, sortKeys));
-                collectSortKeyMethods(sortKeyMethods, helperOrders(arg), sortKeys);
-            } else if (field instanceof ChildField.BatchedTableField btf
-                    && !btf.emitsSingleRecordPerKey()
-                    && btf.orderBy() instanceof OrderBySpec.Argument arg) {
-                // Gated on the predicate the launcher itself forks on, not on the wrapper. Every
-                // batched arm whose payload is a list — the connection one and the plain and
-                // lookup-keyed list ones alike — projects the coordinate's ordering into its
-                // command row, and OrderingBlock.declareSortView spells the helper call for both
-                // Ordering arms, so a wrapper gate would leave a batched list carrying an
-                // @orderBy argument calling a method this class never wrote. The
-                // one-record-per-key arm carries no ordering, so it needs no helper, and reading
-                // the same predicate keeps the two sites from disagreeing about which arm it is.
-                var tableRef = btf.returnType().table();
-                var names = GeneratorUtils.ResolvedTableNames.of(tableRef, btf.returnType().returnTypeName(), outputPackage);
-                var sortKeys = sortKeyNames(typeName, btf.name(), outputPackage);
-                builder.addMethod(buildOrderByHelperMethod(
-                    namingVocabulary.orderByHelperMethod(typeName, btf.name()).methodName(),
-                    arg, names, tableRef, outputPackage, sortKeys));
-                collectSortKeyMethods(sortKeyMethods, helperOrders(arg), sortKeys);
             }
         }
 
         for (var sortKey : sortKeyMethods.entrySet()) {
             builder.addMethod(no.sikt.graphitron.render.SortKeyFragments.method(sortKey.getKey(), sortKey.getValue(), outputPackage));
-        }
-
-        // Emit list-shape scatterByIdx helper whenever any plain-list-cardinality Split* or
-        // record-backed batched field is present that the store does not load. Single-cardinality
-        // fields use scatterSingleByIdx; Connection-cardinality fields use scatterConnectionByIdx.
-        boolean hasListSplitField = fields.stream().anyMatch(f ->
-            (f instanceof ChildField.BatchedTableInterfaceField btif
-                && btif.returnType().wrapper() instanceof FieldWrapper.List
-            || f instanceof ChildField.BatchedTableField btf
-                && btf.returnType().wrapper() instanceof FieldWrapper.List)
-                && ctx.childLoads().loadFor(f.parentTypeName(), f.name()).isEmpty());
-        if (hasListSplitField) {
-            builder.addMethod(SplitRowsMethodEmitter.buildScatterByIdxHelper());
-        }
-
-        // Single-cardinality sibling: scatterSingleByIdx returns List<Record> (one slot per key,
-        // null where no match) rather than List<List<Record>>. Gated on the BatchKeyField
-        // capability emitsSingleRecordPerKey, which folds two structurally unrelated triggers
-        // (single-cardinality batched fields, the loadMany accessor-arity dispatch) onto
-        // one uniform answer; any variant whose rows method emits one record per key reaches
-        // this gate by implementing the capability, with no extra disjunct here.
-        boolean hasSingleRecordPerKeyField = fields.stream()
-            .anyMatch(f -> f instanceof BatchKeyField bkf && bkf.emitsSingleRecordPerKey());
-        if (hasSingleRecordPerKeyField) {
-            builder.addMethod(SplitRowsMethodEmitter.buildScatterSingleByIdxHelper());
-        }
-
-        // Connection-cardinality sibling: scatterConnectionByIdx hands each per-parent bucket and
-        // its count slot to the rows method's builder of the field's connection class.
-        boolean hasConnectionSplitField = fields.stream().anyMatch(f ->
-            (f instanceof ChildField.BatchedTableField btf
-                    && btf.returnType().wrapper() instanceof FieldWrapper.Connection
-                || f instanceof ChildField.BatchedTableInterfaceField btif
-                    && btif.returnType().wrapper() instanceof FieldWrapper.Connection)
-                && ctx.childLoads().loadFor(f.parentTypeName(), f.name()).isEmpty());
-        if (hasConnectionSplitField) {
-            builder.addMethod(SplitRowsMethodEmitter.buildScatterConnectionByIdxHelper());
-        }
-
-        // parentKeyCellValue is the RowN-key scalar extraction used by the parent-input VALUES
-        // cells: RowN keys expose their cells only as Fields, so the bind Param's value is
-        // recovered through this per-class helper. Emitted iff any field on this class emits a
-        // Row-keyed parent-input rows method; RecordN-keyed fields read k.valueN() directly.
-        boolean hasRowKeyedParentInput = fields.stream()
-            .filter(f -> ctx.childLoads().loadFor(f.parentTypeName(), f.name()).isEmpty())
-            .anyMatch(TypeFetcherGenerator::emitsRowKeyedParentInputRowsMethod);
-        if (hasRowKeyedParentInput) {
-            builder.addMethod(SplitRowsMethodEmitter.buildParentKeyCellValueHelper());
         }
 
         var typeSpec = builder.build();
@@ -918,22 +808,6 @@ public class TypeFetcherGenerator {
                     + "chose the same name.");
             }
         }
-    }
-
-    /**
-     * Whether this field's emit includes a rows method that materialises its DataLoader keys
-     * into a parent-input {@code VALUES} table from {@code RowN}-shaped keys — the gate for the
-     * per-class {@code parentKeyCellValue} helper (see
-     * {@link SplitRowsMethodEmitter#buildParentKeyCellValueHelper()}). Mirrors the emission
-     * routing above: the four split/record prelude variants always emit the parent-input rows
-     * method. A polymorphic child is loaded by the store, which needs none.
-     */
-    private static boolean emitsRowKeyedParentInputRowsMethod(GraphitronField field) {
-        return switch (field) {
-            case ChildField.BatchedTableField f -> f.sourceKey().wrap() instanceof SourceKey.Wrap.Row;
-            case ChildField.BatchedTableInterfaceField f -> f.sourceKey().wrap() instanceof SourceKey.Wrap.Row;
-            default -> false;
-        };
     }
 
     /** The names a store root read calls by, as the units that render them name them. */
@@ -1551,8 +1425,6 @@ public class TypeFetcherGenerator {
         return builder.build();
     }
 
-
-
     private static CodeBlock buildConditionCall(QueryField.QueryTableField qtf, String srcAlias, String outputPackage) {
         return buildConditionCall(qtf.parentTypeName(), qtf.name(), qtf.filters(), srcAlias, outputPackage);
     }
@@ -1581,7 +1453,6 @@ public class TypeFetcherGenerator {
                     CodeBlock.of("env.getArguments()"), outputPackage))
             .build();
     }
-
 
     /**
      * Adds the fetcher of one {@code @routine}-writing mutation coordinate from the coordinate's
@@ -1666,7 +1537,6 @@ public class TypeFetcherGenerator {
     private static ClassName className(no.sikt.graphitron.command.UnitRef unit) {
         return ClassName.get(unit.packageName(), unit.simpleName());
     }
-
 
     /**
      * Adds {@code field}'s fetcher as the store emits it, where the store owns the field, and says
@@ -2086,180 +1956,12 @@ public class TypeFetcherGenerator {
             .build();
     }
 
-    // -----------------------------------------------------------------------
-    // The batched leaf (BatchedTableField, lookup-keyed or not): one DataLoader-registering
-    // fetcher builder for both source shapes; flat correlated-batch rows methods in
-    // SplitRowsMethodEmitter.
-    // -----------------------------------------------------------------------
-
-    /**
-     * The one batched-field DataFetcher builder: both source shapes of the merged
-     * batched leaves share the framing — loader
-     * registration, batch lambda, dispatch, async wrap/catch tails — and the stored source-shape
-     * fact gates exactly the two facts it owns:
-     *
-     * <ul>
-     *   <li><b>Key lift.</b> A {@link SourceShape#Table} parent holds its own projected table
-     *       row; the key read is the wrap-driven column projection
-     *       ({@link GeneratorUtils#buildKeyExtraction}), with the NULL-FK short-circuit on single
-     *       cardinality (a {@code NULL} FK can never match under ANSI semantics — skip the
-     *       loader round-trip). A {@link SourceShape#Record} parent holds a producer-handed
-     *       backing object; the key read consumes the stored {@link KeyLift}
-     *       ({@link GeneratorUtils#buildRecordParentKeyExtraction}).</li>
-     *   <li><b>Prelude.</b> Only the record arms participate in the Outcome transport, and both
-     *       halves come from the per-type {@link ParentSourceBinding}: under a flipped Outcome
-     *       payload the binding's prelude narrows {@code env.getSource()} to
-     *       {@code Outcome.Success} before touching the loader registry and its source
-     *       expression repoints the key extraction at {@code success.value()}; otherwise the
-     *       prelude short-circuits a null source. The {@code TableRow} arm's
-     *       source is never null mid-query and never Outcome-wrapped: empty prelude.</li>
-     * </ul>
-     *
-     * <p>The loader's per-key value is the row's per-key view
-     * ({@link no.sikt.graphitron.render.BatchedRowsFragments#perKeyValueTypeOf}, whose
-     * {@code List} lift is the launcher's own batch container, so the two ends cannot
-     * disagree). The fetcher's overall result follows the field's GraphQL cardinality
-     * regardless of dispatch, a different axis from the row's per-key shape and deliberately
-     * entry-local; its connection leg reads the same row facts as the per-key view.
-     */
-    private static <T extends ChildField & BatchKeyField> MethodSpec
-            buildBatchedDataFetcher(TypeFetcherEmissionContext ctx, T field,
-                    ReturnTypeRef.TableBoundReturnType returnType,
-                    SourceKey sourceKey, KeyLift lift,
-                    TableRef parentTable,
-                    GraphitronType.ResultType resultType, ParentSourceBinding parentSource,
-                    String outputPackage, no.sikt.graphitron.command.LauncherCommand row) {
-
-        boolean isList = returnType.wrapper().isList();
-        String rowsMethodName = row.unit().methodName();
-
-        TypeName valueType = no.sikt.graphitron.render.BatchedRowsFragments.perKeyValueTypeOf(row, ctx.connections());
-        TypeName resultValueType = row.result() instanceof no.sikt.graphitron.command.ResultShape.Connection conn
-            ? no.sikt.graphitron.emit.ConnectionConstruction.classOf(
-                ClassName.get(conn.helper().packageName(), conn.helper().simpleName()),
-                ctx.connectionAt(row.coordinate().getTypeName(), row.coordinate().getFieldName()))
-            : isList ? ParameterizedTypeName.get(LIST, RECORD) : RECORD;
-
-        TypeName keyType = sourceKey.keyElementType();
-        LoaderRegistration registration = field.loaderRegistration();
-
-        CodeBlock prelude;
-        CodeBlock keyExtraction;
-        var envSource = CodeBlock.of("env.getSource()");
-        var parentRow = TenantDslEmitter.parentRowBinding(ctx, field.name());
-        if (parentRow != null) {
-            // The parent row names the tenant: the key extraction reads every key column into a
-            // local (a null one means the reference points nowhere, so it answers the empty value
-            // without creating a loader or taking a connection), the tenant is declared from the
-            // slot's local, and the loader name partitions on it, so it follows the extraction.
-            if (!(parentSource instanceof ParentSourceBinding.TableRow)) {
-                throw new IllegalStateException(
-                    "Graphitron generator bug (tenant routing): '" + field.parentTypeName() + "."
-                    + field.name() + "' is ParentRowBound but its parent is not a table row");
-            }
-            int slotIndex = sourceKey.columns().indexOf(parentRow.slot().sourceSide());
-            var handDown = TenantDslEmitter.parentRowHandDown(
-                ctx, GeneratorUtils.keyColumnLocal(slotIndex), outputPackage);
-            keyExtraction = CodeBlock.builder()
-                .add(GeneratorUtils.buildKeyExtractionThroughLocals(sourceKey, parentTable,
-                    GeneratorUtils.SOURCE_FROM_ENV, emptyBatchedResult(ctx, row, resultValueType)))
-                .add(handDown.declaration())
-                .build();
-            return DataLoaderFetcherEmitter.buildKeyFirst(
-                field.name(),
-                keyType, valueType, asyncResultType(resultValueType),
-                registration,
-                RowsMethodCall.batchLoaderLambda(rowsMethodName, keyType, registration),
-                CodeBlock.of(""),
-                keyExtraction,
-                asyncWrapTail(resultValueType, outputPackage, handDown.handDown()),
-                dataLoaderSyncCatchBody(resultValueType, outputPackage),
-                TenantDslEmitter.loaderNameDeclaration(ctx, field.name(), "name", outputPackage),
-                ErrorRouterClassGenerator.routerClass(outputPackage));
-        }
-        if (TenantDslEmitter.routesByVoucher(ctx, field.name())) {
-            // The parent entity's voucher routes the field: per parent, the voucher its slot carries is
-            // verified and admitted into its root field's vouched-for set before the load, the loader is
-            // named for that set, and the batch reads on the set's key; a parent carrying none answers null without a loader or a
-            // connection. The admission throws inside the fetcher's guard, so a failed check rejects
-            // the request and a value past the cap fails this field alone, as the dispatch's do.
-            if (!(parentSource instanceof ParentSourceBinding.TableRow)) {
-                throw new IllegalStateException(
-                    "Graphitron generator bug (voucher routing): '" + field.parentTypeName() + "."
-                    + field.name() + "' is routed by its entity's voucher but its parent is not a table row");
-            }
-            keyExtraction = CodeBlock.builder()
-                .add(TenantDslEmitter.voucherAdmission(field.parentTypeName(), outputPackage))
-                .add(isList
-                    ? GeneratorUtils.buildKeyExtraction(sourceKey, parentTable)
-                    : GeneratorUtils.buildKeyExtractionWithNullCheck(sourceKey, parentTable))
-                .build();
-            return DataLoaderFetcherEmitter.buildKeyFirst(
-                field.name(),
-                keyType, valueType, asyncResultType(resultValueType),
-                registration,
-                RowsMethodCall.batchLoaderLambda(rowsMethodName, keyType, registration),
-                CodeBlock.of(""),
-                keyExtraction,
-                asyncWrapTail(resultValueType, outputPackage, TenantDslEmitter.vouchedKeyHandDown(outputPackage)),
-                dataLoaderSyncCatchBody(resultValueType, outputPackage),
-                TenantDslEmitter.vouchedLoaderNameDeclaration(field.parentTypeName(), "name", outputPackage),
-                ErrorRouterClassGenerator.routerClass(outputPackage));
-        }
-        if (parentSource instanceof ParentSourceBinding.TableRow) {
-            prelude = CodeBlock.of("");
-            keyExtraction = isList
-                ? GeneratorUtils.buildKeyExtraction(sourceKey, parentTable)
-                : GeneratorUtils.buildKeyExtractionWithNullCheck(sourceKey, parentTable);
-        } else {
-            // Record arms: the binding's prelude runs ahead of the loader registration (narrowing
-            // Outcome.Success, or short-circuiting a null source) and its source
-            // expression repoints the field's own key extraction — the same backing object the
-            // non-wrapped source would have been (the Success.value() invariant). The escape's
-            // async envelope is the one emptyBatchedResult renders its empty values in.
-            prelude = parentSource.prelude(envSource, field.qualifiedName(),
-                ErrorArmAnswer.of(returnType.wrapper()),
-                new ParentSourceBinding.EscapeForm.Async(resultValueType));
-            keyExtraction = GeneratorUtils.buildRecordParentKeyExtraction(
-                sourceKey, lift, returnType.table(), resultType, parentSource.sourceExpr(envSource));
-        }
-
-        return DataLoaderFetcherEmitter.build(
-            field.name(),
-            keyType, valueType, asyncResultType(resultValueType),
-            registration,
-            RowsMethodCall.batchLoaderLambda(rowsMethodName, keyType, registration),
-            prelude,
-            keyExtraction,
-            asyncWrapTail(resultValueType, outputPackage),
-            dataLoaderSyncCatchBody(resultValueType, outputPackage),
-            TenantDslEmitter.loaderNameDeclaration(ctx, field.name(), "name", outputPackage),
-            ErrorRouterClassGenerator.routerClass(outputPackage));
-    }
-
     /**
      * The completed future a batched fetcher answers when its key cannot match: the field's empty
      * value, read off the launcher row's result shape. {@code null} for a single record, an empty
      * list for a record list, and an empty page for a connection, whose {@code totalCount} is 0: the
      * parent's result set is provably empty, as it is for a parent whose query found nothing.
      */
-    private static CodeBlock emptyBatchedResult(TypeFetcherEmissionContext ctx,
-                                                no.sikt.graphitron.command.LauncherCommand row,
-                                                TypeName resultValueType) {
-        CodeBlock empty = switch (row.result()) {
-            case no.sikt.graphitron.command.ResultShape.SingleRecord ignored -> null;
-            case no.sikt.graphitron.command.ResultShape.RecordList ignored -> CodeBlock.of("$T.of()", LIST);
-            // Only a tenant-routed parent reaches here, its tenant read off the parent row; the empty
-            // page counts 0 without a statement, so it needs no context.
-            case no.sikt.graphitron.command.ResultShape.Connection conn ->
-                no.sikt.graphitron.emit.ConnectionConstruction.empty(
-                    ClassName.get(conn.helper().packageName(), conn.helper().simpleName()),
-                    ctx.connectionAt(row.coordinate().getTypeName(), row.coordinate().getFieldName()));
-        };
-        var form = new ParentSourceBinding.EscapeForm.Async(resultValueType);
-        return empty == null ? form.nullValue() : form.wrap(empty);
-    }
-
     // -----------------------------------------------------------------------
     // GraphitronContext helper
     // -----------------------------------------------------------------------
@@ -2272,10 +1974,6 @@ public class TypeFetcherGenerator {
             .addParameter(ENV, "env")
             .addStatement("return env.getGraphQlContext().get($T.class)", ctxType)
             .build();
-    }
-
-    private static String capitalize(String name) {
-        return name.isEmpty() ? name : Character.toUpperCase(name.charAt(0)) + name.substring(1);
     }
 
     // -----------------------------------------------------------------------
@@ -2304,16 +2002,6 @@ public class TypeFetcherGenerator {
     /** {@code CompletableFuture<DataFetcherResult<P>>}; primitives box. */
     private static TypeName asyncResultType(TypeName valueType) {
         return ParameterizedTypeName.get(COMPLETABLE_FUTURE, syncResultType(valueType));
-    }
-
-    private static ClassName errorRouterClass(String outputPackage) {
-        return ClassName.get(
-            outputPackage + ".schema",
-            no.sikt.graphitron.rewrite.generators.schema.ErrorRouterClassGenerator.CLASS_NAME);
-    }
-
-    private static ClassName errorMappingsClass(String outputPackage) {
-        return ErrorRouterClassGenerator.mappingsClass(outputPackage);
     }
 
     /**
@@ -2349,38 +2037,9 @@ public class TypeFetcherGenerator {
     }
 
     /**
-     * Async tail for fetchers whose body ends with a {@code CompletableFuture<P>} expression
-     * (typically {@code loader.load(key, env)}). Adds {@code .thenApply(...)} to lift the
-     * payload into a {@code DataFetcherResult<P>}, then {@code .exceptionally(...)} to route
-     * any exception that escapes past the synchronous wrapper (DataLoader bookkeeping, etc.),
-     * the disposition {@link #noChannelCatchArm} is for sync fetchers.
-     */
-    private static CodeBlock asyncWrapTail(TypeName valueType, String outputPackage) {
-        return asyncWrapTail(valueType, outputPackage, ConnectionKeyHandDown.none());
-    }
-
-    /**
-     * {@link #asyncWrapTail(TypeName, String)} with {@code handDown} riding the
-     * result, so a fetcher that divined a tenant hands it down to the loaded value's subtree.
-     */
-    private static CodeBlock asyncWrapTail(TypeName valueType, String outputPackage,
-                                           ConnectionKeyHandDown handDown) {
-        return CodeBlock.builder()
-            .add(".thenApply(payload -> $T.<$T>newResult().data(payload)$L.build())\n",
-                DATA_FETCHER_RESULT, boxed(valueType), handDown.builderTail())
-            .add(".exceptionally(t -> ").add(asyncRouterCall(outputPackage, "t")).add(")")
-            .build();
-    }
-
-    /**
      * The ErrorRouter disposition for an async DataLoader-registering fetcher, as a bare expression
-     * over the throwable local named {@code throwableVar}. One definition, shared by both arms that
-     * can route an async fetcher's throw: the {@code .exceptionally(t -> …)}
-     * tail in {@link #asyncWrapTail} (an escaped <em>async</em> throw) and the synchronous
-     * {@code try}/{@code catch (Throwable e)} guard {@link DataLoaderFetcherEmitter} wraps the
-     * key extraction + dispatch in (a throw <em>before</em> loader dispatch, e.g. an
-     * {@code into(...)} / accessor failure during key extraction). Threading the router call rather
-     * than the whole tail keeps the disposition from drifting between the two arms. It redacts
+     * over the throwable local named {@code throwableVar}, for the {@code .exceptionally(t -> …)}
+     * tail that routes an escaped <em>async</em> throw. It redacts
      * via {@code surfaceClientErrorOrRedact}, which walks the cause chain so a DataLoader-wrapped
      * {@code CompletionException} still unwraps to the client-error marker.
      */
@@ -2388,20 +2047,4 @@ public class TypeFetcherGenerator {
         return no.sikt.graphitron.rewrite.generators.schema.ErrorRouterClassGenerator
             .noChannelRouterCall(outputPackage, throwableVar);
     }
-
-    /**
-     * The synchronous {@code catch (Throwable e)} body for a DataLoader-registering fetcher: routes
-     * the pre-dispatch throw through the same {@link #asyncRouterCall} disposition the async
-     * {@code .exceptionally} arm uses, then lifts the resulting {@code DataFetcherResult<P>} into a
-     * completed future so it satisfies the fetcher's {@code CompletableFuture<DataFetcherResult<P>>}
-     * return type, so the sync catch and the async tail cannot disagree on the disposition.
-     */
-    private static CodeBlock dataLoaderSyncCatchBody(TypeName valueType, String outputPackage) {
-        return CodeBlock.builder()
-            .add("return $T.<$T>completedFuture(", COMPLETABLE_FUTURE, syncResultType(valueType))
-            .add(asyncRouterCall(outputPackage, "e"))
-            .add(");\n")
-            .build();
-    }
-
 }

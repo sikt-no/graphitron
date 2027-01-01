@@ -70,11 +70,9 @@ import java.util.Optional;
  * <h2>Load-bearing invariant: one connection per key, one thread per connection</h2>
  * Pinning exactly one connection per distinct key within an operation is safe because generated
  * batch loaders execute SQL synchronously on the dispatch thread
- * ({@code RowsMethodCall.batchLoaderLambda} emits
- * {@code CompletableFuture.completedFuture(rows(keys, dfe))}). That invariant is pinned at its
- * emission site by {@code RowsMethodCallTest}'s synchronous-body assertion; a future "make loaders
- * async" change fails there rather than as a distant execution-tier flake. See that test's javadoc,
- * which links back here.
+ (the frame's loaders, {@link no.sikt.graphitron.emit.FrameEmitter}, return
+ * {@code CompletableFuture.completedFuture(...)} over a call that has already run). A future
+ * "make loaders async" change has to revisit this invariant.
  *
  * <p>In multi-tenant builds the carrier's {@code scatter} helper is the one deliberate exception,
  * and it preserves both halves of the invariant for a revised reason: concurrency is confined to

@@ -16,7 +16,6 @@ import no.sikt.graphitron.command.UnitRef;
 import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.model.jooq.ColumnRef;
-import no.sikt.graphitron.rewrite.model.DeliveryFact;
 import no.sikt.graphitron.rewrite.model.FacetSpec;
 import no.sikt.graphitron.rewrite.model.FieldWrapper;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
@@ -36,19 +35,17 @@ import java.util.Map;
 
 /**
  * Produces the launcher command relation: one {@link LauncherCommand} row per covered
- * coordinate. Membership has one home, {@link #verdictOf(List, DeliveryFact, OutputField)}:
- * anchor-hood (a view over the delivery fact) joined with the members the launch hosts. A
- * select member on a single-table-anchored target (or a pivot member) launches a catalog unit when the
- * coordinate is a root or its delivery is batched. No leaf identity participates in the
+ * coordinate. Membership has one home, {@link #verdictOf(List, OutputField)}: a select member
+ * on a single-table-anchored target launches a catalog unit when the coordinate is a root; a
+ * child is the store's load. No leaf identity participates in the
  * verdict; the payload builders behind each verdict arm keep their sanctioned leaf reads
  * until the dissolution slices move the payloads, guarded by loud membership-drift throws.
  *
  * <p>What replaced the retired leaf-identity membership switches' compile error for an
  * undecided new leaf: a new leaf must declare its member shape (the {@code OperationMembers}
- * crosswalk and declared-shape table are total) and its delivery arm
- * ({@link DeliveryFact#leafDerivedOf} is total), the verdict then derives, and the membership
+ * crosswalk and declared-shape table are total), the verdict then derives, and the membership
  * censuses (the launcher membership fixture, the closure test's covered-set equality, the
- * delivery and member agreement pins) fail on any divergence between the declared facts and
+ * member agreement pins) fail on any divergence between the declared facts and
  * observed minting.
  *
  * <p>The generator's dispatch does not restate this membership: it routes on row presence
@@ -79,9 +76,7 @@ public final class LauncherCommands {
         /** No launcher row: the coordinate rides another statement or has no query of its own. */
         NONE,
         /** A root catalog launch ({@code launcher<Field>}). */
-        ROOT_CATALOG,
-        /** A batched child's catalog re-query ({@code rows<Field>}). */
-        BATCHED_CHILD_CATALOG
+        ROOT_CATALOG
     }
 
     /**
@@ -95,7 +90,7 @@ public final class LauncherCommands {
             return Launch.NONE;
         }
         var coord = FieldCoordinates.coordinates(out.parentTypeName(), out.name());
-        return verdictOf(schema.operationMembersOf(coord), schema.deliveryOf(coord), out);
+        return verdictOf(schema.operationMembersOf(coord), out);
     }
 
     /** Whether {@code field} mints a launcher row: {@link #verdictOf} against {@link Launch#NONE}. */
@@ -105,19 +100,15 @@ public final class LauncherCommands {
 
     /**
      * The verdict from the facts alone, parameterized on its inputs so the schema view and the
-     * schema-free walk read one predicate over two fact sources (the members and delivery
-     * views on a walk-built schema; the leaf projection and crosswalk on a walk-less one).
+     * schema-free walk read one predicate over two fact sources (the members view on a
+     * walk-built schema; the leaf projection on a walk-less one).
      *
      * <p>The rule: a select member on a single-table-anchored target launches a catalog unit
-     * when the coordinate is a root (roots always run their own unit) or its delivery is batched.
-     * A pivot member launches none: inline it is its parent's, and under {@code @splitQuery} the
-     * store loads it. Single-table anchoring is the target-axis fact
-     * {@link TargetShape.Table}: the multi-table polymorphic family carries
-     * {@code Interface} / {@code Union} shapes and its UNION-ALL stage belongs to the
-     * polymorphic-emit family, roots and batched children alike.
+     * when the coordinate is a root. A child launches none: the store loads it. Single-table
+     * anchoring is the target-axis fact {@link TargetShape.Table}: the multi-table polymorphic
+     * family carries {@code Interface} / {@code Union} shapes and is the store's.
      */
-    public static Launch verdictOf(List<OperationMember> members,
-            DeliveryFact delivery, OutputField out) {
+    public static Launch verdictOf(List<OperationMember> members, OutputField out) {
         boolean root = out instanceof RootField;
         TargetShape shape = out.target().shape();
         TargetShape unwrapped = shape instanceof TargetShape.Connection c ? c.inner() : shape;
@@ -125,9 +116,6 @@ public final class LauncherCommands {
             && unwrapped instanceof TargetShape.Table;
         if (anchored && root) {
             return Launch.ROOT_CATALOG;
-        }
-        if (anchored && delivery instanceof DeliveryFact.Batched) {
-            return Launch.BATCHED_CHILD_CATALOG;
         }
         return Launch.NONE;
     }
@@ -139,7 +127,7 @@ public final class LauncherCommands {
     /**
      * The delivery arm each source arm's rows carry, declared beside the dispatch as producer
      * data: the invocation axis is functionally determined by the source arm (the root and
-     * discriminated kinds run direct, the batched children register a DataLoader). Total over
+     * discriminated kinds run direct; a batched child is the store's load). Total over
      * {@link LaunchSource}'s concrete arms; the test tree asserts totality and, at every
      * relation it builds, that each produced row's invocation arm equals the declared arm for
      * its source arm.
@@ -147,9 +135,7 @@ public final class LauncherCommands {
     public static final Map<Class<? extends LaunchSource>, Class<? extends Invocation>> INVOCATION_BY_SOURCE =
         Map.ofEntries(
             Map.entry(LaunchSource.AnchorTable.class, Invocation.Direct.class),
-            Map.entry(LaunchSource.DiscriminatedTable.class, Invocation.Direct.class),
-            Map.entry(LaunchSource.CorrelatedChain.class, Invocation.Batched.class),
-            Map.entry(LaunchSource.DiscriminatedCorrelatedChain.class, Invocation.Batched.class));
+            Map.entry(LaunchSource.DiscriminatedTable.class, Invocation.Direct.class));
 
     /**
      * The launcher relation of a run whose graph {@code store} captured. The rows decide nothing
@@ -162,22 +148,17 @@ public final class LauncherCommands {
     public static LauncherRelation produce(GraphitronSchema schema, ConditionRelation conditions,
             String outputPackage, no.sikt.graphitron.model.read.StoreHandle store) {
         return produce(schema, conditions, outputPackage, store,
-            store == null ? java.util.Map.of() : no.sikt.graphitron.emit.RootQuery.read(store),
-            store == null ? no.sikt.graphitron.emit.ChildLoadQuery.Loads.none()
-                : no.sikt.graphitron.emit.ChildLoadQuery.read(store));
+            store == null ? java.util.Map.of() : no.sikt.graphitron.emit.RootQuery.read(store));
     }
 
     /**
      * {@link #produce(GraphitronSchema, ConditionRelation, String,
      * no.sikt.graphitron.model.read.StoreHandle)} over {@code roots}, the run's one
-     * {@link no.sikt.graphitron.emit.RootQuery#read} answer, which the frame reader is handed too, and
-     * {@code childLoads}, the child connections the store loads, the run's one
-     * {@link no.sikt.graphitron.emit.ChildLoadQuery#read} answer, each launched through no row.
+     * {@link no.sikt.graphitron.emit.RootQuery#read} answer, which the frame reader is handed too.
      */
     public static LauncherRelation produce(GraphitronSchema schema, ConditionRelation conditions,
             String outputPackage, no.sikt.graphitron.model.read.StoreHandle store,
-            java.util.Map<String, no.sikt.graphitron.emit.RootQuery.Result> roots,
-            no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
+            java.util.Map<String, no.sikt.graphitron.emit.RootQuery.Result> roots) {
         var connections = store == null
             ? no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections.empty()
             : no.sikt.graphitron.emit.ConnectionsQuery.byField(store);
@@ -187,11 +168,6 @@ public final class LauncherCommands {
         var facets = store == null
             ? FieldFacets.EMPTY
             : FieldFacets.of(no.sikt.graphitron.emit.FacetsQuery.read(store));
-        // What each batched child's condition method takes, the store's signature its glue is rendered
-        // from; a caller with no store has no condition methods rendered, and so none to call.
-        var batchedGlue = store == null
-            ? java.util.Map.<String, no.sikt.graphitron.emit.RootQuery.Signature>of()
-            : no.sikt.graphitron.emit.BatchedGlueQuery.read(store);
         var rows = new ArrayList<LauncherCommand>();
         for (var type : schema.types().values()) {
             for (var field : schema.fieldsOf(type.name())) {
@@ -205,11 +181,6 @@ public final class LauncherCommands {
                         && no.sikt.graphitron.emit.RootReadEmitter.renders(emitted)) {
                     continue;
                 }
-                // A child connection the store loads is rendered off the store whole and launches through no row.
-                if (verdict == Launch.BATCHED_CHILD_CATALOG
-                        && childLoads.loadFor(type.name(), field.name()).isPresent()) {
-                    continue;
-                }
                 var launcher = switch (verdict) {
                     case NONE -> throw new IllegalStateException("unreachable: NONE is filtered above");
                     case ROOT_CATALOG -> {
@@ -220,8 +191,6 @@ public final class LauncherCommands {
                         }
                         yield rootCatalogRow(schema, field, conditions, units, facets);
                     }
-                    case BATCHED_CHILD_CATALOG -> batchedChildRow(schema, field, units, batchedGlue,
-                        facets);
                 };
                 if (launcher != null) {
                     rows.add(launcher);
@@ -247,8 +216,7 @@ public final class LauncherCommands {
                 nodeFetchers.put(FieldCoordinates.coordinates(node.parentType(), node.fieldName()), node);
             }
         }
-        return new LauncherRelation(rows, carrierDsl, connections, emittedRoots, nodeFetchers,
-            batchedGlue, facets);
+        return new LauncherRelation(rows, carrierDsl, connections, emittedRoots, nodeFetchers, facets);
     }
 
     /**
@@ -355,36 +323,6 @@ public final class LauncherCommands {
     }
 
     /**
-     * The batched child catalog family's payload dispatch, reached only behind a
-     * {@link Launch#BATCHED_CHILD_CATALOG} verdict; same discipline as
-     * {@link #rootCatalogRow}.
-     */
-    private static LauncherCommand batchedChildRow(GraphitronSchema schema, GraphitronField field,
-            GeneratedUnits units,
-            java.util.Map<String, no.sikt.graphitron.emit.RootQuery.Signature> batchedGlue,
-            FieldFacets facets) {
-        return switch (field) {
-            case ChildField.BatchedTableField btf -> {
-                // A child lookup launches through no row; the store loads it.
-                if (keyedLookupOf(schema.operationMembersOf(btf.parentTypeName(), btf.name())) != null) {
-                    yield null;
-                }
-                yield batchedRow(btf, batchedWhereOf(btf.parentTypeName(), btf.name(), batchedGlue, units), units,
-                    facets);
-            }
-            case ChildField.BatchedTableInterfaceField btif -> batchedInterfaceChildRow(btif,
-                schema.joinedTableReprojectionOf(btif.returnType().returnTypeName()),
-                schema::fieldsOf,
-                batchedWhereOf(btif.parentTypeName(), btif.name(), batchedGlue, units), units, facets);
-            default -> throw new IllegalStateException(
-                "Graphitron generator bug (launcher production): coordinate '"
-                + field.qualifiedName() + "' (" + field.getClass().getSimpleName()
-                + ") received a batched child catalog launch verdict but has no payload arm"
-                + " here; the membership predicate and this payload dispatch have drifted");
-        };
-    }
-
-    /**
      * Row production for a schema-free emission context (the unit-tier fetcher assemblies that
      * build model records by hand and never construct a {@link GraphitronSchema}), and for a
      * nesting-reached type's class, whose fields the schema walk of {@link #produce} never visits.
@@ -400,15 +338,14 @@ public final class LauncherCommands {
      * rows are facetless.
      *
      * <p>The walk reads the same membership predicate as the schema path
-     * ({@link #verdictOf(List, DeliveryFact, OutputField)}), sourced from the leaf projection
+     * ({@link #verdictOf(List, OutputField)}), sourced from the leaf projection
      * and the delivery crosswalk (the walk-less fact sources behind the schema views), so the
      * two walks cannot disagree on membership.
      */
     public static LauncherRelation produceWithoutSchema(List<? extends GraphitronField> fields,
             String outputPackage, CarrierDsl carrierDsl) {
         return produceWithoutSchema(fields, outputPackage, carrierDsl,
-            no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections.empty(), java.util.Map.of(),
-            FieldFacets.EMPTY);
+            no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections.empty(), FieldFacets.EMPTY);
     }
 
     /**
@@ -416,16 +353,13 @@ public final class LauncherCommands {
      * whose run does have a store. {@code connections} is the run's own store
      * answer for its connection fields ({@link LauncherRelation#connections()}), carried onto the
      * relation for the renderers; empty for a schema-free assembly, whose connection fields then
-     * fail by name when rendered. {@code batchedGlue} is the run's own store answer for its batched
-     * children's condition methods ({@link LauncherRelation#batchedGlue()}); empty for a schema-free
-     * assembly, which renders no condition methods. {@code facets} is the run's own store answer for
+     * fail by name when rendered. {@code facets} is the run's own store answer for
      * its faceted connections ({@link LauncherRelation#facets()}); empty for a schema-free assembly,
      * whose connections are facetless.
      */
     public static LauncherRelation produceWithoutSchema(List<? extends GraphitronField> fields,
             String outputPackage, CarrierDsl carrierDsl,
             no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections,
-            java.util.Map<String, no.sikt.graphitron.emit.RootQuery.Signature> batchedGlue,
             FieldFacets facets) {
         var units = new GeneratedUnits(outputPackage);
         var rows = new ArrayList<LauncherCommand>();
@@ -445,7 +379,7 @@ public final class LauncherCommands {
             if (!(field instanceof OutputField out)) {
                 continue;
             }
-            var verdict = verdictOf(OperationMembers.membersOf(out), DeliveryFact.leafDerivedOf(out), out);
+            var verdict = verdictOf(OperationMembers.membersOf(out), out);
             if (verdict == Launch.NONE) {
                 continue;
             }
@@ -463,21 +397,6 @@ public final class LauncherCommands {
                 case QueryField.QueryTableInterfaceField qtif ->
                     interfaceRow(qtif, no.sikt.graphitron.rewrite.JoinedTableReprojection.EMPTY,
                         fieldsOfType, glueFromInterfaceFilters(qtif, units), units, facets);
-                case ChildField.BatchedTableField btf -> {
-                    // A child lookup launches through no row; the store loads it.
-                    if (keyedLookupOf(OperationMembers.membersOf(btf)) != null) {
-                        yield null;
-                    }
-                    yield batchedRow(btf, batchedWhereOf(btf.parentTypeName(), btf.name(), batchedGlue, units), units,
-                        facets);
-                }
-                // The residence split is a classified-schema fact, the root interface arm's
-                // fallback: no base slice, no detail fields.
-                case ChildField.BatchedTableInterfaceField btif -> batchedInterfaceChildRow(btif,
-                    no.sikt.graphitron.rewrite.JoinedTableReprojection.EMPTY,
-                    fieldsOfType,
-                    batchedWhereOf(btif.parentTypeName(), btif.name(), batchedGlue, units),
-                    units, facets);
                 default -> throw new IllegalStateException(
                     "Graphitron generator bug (schema-free launcher production): field '"
                     + field.qualifiedName() + "' received a launch verdict but has no"
@@ -489,7 +408,7 @@ public final class LauncherCommands {
             }
         }
         return new LauncherRelation(rows, carrierDsl, connections, java.util.Map.of(), java.util.Map.of(),
-            batchedGlue, facets);
+            facets);
     }
 
     /**
@@ -653,110 +572,6 @@ public final class LauncherCommands {
             });
         }
         return branches;
-    }
-
-    /**
-     * A plain batched child's row: the source arm borrows the coordinate's correlation and hop
-     * chain whole (the same facts the inline child's projection wrap reads), the delivery arm
-     * carries the key and loader facts the entry point's registration reads, and the result
-     * shape follows the per-key cardinality fact. The WHERE handshake is the root family's:
-     * glue copied off the condition relation by coordinate; the per-hop filters ride the source
-     * arm's hops and stay join-path content.
-     */
-    private static LauncherCommand batchedRow(
-            no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField btf,
-            GlueCall where, GeneratedUnits units, FieldFacets facets) {
-        return new LauncherCommand(
-            units.rowsMethod(btf.parentTypeName(), btf.name()),
-            FieldCoordinates.coordinates(btf.parentTypeName(), btf.name()),
-            new LaunchSource.CorrelatedChain(btf.returnType().table(),
-                units.typeClass(btf.returnType().returnTypeName()),
-                btf.joinPath(), btf.parentCorrelation()),
-            where,
-            new Invocation.Batched(btf.sourceKey(), btf.loaderRegistration()),
-            batchedResultOf(btf, units,
-                facetPlanOf(btf.parentTypeName(), btf.name(), facets, where,
-                    btf.returnType().table().primaryKeyColumns(), units)),
-            units.selectionOccurrences());
-    }
-
-    /**
-     * A batched discriminated-interface child's row: the plain batched child's delivery and
-     * topology facts with the root interface arm's source payload dropped in, so the two halves
-     * each have one derivation. The per-tenant partitioning this coordinate needs rides the
-     * loader <em>name</em>, which the entry point derives through the tenancy binding, not this
-     * row.
-     *
-     * <p>The result forks on the coordinate's wrapper through {@link #interfaceChildResultOf}:
-     * the connection shape when the author wrote {@code @asConnection}, the ordered list shape
-     * otherwise. A batched list orders globally and the {@code __idx__} scatter preserves
-     * relative order inside each parent's bucket, so the ordering the unbatched twin applies per
-     * parent survives the loader boundary unchanged; the connection shape re-keys the same
-     * global ordering per parent through its windowed rank.
-     */
-    private static LauncherCommand batchedInterfaceChildRow(
-            no.sikt.graphitron.rewrite.model.ChildField.BatchedTableInterfaceField btif,
-            no.sikt.graphitron.rewrite.JoinedTableReprojection reprojection,
-            java.util.function.Function<String, List<? extends GraphitronField>> fieldsOfType,
-            GlueCall where, GeneratedUnits units, FieldFacets facets) {
-        return new LauncherCommand(
-            units.rowsMethod(btif.parentTypeName(), btif.name()),
-            FieldCoordinates.coordinates(btif.parentTypeName(), btif.name()),
-            new LaunchSource.DiscriminatedCorrelatedChain(
-                new LaunchSource.DiscriminatedTable(btif.returnType().table(),
-                    btif.discriminatorColumn(), btif.knownDiscriminatorValues(),
-                    reprojection.baseSlice(),
-                    discriminatedBranches(btif.participants(),
-                        reprojection, units),
-                    selectionRestriction(btif.participants(), fieldsOfType, units)),
-                btif.joinPath(), btif.parentCorrelation()),
-            where,
-            new Invocation.Batched(btif.sourceKey(), btif.loaderRegistration()),
-            interfaceChildResultOf(btif, units,
-                facetPlanOf(btif.parentTypeName(), btif.name(), facets, where,
-                    btif.returnType().table().primaryKeyColumns(), units)),
-            units.selectionOccurrences());
-    }
-
-    /**
-     * The batched discriminated child's payload shape, forked on the coordinate's wrapper. The
-     * connection arm derives through {@link #connectionShape}, the same home both root arms use,
-     * carrying the facet plan where the connection surfaces facets.
-     */
-    private static ResultShape interfaceChildResultOf(
-            no.sikt.graphitron.rewrite.model.ChildField.BatchedTableInterfaceField btif,
-            GeneratedUnits units, FacetPlan facets) {
-        var ordering = orderingOf(btif.orderBy(), btif.parentTypeName(), btif.name(), units);
-        if (btif.returnType().wrapper() instanceof FieldWrapper.Connection conn) {
-            return connectionShape(conn, ordering, btif.qualifiedName(), facets, units);
-        }
-        return new ResultShape.RecordList(ordering);
-    }
-
-    /**
-     * The batched child's payload shape: the connection wrapper carries the ordering (total
-     * there, validator-enforced), the wrapper's default page size and the connection runtime's
-     * refs and the facet plan where the connection surfaces facets, exactly the root connection's
-     * derivation; otherwise the per-key cardinality fact decides
-     * between the single and list shapes. The list shape carries the coordinate's own ordering,
-     * the same projection the connection arm above performs: how a child's rows are fetched
-     * does not change what the field returns, so a batched list obeys the {@code @defaultOrder}
-     * or {@code @orderBy} its inline twin obeys. The single-record-per-key shape stays
-     * unordered, where "no ordering" is the honest shape for one row.
-     */
-    private static ResultShape batchedResultOf(
-            no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField btf, GeneratedUnits units,
-            FacetPlan facets) {
-        if (btf.returnType().wrapper()
-                instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.Connection conn) {
-            return connectionShape(conn,
-                orderingOf(btf.orderBy(), btf.parentTypeName(), btf.name(), units),
-                btf.qualifiedName(), facets, units);
-        }
-        return btf.emitsSingleRecordPerKey()
-            ? new ResultShape.SingleRecord()
-            : new ResultShape.RecordList(
-                orderingOf(btf.orderBy(), btf.parentTypeName(), btf.name(), units));
     }
 
     /**
@@ -959,7 +774,6 @@ public final class LauncherCommands {
         return switch (verdictOf(schema, field)) {
             case NONE -> List.of();
             case ROOT_CATALOG -> List.of(units.launcherMethod(field.parentTypeName(), field.name()));
-            case BATCHED_CHILD_CATALOG -> List.of(units.rowsMethod(field.parentTypeName(), field.name()));
         };
     }
 
@@ -980,15 +794,6 @@ public final class LauncherCommands {
      * not this field's batch, and keeps the classified call, a probe over a keys-taking field being
      * blocked ({@link no.sikt.graphitron.rewrite.model.Presence}).
      */
-    private static GlueCall batchedWhereOf(String parentTypeName, String fieldName,
-            java.util.Map<String, no.sikt.graphitron.emit.RootQuery.Signature> batchedGlue,
-            GeneratedUnits units) {
-        var signature = batchedGlue.get(parentTypeName + "." + fieldName);
-        return signature == null ? null
-            : new GlueCall(units.conditionMethod(parentTypeName, fieldName), signature.takesContext(),
-                signature.takesSession(), signature.takesKeys());
-    }
-
     private static GlueCall whereOf(String parentTypeName, String fieldName, ConditionRelation conditions) {
         return conditionRowOf(parentTypeName, fieldName, conditions)
             .map(r -> new GlueCall(r.glue(), r.readsRequestContext(), r.readsSession()))

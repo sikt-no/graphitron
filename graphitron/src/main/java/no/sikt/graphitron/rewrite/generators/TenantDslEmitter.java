@@ -32,10 +32,8 @@ import java.util.List;
  *       {@code dslFor}. Within a tenant-homogeneous execution context this is a value hand-down,
  *       not a per-row re-read.</li>
  *   <li>{@link TenantBinding.ParentRowBound}: the parent row names the tenant at the first
- *       hop's slot. The fetcher declares the divined key from the key extraction's local for
- *       that column ({@link #parentRowHandDown}), partitions its loader on it and hands it down;
- *       the rows method re-reads the same column off its batch's environment
- *       ({@link #resolve}), which the partitioned loader makes agree across the batch.</li>
+ *       hop's slot. The store's child load reads the tenant off that column and partitions its
+ *       loader on it.</li>
  *   <li>{@link TenantBinding.Untenanted.GlobalRead}: graphitron's own read of global reference
  *       data; acquires via {@code dslDefault()}, the key whose tenant part is empty, whose pool the
  *       source picks, and deliberately never consults {@code localContext} (a global table under a
@@ -248,89 +246,14 @@ final class TenantDslEmitter {
     }
 
     /**
-     * The fetch-site resolution of a {@link TenantBinding.ParentRowBound} field: declares
-     * {@value #TENANT_KEY_LOCAL} from {@code keyLocal}, the local the key extraction read the
-     * slot's source column into, so the parent row is read once. Hands the key down, which is
-     * what the field's {@link TenantBinding.Inherited} children read.
-     */
-    static Resolution parentRowHandDown(TypeFetcherEmissionContext ctx, String keyLocal,
-                                        String outputPackage) {
-        var scopes = (TenantScopes.Configured) ctx.graphitronSchema().tenantScopes();
-        var keyType = scopes.tenantType().isPrimitive() ? scopes.tenantType().box() : scopes.tenantType();
-        return new Resolution(
-            CodeBlock.builder()
-                .addStatement("$T $L = $T.divinedTenant($L)", keyType, TENANT_KEY_LOCAL,
-                    ownedConnectionsClass(outputPackage), keyLocal)
-                .build(),
-            divinedHandDown(ownedConnectionsClass(outputPackage)));
-    }
-
-    /**
-     * Only a batched {@code @table} child carries {@link TenantBinding.ParentRowBound}, and its
-     * fetcher and rows method go through {@link #parentRowHandDown} and {@link #resolve}; any
-     * other site reaching the arm is a generator bug.
+     * Only a batched {@code @table} child carries {@link TenantBinding.ParentRowBound}, and the
+     * store loads it; any site of the walk reaching the arm is a generator bug.
      */
     private static IllegalStateException parentRowUnreachable(TypeFetcherEmissionContext ctx, String fieldName) {
         return new IllegalStateException(
             "Field '" + ctx.parentTypeName() + "." + fieldName + "' classified as tenant "
                 + "ParentRowBound reached a DSL site other than the batched table fetcher and its "
                 + "rows method; only a batched @table child carries the arm.");
-    }
-
-    /**
-     * The DataLoader-name declaration for a batched field's registration site. The name is the
-     * response path plus the declaring object type, so the same field name on two participants of
-     * one polymorphic field gets one loader per participant (each participant's rows method joins
-     * its own table). The parent type is a constant at the emission site; a context without one
-     * is a generator bug and fails loudly. Single-tenant builds and schema-free contexts emit the
-     * inline path join. Multi-tenant builds route
-     * the recipe through the generated carrier's single naming seam: {@link TenantBinding.Inherited} fields read the
-     * tenant-partitioned name (the handed-down tenant joins the path as an opaque segment, so
-     * every loader batch is tenant-homogeneous and its captured environment routes the right
-     * source), {@link TenantBinding.ParentRowBound} fields the same name over the tenant their
-     * parent row names, every other arm the bare path name.
-     */
-    static CodeBlock loaderNameDeclaration(TypeFetcherEmissionContext ctx, String fieldName,
-                                           String localName, String outputPackage) {
-        String parentType = java.util.Objects.requireNonNull(ctx.parentTypeName(),
-            () -> "DataLoader name for field '" + fieldName + "' needs the declaring parent type");
-        TenantBinding binding = routes(ctx) ? requireBinding(ctx, fieldName) : null;
-        if (binding == null && readsHandedDownKey(ctx)) {
-            // One loader per key the parents were read on, so each batch is one key's.
-            return CodeBlock.builder()
-                .addStatement("$T $L = $T.handedDownLoaderName(env, $S)",
-                    String.class, localName, ownedConnectionsClass(outputPackage), parentType)
-                .build();
-        }
-        if (binding == null) {
-            return CodeBlock.builder()
-                .addStatement("$T $L = $T.join($S, env.getExecutionStepInfo().getPath().getKeysOnly()) + $S",
-                    String.class, localName, String.class, "/", "@" + parentType)
-                .build();
-        }
-        var ownedConnections = ownedConnectionsClass(outputPackage);
-        var tenantPartitioned = CodeBlock.builder()
-            .addStatement("$T $L = $T.tenantLoaderName(env, $S)", String.class, localName, ownedConnections, parentType)
-            .build();
-        var barePath = CodeBlock.builder()
-            .addStatement("$T $L = $T.loaderName(env, $S)", String.class, localName, ownedConnections, parentType)
-            .build();
-        return switch (binding) {
-            case TenantBinding.Inherited ignored -> tenantPartitioned;
-            // The tenant is the parent row's value, declared by the key extraction ahead of the
-            // name (the fetcher's key-first framing), so each loader batch is one tenant's.
-            case TenantBinding.ParentRowBound ignored -> CodeBlock.builder()
-                .addStatement("$T $L = $T.tenantLoaderName(env, $S, $L)",
-                    String.class, localName, ownedConnections, parentType, TENANT_KEY_LOCAL)
-                .build();
-            // A fanned field is the store's frame's, which names its own loader.
-            case TenantBinding.FanOut ignored -> throw new IllegalStateException(
-                "Field '" + ctx.parentTypeName() + "." + fieldName + "' classified as tenant "
-                    + "FanOut reached the walk's loader name; the store's frame reads a fanned field.");
-            case TenantBinding.ArgumentBound ignored -> barePath;
-            case TenantBinding.EntityRepBound ignored -> barePath;
-            case TenantBinding.Untenanted ignored -> barePath;
-        };
     }
 
     /**
@@ -408,78 +331,13 @@ final class TenantDslEmitter {
                 .build());
     }
 
-    /**
-     * Whether the store routes {@code fieldName} of the context's type by the voucher its parent entity
-     * was handed ({@link ConnectionKeyShape#vouchedRoute}): its fetcher admits the voucher and its rows
-     * method reads on the vouched key ({@link #vouchedRead}) rather than the key its parent was read on.
-     */
-    static boolean routesByVoucher(TypeFetcherEmissionContext ctx, String fieldName) {
-        return ctx.parentTypeName() != null
-            && ctx.connectionKeyShape().vouchedRoute(ctx.parentTypeName() + "." + fieldName);
-    }
-
-    /**
-     * The rows-method read of a field the voucher routes: the vouched-for set the batch's loader is named
-     * for, which every parent of the batch admitted into from its fetcher, closed into its vouched key and
-     * acquired on. The batch is handed its first key's environment, whose admission names the set.
-     */
-    static CodeBlock vouchedRead(String outputPackage) {
-        var ownedConnections = ownedConnectionsClass(outputPackage);
-        return CodeBlock.builder()
-            .addStatement("$T dsl = $T.dslFor(env, $T.of(env).closeVouchedAdmittedBy(env))",
-                DSL_CONTEXT, ownedConnections, ownedConnections)
-            .build();
-    }
-
-    /**
-     * The voucher step a fetcher of a field the voucher routes runs per parent, ahead of its key
-     * extraction: the voucher the entity dispatch carried onto the slot of {@code parentTypeName}'s row,
-     * none answering {@code null} without a loader or a connection, otherwise admitted through the
-     * dispatch's shared admission, which throws on a failed check or a value past the cap and answers
-     * the set the value joined, held in {@value #VOUCHED_SET_LOCAL}: the loader is named for it
-     * ({@link #vouchedLoaderNameDeclaration}) and its key handed down ({@link #vouchedKeyHandDown}).
-     */
-    static CodeBlock voucherAdmission(String parentTypeName, String outputPackage) {
-        var ownedConnections = ownedConnectionsClass(outputPackage);
-        var dispatch = ClassName.get(outputPackage + ".util",
-            no.sikt.graphitron.rewrite.generators.util.EntityFetcherDispatchClassGenerator.CLASS_NAME);
-        return CodeBlock.builder()
-            .addStatement("Object voucher = $T.voucherHandedDown(env)", ownedConnections)
-            .beginControlFlow("if (voucher == null)")
-            .addStatement("return $T.completedFuture(null)", ClassName.get("java.util.concurrent", "CompletableFuture"))
-            .endControlFlow()
-            .addStatement("$T $L = $T.$L(env, voucher)",
-                com.palantir.javapoet.ParameterizedTypeName.get(ownedConnections.nestedClass(
-                    no.sikt.graphitron.rewrite.generators.util.ConnectionRuntimeClassGenerator.VOUCHED_SET_CLASS_NAME),
-                    no.sikt.graphitron.emit.ConnectionKeyShape.rowClassName(outputPackage, parentTypeName)),
-                VOUCHED_SET_LOCAL, dispatch,
-                no.sikt.graphitron.rewrite.generators.util.EntityFetcherDispatchClassGenerator
-                    .admitVoucherMethodName(parentTypeName))
-            .build();
-    }
-
-    /**
-     * The loader name of a field the voucher routes: one loader per vouched-for set, so a batch never
-     * mixes parents of two sets, which read on two keys.
-     */
-    static CodeBlock vouchedLoaderNameDeclaration(String parentTypeName, String localName, String outputPackage) {
-        return CodeBlock.builder()
-            .addStatement("$T $L = $T.vouchedLoaderName(env, $S, $L)", String.class, localName,
-                ownedConnectionsClass(outputPackage), parentTypeName, VOUCHED_SET_LOCAL)
-            .build();
-    }
-
     /** The local a routed field's fetcher holds the vouched-for set its parent's value joined in. */
     static final String VOUCHED_SET_LOCAL = "vouchedSet";
 
     /**
      * The hand-down of a field the voucher routes: the vouched key its batch read on, the key of the set
-     * {@link #voucherAdmission} took.
+     * the voucher admitted.
      */
-    static ConnectionKeyHandDown vouchedKeyHandDown(String outputPackage) {
-        return ConnectionKeyHandDown.ofVouchedSet(VOUCHED_SET_LOCAL);
-    }
-
     private static Resolution inheritedRead(ClassName ownedConnections) {
         return new Resolution(
             CodeBlock.builder()

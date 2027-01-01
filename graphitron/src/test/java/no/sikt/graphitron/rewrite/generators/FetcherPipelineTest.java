@@ -90,25 +90,6 @@ class FetcherPipelineTest {
             }
             """;
 
-    @Test
-    void recordTableField_onRecordType_hasAsyncDataFetcher() {
-        var fetchers = findSpec("FilmDetailsFetchers", RECORD_TABLE_SDL);
-        assertThat(fetchers.methodSpecs()).extracting(MethodSpec::name).contains("language");
-    }
-
-    @Test
-    void recordTableField_onRecordType_asyncDataFetcherReturnsCompletableFuture() {
-        var fetchers = findSpec("FilmDetailsFetchers", RECORD_TABLE_SDL);
-        assertThat(method(fetchers, "language").returnType().toString())
-            .isEqualTo("java.util.concurrent.CompletableFuture<graphql.execution.DataFetcherResult<org.jooq.Record>>");
-    }
-
-    @Test
-    void recordTableField_onRecordType_hasRowsMethod() {
-        var fetchers = findSpec("FilmDetailsFetchers", RECORD_TABLE_SDL);
-        assertThat(fetchers.methodSpecs()).extracting(MethodSpec::name).contains("rowsLanguage");
-    }
-
     // ===== try/catch wrapper: end-to-end SDL exercising the dispatch arm =====
 
     private static final String SAK_DISPATCH_SDL = """
@@ -171,46 +152,6 @@ class FetcherPipelineTest {
     }
 
     // ===== @splitQuery fields =====
-
-    @Test
-    void splitQueryField_asyncDataFetcherIsInParentTypeFetchersClass() {
-        var languageFetchers = findSpec("LanguageFetchers", """
-            type Language @table(name: "language") { languageId: Int @field(name: "language_id") }
-            type Film @table(name: "film") { title: String }
-            type Query { language: Language }
-            extend type Language {
-                films: [Film!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
-            }
-            """);
-        assertThat(languageFetchers.methodSpecs()).extracting(MethodSpec::name).contains("films");
-    }
-
-    @Test
-    void splitQueryField_asyncDataFetcherReturnsCompletableFuture() {
-        var languageFetchers = findSpec("LanguageFetchers", """
-            type Language @table(name: "language") { languageId: Int @field(name: "language_id") }
-            type Film @table(name: "film") { title: String }
-            type Query { language: Language }
-            extend type Language {
-                films: [Film!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
-            }
-            """);
-        assertThat(method(languageFetchers, "films").returnType().toString())
-            .isEqualTo("java.util.concurrent.CompletableFuture<graphql.execution.DataFetcherResult<java.util.List<org.jooq.Record>>>");
-    }
-
-    @Test
-    void splitQueryField_rowsMethodIsInParentTypeFetchersClass() {
-        var languageFetchers = findSpec("LanguageFetchers", """
-            type Language @table(name: "language") { languageId: Int @field(name: "language_id") }
-            type Film @table(name: "film") { title: String }
-            type Query { language: Language }
-            extend type Language {
-                films: [Film!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
-            }
-            """);
-        assertThat(languageFetchers.methodSpecs()).extracting(MethodSpec::name).contains("rowsFilms");
-    }
 
     // ===== @service fields =====
 

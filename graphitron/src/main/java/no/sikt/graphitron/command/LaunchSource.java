@@ -1,7 +1,6 @@
 package no.sikt.graphitron.command;
 
 import no.sikt.graphitron.model.jooq.ColumnRef;
-import no.sikt.graphitron.rewrite.model.JoinStep;
 import no.sikt.graphitron.rewrite.model.ParticipantRef;
 import no.sikt.graphitron.model.jooq.TableRef;
 
@@ -25,104 +24,6 @@ public sealed interface LaunchSource {
         public AnchorTable {
             Objects.requireNonNull(table, "table");
             Objects.requireNonNull(projection, "projection");
-        }
-    }
-
-    /**
-     * The correlated-chain capability shared by the batched child arms: the terminal
-     * {@link #table}, the hop chain and the step-0 {@link #correlation}. Exactly the topology
-     * the batched renderer's prelude, parent-input attach and WHERE fold read; the arms fork
-     * only where the SQL genuinely differs (the discriminated arm's participant-driven select
-     * list).
-     *
-     * <p>The select list is deliberately <em>not</em> on this capability. One arm projects one
-     * unit's {@code $project} and declares it as a component; the discriminated arm has no
-     * single projection unit at all (the same fact {@link DiscriminatedTable} states), so a
-     * {@code projection()} member here would have no answer on it.
-     */
-    sealed interface Correlated extends LaunchSource
-            permits Correlated.Projected, DiscriminatedCorrelatedChain {
-        TableRef table();
-
-        List<JoinStep> joinPath();
-
-        no.sikt.graphitron.rewrite.model.ParentCorrelation correlation();
-
-        /**
-         * The restriction the statement puts on its target, present for a target lift only; the
-         * rule is {@link no.sikt.graphitron.rewrite.model.KeyRestriction#of}, read off this
-         * chain's {@link #correlation()} and {@link #joinPath()}.
-         */
-        default java.util.Optional<no.sikt.graphitron.rewrite.model.KeyRestriction> keyRestriction() {
-            return no.sikt.graphitron.rewrite.model.KeyRestriction.of(correlation(), joinPath());
-        }
-
-        /**
-         * The correlated arm whose select list is one unit's {@code $project} over the
-         * terminal alias. The intermediate seal is what keeps {@link #projection()} total where
-         * it is declared instead of unanswerable on the discriminated sibling.
-         */
-        sealed interface Projected extends Correlated
-                permits CorrelatedChain {
-            UnitRef projection();
-        }
-    }
-
-    /**
-     * A batched child's sourcing: the composition anchors on the parent-input VALUES derived
-     * table (the batch keys, built by the delivery arm's key facts), attaches the chain's first
-     * hop per {@link #correlation}'s arm, joins the remaining {@link #joinPath} hops forward,
-     * and projects the <em>terminal</em> table through {@link #projection}'s {@code $project}.
-     * The correlation and the hop list are borrowed whole (the correlation's four arms decide
-     * the step-0 attach and the parent-side columns; each hop's {@code On} decides its own
-     * join form), so the renderer reads the same facts the inline child's projection wrap
-     * reads, one derivation per fact.
-     */
-    record CorrelatedChain(TableRef table, UnitRef projection, List<JoinStep> joinPath,
-            no.sikt.graphitron.rewrite.model.ParentCorrelation correlation)
-            implements Correlated.Projected {
-        public CorrelatedChain {
-            Objects.requireNonNull(table, "table");
-            Objects.requireNonNull(projection, "projection");
-            joinPath = List.copyOf(joinPath);
-            Objects.requireNonNull(correlation, "correlation");
-        }
-    }
-
-    /**
-     * A batched child returning a single-table discriminated interface: {@link CorrelatedChain}'s
-     * topology (the parent-input VALUES anchor, the step-0 attach, the forward hops) with the
-     * {@link #discriminated} arm's participant-driven select list in place of one unit's
-     * {@code $project}, borrowed whole. The two
-     * halves are orthogonal, which is why the arm composes rather than duplicates: the batch
-     * grain never reaches the select list (every participant scalar rides it as a capped
-     * correlated subselect against the base row, every join it emits is the joined-detail
-     * 1:0..1 hop), and the discriminator restriction never reaches the topology.
-     *
-     * <p>{@link #table()} answers the discriminated base table, the terminal the chain's single
-     * FK hop lands on and the local the assembly addresses.
-     */
-    record DiscriminatedCorrelatedChain(DiscriminatedTable discriminated, List<JoinStep> joinPath,
-            no.sikt.graphitron.rewrite.model.ParentCorrelation correlation) implements Correlated {
-        public DiscriminatedCorrelatedChain {
-            Objects.requireNonNull(discriminated, "discriminated");
-            joinPath = List.copyOf(joinPath);
-            Objects.requireNonNull(correlation, "correlation");
-        }
-
-        @Override
-        public TableRef table() {
-            return discriminated().table();
-        }
-
-        /**
-         * None: the child returns a single-table interface or union, whose batch the store keys as
-         * a source lift (it states a need per member type, and a target lift admits one return
-         * type), so the statement agrees with the store whatever the hop.
-         */
-        @Override
-        public java.util.Optional<no.sikt.graphitron.rewrite.model.KeyRestriction> keyRestriction() {
-            return java.util.Optional.empty();
         }
     }
 

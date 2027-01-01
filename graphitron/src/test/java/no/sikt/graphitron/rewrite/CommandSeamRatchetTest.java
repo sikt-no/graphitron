@@ -134,9 +134,12 @@ class CommandSeamRatchetTest {
      * Lowered 49 to 48 when an {@code @error} type's fields came to be read from the store: the schema
      * class generator's filter on the classified type went.
      * Lowered 48 to 29 when every field read off what its parent holds came to be read from the store:
-     * the fetcher emitter's and the registrations emitter's record-read arms went.
+     * the fetcher emitter's and the registrations emitter's record-read arms went. Lowered 29 to 20
+     * when every batched child came to be loaded by the store: the fetcher generator's order-helper
+     * and scatter-helper gates over the batched children and the key-extraction and loader helpers
+     * behind them went.
      */
-    private static final int GENERATOR_LEAF_INSTANCEOF_SITES = 29;
+    private static final int GENERATOR_LEAF_INSTANCEOF_SITES = 20;
 
     /**
      * {@code case} patterns in {@code generators/} naming a leaf of the seven hierarchies.
@@ -199,8 +202,10 @@ class CommandSeamRatchetTest {
      * leaf's row-keyed parent-input arm went.
      * Lowered 33 to 31 when every field read off what its parent holds came to be read from the store:
      * the record-read leaves' two fetcher dispatch arms went.
+     * Lowered 31 to 29 when every batched child came to be loaded by the store: the two batched
+     * leaves' row-keyed parent-input arms went.
      */
-    private static final int GENERATOR_LEAF_CASE_PATTERNS = 31;
+    private static final int GENERATOR_LEAF_CASE_PATTERNS = 29;
 
     /**
      * Leaf references ({@code instanceof} plus {@code case}) inside {@code plan/}: the relocation
@@ -375,9 +380,10 @@ class CommandSeamRatchetTest {
      * Lowered 59 to 57 (2026-12-31) when the store took the @splitQuery @pivot: the launcher's two
      * batched pivot arms went.
      * Lowered 57 to 55 when the same reads came from the store: the fetcher edge producer's two
-     * record-read arms went.
+     * record-read arms went. Lowered 55 to 51 when every batched child came to be loaded by the
+     * store: the launcher producers' batched arms went.
      */
-    private static final int PLAN_LEAF_REFERENCES = 55;
+    private static final int PLAN_LEAF_REFERENCES = 51;
 
     /**
      * The seven sealed hierarchies whose leaf names count as emit dispatch. This is the wide

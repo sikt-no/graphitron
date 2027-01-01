@@ -2169,7 +2169,6 @@ class GraphitronSchemaBuilderTest {
                 var f = (BatchedTableField) schema.field("FilmDetails", "language");
                 assertThat(f.returnType().wrapper()).isInstanceOf(no.sikt.graphitron.rewrite.model.FieldWrapper.Single.class);
                 assertThat(f.lift()).isInstanceOf(KeyLift.FkColumns.class);
-                assertThat(f.emitsSingleRecordPerKey()).isTrue();
             }) {
             @Override public Set<Class<?>> variants() { return Set.of(BatchedTableField.class); }
         },

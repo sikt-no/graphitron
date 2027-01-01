@@ -52,8 +52,7 @@ class BatchedTableFieldValidationTest {
     private static final LoaderRegistration T_LR_SINGLE = TestFixtures.loaderRegistration(T_RT_SINGLE, false, false);
     private static final LoaderRegistration T_LR_CONN = TestFixtures.loaderRegistration(T_RT_CONN, false, false);
 
-    // The @splitQuery + condition-join shape now classifies and emits a real
-    // correlated SELECT via SplitRowsMethodEmitter; the validator no longer surfaces a
+    // The @splitQuery + condition-join shape classifies, so the validator no longer surfaces a
     // deferred-rejection for it.
 
     private static final List<JoinStep> T_FK_PATH = List.of(TestFixtures.fkJoin(

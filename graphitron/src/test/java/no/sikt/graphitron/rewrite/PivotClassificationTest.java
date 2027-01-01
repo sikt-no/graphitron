@@ -95,7 +95,6 @@ class PivotClassificationTest {
         assertThat(bpf.sourceKey().columns()).extracting(c -> c.sqlName()).containsExactly("film_id");
         assertThat(bpf.lift()).isInstanceOf(KeyLift.FkColumns.class);
         assertThat(bpf.loaderRegistration().dispatch()).isEqualTo(LoaderRegistration.Dispatch.LOAD_ONE);
-        assertThat(bpf.emitsSingleRecordPerKey()).isTrue();
         assertThat(bpf.pivot().tokenBySlot())
             .containsExactlyInAnyOrderEntriesOf(Map.of("nob", "nob", "nno", "nno"));
     }

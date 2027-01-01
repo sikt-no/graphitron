@@ -984,9 +984,6 @@ public final class PlanCompileGraph {
         private void addSourceEdges(UnitRef owner, LaunchSource source) {
             switch (source) {
                 case LaunchSource.AnchorTable anchor -> precise(owner, anchor.projection());
-                case LaunchSource.CorrelatedChain chain -> precise(owner, chain.projection());
-                case LaunchSource.DiscriminatedCorrelatedChain chain ->
-                    addDiscriminatedEdges(owner, chain.discriminated());
                 case LaunchSource.DiscriminatedTable discriminated ->
                     addDiscriminatedEdges(owner, discriminated);
             }

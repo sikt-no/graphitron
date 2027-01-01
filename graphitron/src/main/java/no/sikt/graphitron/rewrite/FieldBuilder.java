@@ -3681,7 +3681,7 @@ class FieldBuilder {
     private sealed interface RecordParentSourceResolution {
         /**
          * {@code joinPath} is the FK-derived original path on the FK arm; on the auto-derived
-         * accessor arm it is replaced with {@code [liftedHop]} so {@link SplitRowsMethodEmitter}'s prelude reads the
+         * accessor arm it is replaced with {@code [liftedHop]}, so a reader reads the
          * target-side columns through {@link no.sikt.graphitron.rewrite.model.HasSlots} uniformly.
          */
         record Resolved(SourceKey sourceKey, KeyLift lift, LoaderRegistration loaderRegistration,

@@ -105,9 +105,9 @@ class BatchedGlueKeysTest {
             .filter(f -> f.name().equals("categoryCounts")).findFirst().orElseThrow();
         List<GraphitronField> nested = List.copyOf(nesting.nestedFields());
         var reached = LauncherCommands.produceWithoutSchema(nested, DEFAULT_OUTPUT_PACKAGE,
-            CarrierDsl.ENV_ACQUIRED, launchers.connections(), launchers.batchedGlue(), launchers.facets());
-        var where = row(reached, "ActorCategoryCounts", "counts").where();
-        assertThat(where).isNotNull();
-        assertThat(where.takesKeys()).isTrue();
+            CarrierDsl.ENV_ACQUIRED, launchers.connections(), launchers.facets());
+        assertThat(reached.rowFor("ActorCategoryCounts", "counts")).isEmpty();
+        assertThat(loads.loadFor("ActorCategoryCounts", "counts").orElseThrow().page().condition())
+            .isEqualTo(new RootQuery.Signature(false, false, true));
     }
 }

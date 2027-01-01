@@ -458,7 +458,7 @@ public class GraphQLRewriteGenerator {
             EmitPlan.produce(schema, federationLink, bundle.usesOneOf(), outputPackage,
                 store, FetcherOwnership.of(services, constructs, childLoads,
                     no.sikt.graphitron.emit.HeldReadQuery.read(store),
-                    no.sikt.graphitron.emit.NestingFetchers.none(), participantRoots), childLoads), warnings);
+                    no.sikt.graphitron.emit.NestingFetchers.none(), participantRoots)), warnings);
     }
 
     private GraphIdentity graphIdentity() {

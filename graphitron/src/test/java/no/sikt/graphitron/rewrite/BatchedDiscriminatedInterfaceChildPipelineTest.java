@@ -102,13 +102,11 @@ class BatchedDiscriminatedInterfaceChildPipelineTest {
 
     /**
      * The connection cardinality rides the same batched fork: {@code Connection.isList()} is
-     * true, so the classifier mints the same leaf with the same key facts, and the producer's
-     * result shape is where the wrapper forks — the launcher row carries the connection payload
-     * (ordering, page size, runtime refs) instead of the list shape. The facet plan is null at
-     * both ends; an interface-element carrier is rejected at the SDL boundary.
+     * true, so the classifier mints the same leaf with the same key facts. The store loads it, so
+     * it launches through no row.
      */
     @Test
-    void connectionCardinality_sameBatchedLeaf_launcherRowCarriesTheConnectionShape() {
+    void connectionCardinality_sameBatchedLeaf_launchesThroughNoRow() {
         var schema = TestSchemaHelper.buildSchema(SDL);
         var field = (ChildField.BatchedTableInterfaceField) schema.field("Film", "contentsConnection");
         assertThat(field.sourceKey().columns())
@@ -117,15 +115,9 @@ class BatchedDiscriminatedInterfaceChildPipelineTest {
 
         var conditions = no.sikt.graphitron.plan.ConditionCommands.produce(
             schema, no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_OUTPUT_PACKAGE);
-        var row = no.sikt.graphitron.plan.LauncherCommands.produce(
+        assertThat(no.sikt.graphitron.plan.LauncherCommands.produce(
                 schema, conditions, no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_OUTPUT_PACKAGE, null)
-            .rowFor("Film", "contentsConnection").orElseThrow();
-        assertThat(row.source())
-            .isInstanceOf(no.sikt.graphitron.command.LaunchSource.DiscriminatedCorrelatedChain.class);
-        var connection = (no.sikt.graphitron.command.ResultShape.Connection) row.result();
-        assertThat(connection.ordering()).isNotNull();
-        assertThat(connection.defaultPageSize()).isPositive();
-        assertThat(connection.facets()).isNull();
+            .rowFor("Film", "contentsConnection")).isEmpty();
     }
 
     /**
