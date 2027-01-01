@@ -1,7 +1,7 @@
 ---
 id: R1308
 title: "A session asks who writes and reads a relation or a column of the fact store, instead of grepping for its name"
-status: In Progress
+status: In Review
 bucket: dx
 priority: 6
 theme: tooling
@@ -48,6 +48,16 @@ The skill `.claude/skills/relation-lookup/SKILL.md`, in full apart from its fron
 > To see what follows from a rule, open it and its stage's class, and ask about the relation it writes. To see what follows from a view, ask about the view's own column.
 
 Its description tells an agent to use it before changing a relation, a column or a rule file, and instead of grepping for the name. The skill `adding-a-relation` gains one line pointing to it.
+
+## Shipped
+
+Shipped at `24997cffa`.
+
+- **The goal.** The skill's command answers for `graphitron_occurrence_binding.kind` in 6 to 9 s, Maven's start included: 10 rules, 14 Java classes, and 18 keys and checks. The full test reactor was green before a last rebase; the incoming R876 change touches rule files and the argument resolver, and graphitron-model's gates, guards and this item's tests were run again on the rebased tree.
+- **One departure from the signed-off plan.** The plan renamed the asked column in the store, and dropped and created views again to do the same for theirs. Instead a view of the relation's name, without the column, stands in a schema the session looks in first. Over all 3,342 columns of tables that a rule reads, 18,971 readings, the two name the same rules for every column. It alters no relation, treats views as tables, and ends one wrong answer the plan accepted: a rule that reads the column only through a view was to be listed as possible, and is now not listed. The sections Implementation and Tests describe what was built.
+- **The answer says what it cannot see,** in its last lines: names held in strings, test sources, a column read only as part of `*`, and what reads it through another view. `fact-model.adoc` promises this, and the plan had it in the skill alone.
+
+The architect was consulted before review, found the departure sound, and raised the missing last lines, the question to ask next of a view, and plan prose that described the rename. All taken.
 
 ## What was tried
 
