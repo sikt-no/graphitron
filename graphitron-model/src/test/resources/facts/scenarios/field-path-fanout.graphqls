@@ -6,6 +6,8 @@
 # What a fanning intermediate is worded as a finding for is a list field only: Film.creditOne reads
 # one row over the same steps as Film.credits, and Query.filmsInStore filters by a path through
 # inventory, which repeats a film per copy, as a semi-join that matches each film once.
+# Film.creditsById takes the same steps as Film.credits narrowed by @lookupKey: its keys identify
+# the actor and its path is read as a filter, so it answers each key's row once and draws none.
 
 type Film @table(name: "film") {
   title: String
@@ -16,6 +18,12 @@ type Film @table(name: "film") {
   ])
   # film_actor_credit carries lang_code in its key, which neither step binds.
   credits: [Actor] @reference(path: [
+    {key: "film_actor_film_id_fkey"},
+    {key: "film_actor_credit_pair_fkey"},
+    {key: "film_actor_credit_actor_id_fkey"}
+  ])
+  # The steps credits fans out through, narrowed by a key identifying the actor.
+  creditsById(actor_id: [Int!] @lookupKey): [Actor] @reference(path: [
     {key: "film_actor_film_id_fkey"},
     {key: "film_actor_credit_pair_fkey"},
     {key: "film_actor_credit_actor_id_fkey"}
@@ -102,6 +110,9 @@ extend schema @expectEquals(relation: "graphitron_join_path_step", rows: """
   Film.credits,            Actor,       0,        film,              film_actor,        0
   Film.credits,            Actor,       1,        film_actor,        film_actor_credit, 1
   Film.credits,            Actor,       2,        film_actor_credit, actor,             2
+  Film.creditsById,        Actor,       0,        film,              film_actor,        0
+  Film.creditsById,        Actor,       1,        film_actor,        film_actor_credit, 1
+  Film.creditsById,        Actor,       2,        film_actor_credit, actor,             2
   Film.creditOne,          Actor,       0,        film,              film_actor,        0
   Film.creditOne,          Actor,       1,        film_actor,        film_actor_credit, 1
   Film.creditOne,          Actor,       2,        film_actor_credit, actor,             2

@@ -29,9 +29,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * {@link LookupKeyset#scatter}, compiled as a consumer compiles it and run over rows built by hand: each
  * row placed at the index it carries under the keyset's label, a slot no row reached left {@code null},
- * one row met at its slot again, as a path fanning out reaches it, placed once, and a different row at
- * one slot failing the field, which the build's refusal of a key reaching several rows leaves no lookup
- * able to reach.
+ * and a second row at one slot failing the field, whether it equals the first or not: the statement
+ * reads a lookup's path as a filter and the build refuses a key reaching several rows, so no lookup
+ * reaches a slot twice.
  */
 @CompilationTier
 class LookupKeysetScatterTest {
@@ -104,11 +104,11 @@ class LookupKeysetScatterTest {
     }
 
     @Test
-    void theSameRowMetAgainAtItsSlotIsPlacedOnce() throws Exception {
-        var placed = place(rows(1, 0, 1, 1), 2);
-        assertThat(placed).hasSize(2);
-        assertThat(placed.get(0).get("v")).isEqualTo("row at 0");
-        assertThat(placed.get(1).get("v")).isEqualTo("row at 1");
+    void theSameRowMetAgainAtItsSlotFailsTheField() {
+        assertThatThrownBy(() -> place(rows(1, 0, 1), 2))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("two rows answer key 1 of Query.things")
+            .hasMessageContaining("LOOKUP_KEY_NOT_IDENTIFYING");
     }
 
     @Test

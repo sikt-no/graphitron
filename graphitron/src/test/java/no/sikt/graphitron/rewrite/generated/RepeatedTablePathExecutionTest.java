@@ -74,6 +74,18 @@ class RepeatedTablePathExecutionTest {
     }
 
     @Test
+    void aSingleLookedUpDownAFanningPath_answersItsKeysRowOnce() {
+        // Actor 2's co-stars reach film 1 by more than one of them: the key identifies the film and
+        // the path only filters it, so the film is answered rather than the field failing on a
+        // second row. Film 5 is reached by none.
+        var data = execute("{ actors { actorId one: coStarFilm(film_id: 1) { filmId } "
+            + "none: coStarFilm(film_id: 5) { filmId } } }");
+        var actor = row(data, "actors", "actorId", 2);
+        assertThat(actor.get("one")).isEqualTo(Map.of("filmId", 1));
+        assertThat(actor.get("none")).isNull();
+    }
+
+    @Test
     void aSingleValue_readsTheParent() {
         var data = execute("{ filmCategories { filmId parentCategoryName } }");
         // Film 1 is in Comedy, whose parent is Genre; film 2 is in Genre, which has none.

@@ -176,9 +176,10 @@ A pure junction stays quiet. `film_actor`'s primary key is exactly `(actor_id, f
 
 The remedy is a relation with set semantics rather than a flag that changes what the join means: declare a view over the junction that selects the bound columns `DISTINCT`, give it a key for the path to join on, and point the hop at that. Graphitron will not add a `DISTINCT` for you; it changes what the field returns, and it interacts with ordering and pagination in ways only you can decide.
 
-Five boundaries, each for its own reason:
+Six boundaries, each for its own reason:
 
 * *A filter path is not judged, and has nothing to judge.* A `@reference` on an argument or an input field lowers to a correlated `EXISTS`, so each parent row matches once however far the path fans out. The property does not exist there.
+* *A `@lookupKey` list is not judged either.* Its keys identify the rows it reads, so its path only decides whether a row is reachable and is read as a filter on that row, not joined: the list answers each key's row once however far the path fans out.
 * *A `@referenceFor` path is not looked at.* A quiet build says nothing about one either way.
 * *A hand-written join stops the rule.* Where the element entering or leaving the table joins on a `condition` method, or departs a table-valued function's result, the columns it joins on are in no catalog and the rule declines rather than guessing. This is where an author is likeliest to assume it looked.
 * *An excluded type is not linted by this rule either.* A type matching an `excludedTypes` glob is skipped here as it is in the schema linter.

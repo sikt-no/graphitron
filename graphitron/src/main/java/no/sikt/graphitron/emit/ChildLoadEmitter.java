@@ -222,7 +222,7 @@ public final class ChildLoadEmitter {
 
         method.addCode(slot.selection());
         if (load.shape() == ChildLoadQuery.Shape.KEYED_LIST) {
-            return keyedBody(method, load, path, names, table, anchor, joined.from(), slot, tableLocals, keyType,
+            return keyedBody(method, load, path, names, table, anchor, joined, slot, tableLocals, keyType,
                 valueType);
         }
         if (list) {
@@ -529,8 +529,11 @@ public final class ChildLoadEmitter {
     /**
      * A list looked up by keys ({@link ChildLoadQuery.Shape#KEYED_LIST}), after its selection: the
      * field's keys read once off the arguments the batch was fetched with and drawn as a second derived
-     * table ({@link LookupKeyset}), joined beside the parents' on every key column, so one statement
-     * reads every parent's rows for every key, each row carrying its parent's position and its key's.
+     * table ({@link LookupKeyset}), joined to the rows read on every key column beside the parents', so
+     * one statement reads every parent's rows for every key, each row carrying its parent's position and
+     * its key's. The hops from the table the key binds to the rows read are a filter, an {@code EXISTS}
+     * correlated to the parent at its first table and to the row at its last, so a row many routes
+     * reach comes back once per parent and key.
      * The rows are gathered by parent, then placed one per key ({@link LookupKeyset#scatter}): every
      * parent answers a list of one slot per key in key order, {@code null} where its key reaches no row,
      * and no keys answer every parent an empty list before any row is read. A node id that does not
@@ -539,8 +542,9 @@ public final class ChildLoadEmitter {
      */
     private static RootReadEmitter.Rendered keyedBody(MethodSpec.Builder method, ChildLoadQuery.Load load,
                                                       ChildLoadQuery.Path path, RootReadEmitter.Names names,
-                                                      String table, String anchor, CodeBlock from, Slot slot,
-                                                      Set<String> tableLocals, TypeName keyType, TypeName valueType) {
+                                                      String table, String anchor, RootReadEmitter.Joined joined,
+                                                      Slot slot, Set<String> tableLocals, TypeName keyType,
+                                                      TypeName valueType) {
         var root = load.page();
         if (!(root.selection() instanceof PageValues.Projected)) {
             throw new IllegalStateException("Graphitron generator bug (child load): the store states "
@@ -578,10 +582,21 @@ public final class ChildLoadEmitter {
         method.addStatement("$T<$T> selectFields = new $T<>(fields)", LIST, ANY_FIELD, ARRAY_LIST)
             .addStatement("selectFields.add($L)", KeyedValues.index(INPUT))
             .addStatement("selectFields.add($L)", keyset.indexField());
-        method.addStatement("$T flat = dsl\n.select(selectFields)\n.from($L)\n.join($L).on(correlation)\n"
-                + ".join($L).on($L)\n.where(condition.and($L))\n.fetch()", ParameterizedTypeName.get(RESULT, RECORD),
-                from, INPUT, keysetNames.input(), keyset.on(), chain(restriction))
-            .addStatement("$T rows = $L", LIST_OF_RECORD, slot.rows())
+        if (path.hops().isEmpty()) {
+            // The key binds the rows read, so the parents already only filter them.
+            method.addStatement("$T flat = dsl\n.select(selectFields)\n.from($L)\n.join($L).on(correlation)\n"
+                    + ".join($L).on($L)\n.where(condition.and($L))\n.fetch()", ParameterizedTypeName.get(RESULT, RECORD),
+                    joined.from(), INPUT, keysetNames.input(), keyset.on(), chain(restriction));
+        } else {
+            // The path from the table the key binds is read as a filter on the rows read, so each
+            // parent reads each row its keys identify once however many routes reach it.
+            method.addStatement("$T flat = dsl\n.select(selectFields)\n.from($L)\n.join($L).on($L)\n"
+                    + ".join($L).on($T.exists($T.selectOne().from($L)\n.where(correlation.and($L)).and($L)))\n"
+                    + ".where(condition)\n.fetch()", ParameterizedTypeName.get(RESULT, RECORD),
+                    table, keysetNames.input(), keyset.on(), INPUT, DSL, DSL, joined.interior(), chain(restriction),
+                    joined.last());
+        }
+        method.addStatement("$T rows = $L", LIST_OF_RECORD, slot.rows())
             .addStatement("$T<$T> byParent = new $T<>(parents.size())", LIST, LIST_OF_RECORD, ARRAY_LIST)
             .addStatement("for (int i = 0; i < parents.size(); i++) byParent.add(new $T<>())", ARRAY_LIST)
             .addStatement("$T<$T> idx = $T.field($T.name($S), $T.class)", FIELD, Integer.class, DSL, DSL,

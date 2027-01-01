@@ -22,6 +22,12 @@ type Actor @table(name: "actor") {
     {key: "film_actor_actor_id_fkey"}, {key: "film_actor_film_id_fkey"},
     {key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"},
     {key: "film_actor_actor_id_fkey"}, {key: "film_actor_film_id_fkey"}])
+  # One film looked up down the same path: its key identifies the film, which the path reaches by
+  # every co-star in it, and the path is read as a filter, so the film is answered once.
+  coStarFilm(film_id: Int! @lookupKey): Film @reference(path: [
+    {key: "film_actor_actor_id_fkey"}, {key: "film_actor_film_id_fkey"},
+    {key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"},
+    {key: "film_actor_actor_id_fkey"}, {key: "film_actor_film_id_fkey"}])
 }
 
 type Film @table(name: "film") { filmId: Int! @field(name: "film_id") }
@@ -86,6 +92,12 @@ type Query {
 # leaves its own column toward the parent and category's key toward the children.
 extend schema @expectEquals(relation: "graphitron_join_path_step_column", rows: """
   coordinate,                               target_type,           position, ordinal, from_table,    from_column,        to_table,      to_column
+  Actor.coStarFilm,                         Film,                  0,        0,       actor,         actor_id,           film_actor,    actor_id
+  Actor.coStarFilm,                         Film,                  1,        0,       film_actor,    film_id,            film,          film_id
+  Actor.coStarFilm,                         Film,                  2,        0,       film,          film_id,            film_actor,    film_id
+  Actor.coStarFilm,                         Film,                  3,        0,       film_actor,    actor_id,           actor,         actor_id
+  Actor.coStarFilm,                         Film,                  4,        0,       actor,         actor_id,           film_actor,    actor_id
+  Actor.coStarFilm,                         Film,                  5,        0,       film_actor,    film_id,            film,          film_id
   Actor.coStarFilms,                        Film,                  0,        0,       actor,         actor_id,           film_actor,    actor_id
   Actor.coStarFilms,                        Film,                  1,        0,       film_actor,    film_id,            film,          film_id
   Actor.coStarFilms,                        Film,                  2,        0,       film,          film_id,            film_actor,    film_id

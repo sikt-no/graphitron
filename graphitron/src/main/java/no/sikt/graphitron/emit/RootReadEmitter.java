@@ -510,8 +510,13 @@ public final class RootReadEmitter {
         return new Source(code.build(), joined.terminal(), joined.from(), new Shape.Stated(), arguments.helpers());
     }
 
-    /** What a run of hops reaches: the last table's local, and the joins from the first on. */
-    record Joined(String terminal, CodeBlock from) {}
+    /**
+     * What a run of hops reaches: the last table's local, and the joins from the first on; apart, the
+     * joins up to the table before the last, {@code interior}, and what the last hop joins on,
+     * {@code last}, which a read filtering by the path rather than joining it is written from. With no
+     * hop {@code interior} is the start alone and {@code last} null.
+     */
+    record Joined(String terminal, CodeBlock from, CodeBlock interior, CodeBlock last) {}
 
     /**
      * Joins {@code hops} on from the table {@code start} holds, declaring each table a hop reaches
@@ -530,9 +535,12 @@ public final class RootReadEmitter {
     static Joined join(CodeBlock.Builder code, Set<String> locals, String start, List<RootQuery.JoinHop> hops,
                        String coordinate) {
         var from = CodeBlock.builder().add("$L", start);
+        CodeBlock interior = from.build();
+        CodeBlock last = null;
         String left = start;
         int step = 0;
         for (var hop : hops) {
+            interior = from.build();
             step++;
             String local = localOf(hop.target());
             if (hop.routine() != null) {
@@ -541,6 +549,7 @@ public final class RootReadEmitter {
                 code.add(RoutineStepEmitter.declare(coordinate, hop.routine(), CatalogRefs.tableClass(hop.target()),
                     local, left));
                 from.add("$L", RoutineStepEmitter.join(local));
+                last = null;
                 left = local;
                 continue;
             }
@@ -563,9 +572,10 @@ public final class RootReadEmitter {
                     method.methodName(), left, local));
             }
             from.add(".join($L).on($L)", local, CodeBlock.join(on, ", "));
+            last = on.size() == 1 ? on.getFirst() : CodeBlock.of("$T.and($L)", DSL, CodeBlock.join(on, ", "));
             left = local;
         }
-        return new Joined(left, from.build());
+        return new Joined(left, from.build(), interior, last);
     }
 
     /** The generated runtime a node id argument is decoded through, placed by the run's output package. */

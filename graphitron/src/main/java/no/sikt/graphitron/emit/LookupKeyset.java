@@ -404,11 +404,10 @@ public final class LookupKeyset {
      * The rows a lookup's keys matched, {@code rows}, placed one per key into the list {@code slots}
      * declares: {@code n} slots, each row at the index it carries under the keyset's index label, a
      * key no row matched leaving its slot {@code null} and a key given twice answered at each of its
-     * positions. A path that fans out reaches one target row by several routes, so a slot can be met
-     * by that row more than once, and is answered by it once. The store accepts a lookup only where its
-     * keys identify one row ({@code LOOKUP_KEY_NOT_IDENTIFYING} refuses the rest), so a row at one slot
-     * that differs from the one already there is a generator bug and fails the field. Its locals keep
-     * apart from {@code used}.
+     * positions. The statement reads a lookup's path as a filter, so it returns each key's row once, and
+     * the store accepts a lookup only where its keys identify one row ({@code LOOKUP_KEY_NOT_IDENTIFYING}
+     * refuses the rest); a second row at one slot fails the field. Its locals keep apart from
+     * {@code used}.
      */
     static CodeBlock scatter(String coordinate, CodeBlock rows, String slots, Locals names, Set<String> used) {
         String row = localFor("row", used);
@@ -420,12 +419,10 @@ public final class LookupKeyset {
             .beginControlFlow("for ($T $L : $L)", RECORD, row, rows)
             .addStatement("int $L = $L.get($S, $T.class)", at, row, names.index(), Integer.class)
             .beginControlFlow("if ($L.get($L) != null)", slots, at)
-            .beginControlFlow("if (!$L.get($L).equals($L))", slots, at, row)
             .addStatement("throw new $T($S + $L + $S)", IllegalStateException.class,
                 "Graphitron generator bug (lookup): two rows answer key ", at, " of " + coordinate
-                    + ", whose keys the build accepts only where they identify one row")
-            .endControlFlow()
-            .addStatement("continue")
+                    + ", whose keys the build accepts only where they identify one row, as"
+                    + " LOOKUP_KEY_NOT_IDENTIFYING refuses the rest")
             .endControlFlow()
             .addStatement("$L.set($L, $L)", slots, at, row)
             .endControlFlow()

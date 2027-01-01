@@ -27,10 +27,12 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_PRIMARY_
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_PARAMETER_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_ROUTINE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_LINT_EXCLUDED_TYPE;
 import static org.jooq.impl.DSL.coalesce;
+import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.select;
@@ -87,11 +89,12 @@ public final class ReferencePathFanout {
     }
 
     /**
-     * One intermediate of a field's path: the field, the place of the step entering it, the table,
-     * the verdict, the covering constraint where the verdict is {@link Verdict#COVERED}, and the
+     * One intermediate of a field's path: the field, whether it is a list and whether its occurrence
+     * is narrowed by {@code @lookupKey}, the place of the step entering it, the table, the verdict,
+     * the covering constraint where the verdict is {@link Verdict#COVERED}, and the
      * {@code @reference} or {@code @routine} application that wrote the entering element.
      */
-    public record Intermediate(String typeName, String fieldName, boolean list, int position,
+    public record Intermediate(String typeName, String fieldName, boolean list, boolean lookup, int position,
                                String schema, String table, Verdict verdict, String coveringConstraint,
                                SourceLocation location) {}
 
@@ -99,7 +102,9 @@ public final class ReferencePathFanout {
      * Every finding for {@code store}'s graph, in coordinate order. The population is the list
      * fields: a scalar field over a fanning path lowers to a capped correlated subselect, so it
      * picks an arbitrary row rather than repeating one, which is a different defect with a
-     * different remedy and not this rule's to word.
+     * different remedy and not this rule's to word. A list narrowed by {@code @lookupKey} is left
+     * out too: its keys identify the rows it reads and its path is read as a filter on them, so it
+     * answers each key's row once however many routes reach it.
      *
      * <p>The graph's {@code excludedTypes} globs are read off its configuration and applied here, for
      * the same reason the engine applies them before its walk: this finding lands at a coordinate on
@@ -113,6 +118,7 @@ public final class ReferencePathFanout {
             .where(x.GRAPH_NAME.eq(store.graphName())).orderBy(x.ORDINAL).fetch(x.TYPE_PATTERN));
         return intermediates(store).stream()
             .filter(Intermediate::list)
+            .filter(row -> !row.lookup())
             .filter(row -> !excluded.matches(row.typeName()))
             .filter(row -> mints(row.verdict()))
             .map(row -> finding(row.typeName(), row.fieldName(), row.position(), row.schema(),
@@ -139,7 +145,7 @@ public final class ReferencePathFanout {
         for (var pair : pairs) {
             var verdict = verdict(pair, bound.getOrDefault(pair.step(), Set.of()),
                 keys.getOrDefault(pair.table(), Map.of()));
-            rows.add(new Intermediate(pair.typeName(), pair.fieldName(), pair.list(), pair.place(),
+            rows.add(new Intermediate(pair.typeName(), pair.fieldName(), pair.list(), pair.lookup(), pair.place(),
                 pair.table().schema(), pair.table().name(), verdict.verdict(), verdict.covering(),
                 pair.location()));
         }
@@ -173,11 +179,12 @@ public final class ReferencePathFanout {
     }
 
     /** Two consecutive steps of a field's path and the table between them. */
-    private record Pair(Step step, String typeName, String fieldName, boolean list, int place,
+    private record Pair(Step step, String typeName, String fieldName, boolean list, boolean lookup, int place,
                         String enterVia, String leaveVia, Table table, SourceLocation location) {}
 
     /**
-     * Every pair of consecutive steps at a field's occurrences, with how each joins: a step with a
+     * Every pair of consecutive steps at a field's occurrences, with whether the occurrence is narrowed
+     * by lookup keys and how each step joins: a step with a
      * routine row calls one, one with a key row rides a key, one with column pairs and no key matches
      * names, and one with none of those joins by its method alone. The entering step is placed by
      * the element it resolved, found through the claim its path follows, and reported at the
@@ -193,8 +200,11 @@ public final class ReferencePathFanout {
         var ap = GRAPHITRON_AST_PATH_ENTRY;
         var re = GRAPHITRON_AST_REFERENCE_ELEMENT_ENTRY;
         var ra = GRAPHITRON_AST_ROUTINE_ENTRY;
+        var lk = GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
         return store.dsl()
             .selectDistinct(e.COORDINATE, e.TARGET_TYPE, e.POSITION, f.TYPE_NAME, f.FIELD_NAME, f.IS_LIST,
+                field(exists(selectOne().from(lk).where(lk.GRAPH_NAME.eq(e.GRAPH_NAME),
+                    lk.COORDINATE.eq(e.COORDINATE)))),
                 coalesce(e.ELEMENT_PLACE, e.POSITION), via(e), via(l),
                 e.TO_SOURCE_NAME, e.TO_SCHEMA, e.TO_TABLE,
                 ap.SOURCE_NAME, coalesce(re.APPLICATION_LINE, ra.SOURCE_LINE),
@@ -221,9 +231,9 @@ public final class ReferencePathFanout {
                 ra.SOURCE_LINE.eq(ap.ELEMENT_LINE), ra.SOURCE_COLUMN.eq(ap.ELEMENT_COLUMN))
             .where(e.GRAPH_NAME.eq(store.graphName()))
             .fetch(row -> new Pair(new Step(row.value1(), row.value2(), row.value3()), row.value4(),
-                row.value5(), Boolean.TRUE.equals(row.value6()), row.value7(), row.value8(), row.value9(),
-                new Table(row.value10(), row.value11(), row.value12()),
-                location(row.value13(), row.value14(), row.value15())));
+                row.value5(), Boolean.TRUE.equals(row.value6()), Boolean.TRUE.equals(row.value7()), row.value8(),
+                row.value9(), row.value10(), new Table(row.value11(), row.value12(), row.value13()),
+                location(row.value14(), row.value15(), row.value16())));
     }
 
     /** How one step joins: ROUTINE, KEY, NAME_MATCH or CONDITION. */

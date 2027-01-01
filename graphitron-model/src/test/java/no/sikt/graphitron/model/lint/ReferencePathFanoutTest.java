@@ -18,8 +18,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The paths are the {@code field-path-fanout} and {@code field-path-routine-step} fact documents'.
  *
  * <p>A finding is worded at a list field over a fanning intermediate, and nowhere else: not at a
- * field reading one value over the same steps, not at a filter path, and not on a type the
- * configuration excludes from linting. That a finding reaches the build's report is the generator's
+ * field reading one value over the same steps, not at a filter path, not at a list narrowed by
+ * {@code @lookupKey}, whose path is read as a filter though its intermediate still fans out, and not
+ * on a type the configuration excludes from linting. That a finding reaches the build's report is the generator's
  * pipeline test.
  */
 class ReferencePathFanoutTest {
@@ -35,6 +36,7 @@ class ReferencePathFanoutTest {
             "Film.bridged 0 film_actor UNDECIDABLE_CONDITION_HOP null",
             "Film.credits 0 film_actor COVERED film_actor_pkey",
             "Film.credits 1 film_actor_credit FANS_OUT null",
+            "Film.creditsById 1 film_actor_credit FANS_OUT null",
             "Query.searchCasts 1 film UNDECIDABLE_NAME_MATCH_HOP null",
             "Query.searchLanguages 1 film UNDECIDABLE_NAME_MATCH_HOP null",
             "StintPerson.crews 0 stint FANS_OUT null",

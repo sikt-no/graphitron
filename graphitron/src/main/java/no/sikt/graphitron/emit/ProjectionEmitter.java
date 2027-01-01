@@ -608,6 +608,24 @@ public final class ProjectionEmitter {
         return first.routine() != null ? CodeBlock.of("$T.noCondition()", DSL) : on(first, "table", "x0");
     }
 
+    /**
+     * A lookup's path as a filter on the table it lands on, the last of {@code steps}: an {@code EXISTS}
+     * over the aliases between, its first step correlated to the unit's row and its last to the landing
+     * table, so the read returns each row the path reaches once however many routes reach it. A path of
+     * one step has nothing between, its step the condition itself. No step of a lookup's path calls a
+     * routine; the store refuses that.
+     */
+    private static CodeBlock reached(List<ProjectionQuery.Step> steps) {
+        int last = steps.size() - 1;
+        if (last == 0) return correlated(steps);
+        var interior = CodeBlock.builder().add("$T.selectOne().from(x0)", DSL);
+        for (int i = 1; i < last; i++) {
+            interior.add("$L", joined(steps, i));
+        }
+        interior.add(".where($L).and($L)", correlated(steps), on(steps.get(last), "x" + (last - 1), "x" + last));
+        return CodeBlock.of("$T.exists($L)", DSL, interior.build());
+    }
+
     /** The join of the step at {@code i}, past the first: on what {@link #on} renders, laterally where it calls a routine. */
     private static CodeBlock joined(List<ProjectionQuery.Step> steps, int i) {
         return steps.get(i).routine() != null ? RoutineStepEmitter.join("x" + i)
@@ -900,8 +918,8 @@ public final class ProjectionEmitter {
      * row's own ({@link TableAliasFragments}), so a list nested in a list of its own type never
      * shadows the row it is correlated to, however deep.
      *
-     * <p>A list looked up by keys joins its keys' rows ({@link LookupKeyset}) and answers one slot per
-     * key in key order, {@code null} where a key matched no row, the matched rows placed by the index
+     * <p>A list looked up by keys joins its keys' rows ({@link LookupKeyset}) to the table its path
+     * lands on, the path read as a filter ({@link #reached}), and answers one slot per key in key order, {@code null} where a key matched no row, the matched rows placed by the index
      * each carries, no keys answering an empty list. Any other is read in the order the client picks or
      * else the default, each the sort fields its order's method returns over the table, at most as many
      * rows as its page argument asks for where it has one.
@@ -922,7 +940,6 @@ public final class ProjectionEmitter {
             // agree on them.
             body.addStatement("$T.requireConsistentArguments(entry.getKey(), entry.getValue())", occurrences);
         }
-        var where = where(arm, unit, listed, outputPackage);
         if (keyed) {
             var keyset = keyset(arm, listed, used, outputPackage);
             body.add(keyset.reads());
@@ -931,13 +948,10 @@ public final class ProjectionEmitter {
                 DSL, DSL, callee(arm, occurrences, listed, callable, outputPackage), listed, DSL, aliasPrefix(arm.aliasOwner()));
             body.nextControlFlow("else");
             body.add(keyset.rows());
-            var select = CodeBlock.builder().add("$T.select($L).select($L).from(x0)", DSL,
-                callee(arm, occurrences, listed, callable, outputPackage), keyset.indexField());
-            for (int i = 1; i < steps.size(); i++) {
-                select.add("$L", joined(steps, i));
-            }
+            var select = CodeBlock.builder().add("$T.select($L).select($L).from($L)", DSL,
+                callee(arm, occurrences, listed, callable, outputPackage), keyset.indexField(), listed);
             select.add(".join($L).on($L)", keyset.names().input(), keyset.on());
-            select.add("$L", where);
+            select.add("$L", where(arm, unit, listed, reached(steps), outputPackage));
             // The matched rows placed one per key, each at the index it carries.
             String found = LookupKeyset.localFor("found", used);
             String slots = LookupKeyset.localFor("slots", used);
@@ -957,7 +971,7 @@ public final class ProjectionEmitter {
         for (int i = 1; i < steps.size(); i++) {
             select.add("$L", joined(steps, i));
         }
-        select.add("$L", where);
+        select.add("$L", where(arm, unit, listed, correlated(steps), outputPackage));
         if (dispatch != null) {
             select.add(".orderBy($L.$L())", OrderDispatchEmitter.ORDERED, OrderedEmitter.SORT_FIELDS);
         }
@@ -1005,9 +1019,10 @@ public final class ProjectionEmitter {
      * it has one and narrowed by its lookup keys where it has them ({@link LookupKeyset}), null exactly
      * where it finds no row. Each key's value is read once off the field's arguments, an input object's
      * field off the object it takes; a node id that does not decode fails the field, and a key with no
-     * value matches no row, as no keys do. Its keys identify a row, or its path reaches one row; a path
-     * that fans out reads two rows, so the field's reader fails where a second comes back rather than
-     * answering the first.
+     * value matches no row, as no keys do. A keyed single reads its path as a filter ({@link #reached}),
+     * so the row its keys identify comes back once however many routes reach it. An unkeyed single's
+     * path reaches one row, or it fans out and reads two, so the field's reader fails where a second
+     * comes back rather than answering the first.
      */
     private static CodeBlock singleRow(ProjectionQuery.Arm arm, ProjectionQuery.Unit unit, ClassName occurrences,
                                        Map<String, ProjectionQuery.Unit> callable, String outputPackage) {
@@ -1022,18 +1037,22 @@ public final class ProjectionEmitter {
             // agree on them.
             body.addStatement("$T.requireConsistentArguments(entry.getKey(), entry.getValue())", occurrences);
         }
-        var select = CodeBlock.builder().add("$T.select($L).from(x0)", DSL,
-            callee(arm, occurrences, listed, callable, outputPackage));
-        for (int i = 1; i < steps.size(); i++) {
-            select.add("$L", joined(steps, i));
-        }
+        var select = CodeBlock.builder();
         LookupKeyset.Rendered keyset = null;
         if (keyed) {
             keyset = keyset(arm, listed, used, outputPackage);
             body.add(keyset.reads());
+            select.add("$T.select($L).from($L)", DSL, callee(arm, occurrences, listed, callable, outputPackage), listed);
             select.add(".join($L).on($L)", keyset.names().input(), keyset.on());
+            select.add("$L", where(arm, unit, listed, reached(steps), outputPackage));
+        } else {
+            select.add("$T.select($L).from(x0)", DSL, callee(arm, occurrences, listed, callable, outputPackage));
+            for (int i = 1; i < steps.size(); i++) {
+                select.add("$L", joined(steps, i));
+            }
+            select.add("$L", where(arm, unit, listed, correlated(steps), outputPackage));
         }
-        select.add("$L.limit(2)", where(arm, unit, listed, outputPackage));
+        select.add(".limit(2)");
         var add = CodeBlock.of("fields.add($T.multiset($L).as($S + rkPath + entry.getKey()))", DSL, select.build(),
             aliasPrefix(arm.aliasOwner()));
         if (keyset == null) {
@@ -1084,13 +1103,13 @@ public final class ProjectionEmitter {
     }
 
     /**
-     * The correlated read's {@code WHERE}: the first step correlated to the unit's row, the row gate
-     * where the participant owns the name, and the condition method at the table aliased {@code listed},
-     * called with the field's own arguments ({@link ConditionNames#call}).
+     * The correlated read's {@code WHERE}: {@code correlation}, tying the read to the unit's row, the row
+     * gate where the participant owns the name, and the condition method at the table aliased
+     * {@code listed}, called with the field's own arguments ({@link ConditionNames#call}).
      */
     private static CodeBlock where(ProjectionQuery.Arm arm, ProjectionQuery.Unit unit, String listed,
-                                   String outputPackage) {
-        var where = CodeBlock.builder().add(".where($L)$L", correlated(arm.steps()), rowGate(arm));
+                                   CodeBlock correlation, String outputPackage) {
+        var where = CodeBlock.builder().add(".where($L)$L", correlation, rowGate(arm));
         var condition = condition(arm, landing(arm, unit.key()));
         if (condition != null) {
             where.add(".and($L)", ConditionNames.call(outputPackage, arm.declaringType(),
