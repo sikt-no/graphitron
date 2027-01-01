@@ -28,7 +28,7 @@ A GraphQL enum mapped to a Java enum class via a jOOQ converter:
 include::examples/enum.graphqls[tag=JavaEnum]
 ----
 
-Each member of the GraphQL `MpaaRating` enum is paired with the same-named constant on the `MpaaRating` class jOOQ generates for the `mpaa_rating` column type at code-generation time. At read time the converter produces an `MpaaRating` constant from the column's stored representation; at write time the Java constant is converted back. Mismatches between the GraphQL enum members and the Java enum's constants surface as a build-time validation error.
+Each member of the GraphQL `MpaaRating` enum is paired with the same-named constant on the `MpaaRating` class jOOQ generates for the `mpaa_rating` column type at code-generation time. At read time the converter produces an `MpaaRating` constant from the column's stored representation; at write time the Java constant is converted back. A GraphQL enum member with no Java constant of its name fails the build; a Java constant no GraphQL member names is fine, since no client can send it.
 
 `className:` must be a fully-qualified class name; the carrying artifact must be a dependency the module declares itself, per xref:../../how-to/external-code.adoc#make-the-class-nameable[Make the class nameable] (a `<plugin><dependencies>` block does not make a class nameable).
 
@@ -36,7 +36,7 @@ Each member of the GraphQL `MpaaRating` enum is paired with the same-named const
 
 * The argument is required; graphql-java rejects a no-arg `@enum` at parse time. Mirrors xref:service.adoc[`@service`] and `@externalField`, which both take `ExternalCodeReference!`.
 * `argMapping:` on the `enumReference` is refused as xref:../defects.adoc#argmapping-not-taken[`ARGMAPPING_NOT_TAKEN`]: `@enum` does not consume GraphQL-argument-bound parameters.
-* Each GraphQL enum member must correspond to a Java constant of the same name on the referenced class. Missing or extra constants fail the build.
+* Each GraphQL enum member must correspond to a Java constant of the same name on the referenced class: a member with none is refused as xref:../defects.adoc#enum-constant-missing[`ENUM_CONSTANT_MISSING`] where a value of the enum is converted. The class may hold constants the schema does not use.
 * `@enum` is mutually exclusive with per-value xref:field.adoc[`@field`]: declare `@enum` on the type for converter-based mapping, or `@field(name: ...)` on each `ENUM_VALUE` for column-literal mapping. Don't mix the two on the same enum.
 * Applies only to GraphQL `enum` types. The directive on any other site is rejected.
 
