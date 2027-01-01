@@ -1,0 +1,14 @@
+Reported at the `argMapping` entry, the detail its right-hand side as written.
+
+Each sigil has a shape of its own. `$parentKeys` stands alone. `$session` stands alone or names one member, `$session.<member>`. `$source.<column>` and `$scope.<member>` name exactly one. `$result` and `$error` stand alone or walk a path, `$result.film.id`. No name is empty. Written in another shape, `$parentKeys.x`, `$session.a.b`, `$source` or `$result.`, the sigil names nothing, wherever it is written. A `$context` entry, and a left-hand side that names no parameter, are xref:directives/service.adoc#constraints[`CONTEXT_KEY_MALFORMED`]'s.
+
+[source,graphql]
+----
+type Language @table(name: "language") {
+  films: [Film!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+    @condition(condition: {className: "com.example.FilmConditions", method: "ofBatch",
+        argMapping: "parents: $parentKeys.language_id"})
+}
+----
+
+*Next step.* Write the sigil in its shape: here `parents: $parentKeys`, the keys whole. See xref:directives/service.adoc#arg-mapping[`argMapping`].

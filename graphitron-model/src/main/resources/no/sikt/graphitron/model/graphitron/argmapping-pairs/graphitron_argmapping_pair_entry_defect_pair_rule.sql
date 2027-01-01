@@ -211,9 +211,9 @@ SELECT p.graph_name,
 UNION ALL
 (
 (
--- A $context pair not written as one parameter and exactly one key: nothing after the dot, a
--- second dot, or $tenant on its left, which names no parameter to fill. It fills nothing at any
--- site, so this is the author's to fix. The detail is the pair's right side as written.
+-- A $context pair not written as one parameter and exactly one key: nothing after the dot or no dot
+-- at all, a second dot, or $tenant on its left, which names no parameter to fill. It fills nothing at
+-- any site, so this is the author's to fix. The detail is the pair's right side as written.
 SELECT p.graph_name,
        p.source_name,
        p.source_line,
@@ -223,9 +223,36 @@ SELECT p.graph_name,
        'argmapping-pairs' AS stage,
        p.bound_to AS detail
   FROM graphitron_ast_argmapping_pair_entry p
- WHERE p.graph_name = ?1 AND (LEFT(p.bound_to, 9) = '$context.'
+ WHERE p.graph_name = ?1 AND (p.bound_to = '$context' OR (LEFT(p.bound_to, 9) = '$context.'
    AND (p.target_kind <> 'NAME' OR CHAR_LENGTH(p.bound_to) = 9
-        OR POSITION('.' IN SUBSTRING(p.bound_to, 10)) > 0))
+        OR POSITION('.' IN SUBSTRING(p.bound_to, 10)) > 0)))
+UNION ALL
+-- An entry of a mapping with a site that wrote no pair though no earlier entry names its target:
+-- graphitron_argmapping_pair leaves out a sigil written in a shape its grammar does not take, such as
+-- $parentKeys.x or $session.a.b, which names nothing. The detail is the right side as written.
+SELECT e.graph_name,
+       e.source_name,
+       e.source_line,
+       e.source_column,
+       e.position,
+       'SIGIL_MALFORMED' AS code,
+       'argmapping-pairs' AS stage,
+       e.bound_to AS detail
+  FROM graphitron_ast_argmapping_pair_entry e
+ WHERE e.graph_name = ?1
+   AND EXISTS (SELECT 1 FROM graphitron_argmapping_site s
+                WHERE s.graph_name = e.graph_name AND s.source_name = e.source_name
+                  AND s.source_line = e.source_line AND s.source_column = e.source_column)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_pair p
+                    WHERE p.graph_name = e.graph_name AND p.source_name = e.source_name
+                      AND p.source_line = e.source_line AND p.source_column = e.source_column
+                      AND p.position = e.position)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_argmapping_pair_entry b
+                    WHERE b.graph_name = e.graph_name AND b.source_name = e.source_name
+                      AND b.source_line = e.source_line AND b.source_column = e.source_column
+                      AND b.target_kind = e.target_kind AND b.target_name = e.target_name
+                      AND b.position < e.position)
+
 UNION ALL
 -- A @construct's slot filled from a sigil that means something there, $session, $scope or $result as
 -- graphitron_argmapping_admission states, but that the generated construct does not read yet: it reads

@@ -1,0 +1,108 @@
+# A sigil written in a shape it does not take names nothing, and is SIGIL_MALFORMED at its entry, the
+# detail the right side as written: $parentKeys with a name after it, or a dot and none; $session with
+# two names, or a dot and none; $source with no column; $scope with no member; $result ending in a dot
+# or holding an empty name. The entry writes no graphitron_argmapping_pair, so nothing downstream
+# reads it: $source under a @condition, which gives it no meaning, is malformed first and draws no
+# SIGIL_SITE_UNSUPPORTED, and a malformed $session under a @construct draws no
+# CONSTRUCT_SIGIL_UNSUPPORTED.
+#
+# The near misses draw nothing of the code: $parentKeys whole under a @condition, $session with one
+# member under a @service, and a bare $context, which is CONTEXT_KEY_MALFORMED's.
+
+type Film @table(name: "film") {
+  title: String
+  sessionStub: LanguageStub @construct(argMapping: "language_id: $session.a.b")
+}
+
+type LanguageStub { languageId: Int @field(name: "language_id") }
+
+type Language @table(name: "language") {
+  name: String
+  keysNamed: [Film!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures",
+      method: "filmsOfBatch", argMapping: "parents: $parentKeys.language_id"})
+  keysDot: [Film!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures",
+      method: "filmsOfBatch", argMapping: "parents: $parentKeys."})
+  keys: [Film!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures",
+      method: "filmsOfBatch", argMapping: "parents: $parentKeys"})
+}
+
+type Query {
+  languages: [Language!]!
+  sessionDeep(filmId: Int): Film @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById",
+      argMapping: "id: $session.a.b"})
+  sessionMember(filmId: Int): Film @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById",
+      argMapping: "id: $session.a"})
+  sessionDot(filmId: Int): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmIdKeyEquals", argMapping: "filmId: $session."})
+  sourceBare(filmId: Int): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmIdKeyEquals", argMapping: "filmId: $source"})
+  scopeBare(filmId: Int): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmIdKeyEquals", argMapping: "filmId: $scope"})
+  resultDot(filmId: Int): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmIdKeyEquals", argMapping: "filmId: $result."})
+  resultEmptyName(filmId: Int): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmIdKeyEquals", argMapping: "filmId: $result.a..b"})
+  contextBare(filmId: Int): Film @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById",
+      argMapping: "id: $context"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'SIGIL_MALFORMED'",
+    rows: """
+  code,            coordinate
+  SIGIL_MALFORMED, Film.sessionStub
+  SIGIL_MALFORMED, Language.keysNamed
+  SIGIL_MALFORMED, Language.keysDot
+  SIGIL_MALFORMED, Query.sessionDeep
+  SIGIL_MALFORMED, Query.sessionDot
+  SIGIL_MALFORMED, Query.sourceBare
+  SIGIL_MALFORMED, Query.scopeBare
+  SIGIL_MALFORMED, Query.resultDot
+  SIGIL_MALFORMED, Query.resultEmptyName
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'SIGIL_MALFORMED'",
+    rows: """
+  part, code,            detail
+  0,    SIGIL_MALFORMED, $session.a.b
+  0,    SIGIL_MALFORMED, $parentKeys.language_id
+  0,    SIGIL_MALFORMED, $parentKeys.
+  0,    SIGIL_MALFORMED, $session.a.b
+  0,    SIGIL_MALFORMED, $session.
+  0,    SIGIL_MALFORMED, $source
+  0,    SIGIL_MALFORMED, $scope
+  0,    SIGIL_MALFORMED, $result.
+  0,    SIGIL_MALFORMED, $result.a..b
+  """)
+
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,                  coordinate
+  CONTEXT_KEY_MALFORMED, Query.contextBare
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
+  code,                        coordinate
+  SIGIL_MALFORMED,             Language.keys
+  SIGIL_MALFORMED,             Query.sessionMember
+  SIGIL_MALFORMED,             Query.contextBare
+  SIGIL_SITE_UNSUPPORTED,      Query.sourceBare
+  CONSTRUCT_SIGIL_UNSUPPORTED, Film.sessionStub
+  """)
+
+# A malformed entry is no pair; the well-formed ones are.
+extend schema @expectEquals(relation: "graphitron_argmapping_pair", where: "coordinate IN ('Language.keysNamed', 'Language.keys', 'Query.sessionDeep', 'Query.sessionMember')",
+    rows: """
+  coordinate,          bound_to
+  Language.keys,       $parentKeys
+  Query.sessionMember, $session.a
+  """)

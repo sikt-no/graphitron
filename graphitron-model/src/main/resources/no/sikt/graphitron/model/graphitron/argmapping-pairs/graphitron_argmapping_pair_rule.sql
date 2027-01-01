@@ -1,5 +1,9 @@
 -- One pair of a written argMapping, named: the mapping's site and the parameter the pair binds, the
 -- first written of two naming one parameter kept. The entry's position rides along for a defect.
+-- An entry whose sigil is written in a shape its grammar does not take names nothing and is no
+-- pair: $parentKeys takes no name after it, $session one at most, $source (but at @construct, where
+-- it reads the row) and $scope exactly one, $result and $error any number, and none an empty name.
+-- A $context entry is judged by its own rule. The entry with no pair is SIGIL_MALFORMED's.
 SELECT s.graph_name,
        s.coordinate,
        s.directive_name,
@@ -21,4 +25,16 @@ SELECT s.graph_name,
                     WHERE b.graph_name = e.graph_name AND b.source_name = e.source_name
                       AND b.source_line = e.source_line AND b.source_column = e.source_column
                       AND b.target_kind = e.target_kind AND b.target_name = e.target_name
-                      AND b.position < e.position))
+                      AND b.position < e.position)
+   AND NOT (LEFT(e.bound_to, 12) = '$parentKeys.'
+        OR (LEFT(e.bound_to, 9) = '$session.'
+            AND (CHAR_LENGTH(e.bound_to) = 9 OR POSITION('.' IN SUBSTRING(e.bound_to, 10)) > 0))
+        OR (s.directive_name <> 'construct'
+            AND (e.bound_to = '$source'
+                 OR (LEFT(e.bound_to, 8) = '$source.'
+                     AND (CHAR_LENGTH(e.bound_to) = 8 OR POSITION('.' IN SUBSTRING(e.bound_to, 9)) > 0))))
+        OR e.bound_to = '$scope'
+        OR (LEFT(e.bound_to, 7) = '$scope.'
+            AND (CHAR_LENGTH(e.bound_to) = 7 OR POSITION('.' IN SUBSTRING(e.bound_to, 8)) > 0))
+        OR ((LEFT(e.bound_to, 8) = '$result.' OR LEFT(e.bound_to, 7) = '$error.')
+            AND (RIGHT(e.bound_to, 1) = '.' OR POSITION('..' IN e.bound_to) > 0))))
