@@ -16,7 +16,6 @@ a|
 * xref:condition.adoc[`@condition`]
 * xref:construct.adoc[`@construct`]
 * xref:defaultOrder.adoc[`@defaultOrder`]
-* xref:defaultTenant.adoc[`@defaultTenant`] _(no longer supported)_
 * xref:discriminate.adoc[`@discriminate`]
 * xref:discriminator.adoc[`@discriminator`]
 * xref:enum.adoc[`@enum`]
@@ -56,7 +55,7 @@ xref:table.adoc[`@table`], xref:field.adoc[`@field`], xref:enum.adoc[`@enum`], x
 xref:reference.adoc[`@reference`], xref:referenceFor.adoc[`@referenceFor`], xref:construct.adoc[`@construct`]
 
 *Querying* +
-xref:asConnection.adoc[`@asConnection`], xref:asFacet.adoc[`@asFacet`], xref:condition.adoc[`@condition`], xref:externalField.adoc[`@externalField`], xref:lookupKey.adoc[`@lookupKey`], xref:pivot.adoc[`@pivot`], xref:routine.adoc[`@routine`], xref:splitQuery.adoc[`@splitQuery`], xref:tenantFanOut.adoc[`@tenantFanOut`], xref:tenant.adoc[`@tenant`], xref:defaultTenant.adoc[`@defaultTenant`] _(no longer supported)_
+xref:asConnection.adoc[`@asConnection`], xref:asFacet.adoc[`@asFacet`], xref:condition.adoc[`@condition`], xref:externalField.adoc[`@externalField`], xref:lookupKey.adoc[`@lookupKey`], xref:pivot.adoc[`@pivot`], xref:routine.adoc[`@routine`], xref:splitQuery.adoc[`@splitQuery`], xref:tenantFanOut.adoc[`@tenantFanOut`], xref:tenant.adoc[`@tenant`]
 
 *Mutating* +
 xref:mutation.adoc[`@mutation`], xref:outbox.adoc[`@outbox`], xref:service.adoc[`@service`]

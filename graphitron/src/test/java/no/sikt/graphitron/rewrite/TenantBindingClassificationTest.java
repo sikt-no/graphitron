@@ -1825,69 +1825,6 @@ class TenantBindingClassificationTest {
         assertThat(schema.tenantBindings().rejections()).hasSize(2);
     }
 
-    // ===== @defaultTenant: no longer supported, every application rejects =====
-
-    private static void assertDefaultTenantRejection(GraphitronSchema schema, String typeName) {
-        assertThat(schema.tenantBindings().rejections())
-            .anyMatch(e -> e.rejection() instanceof Rejection.InvalidSchema.DirectiveConflict conflict
-                && conflict.directives().equals(List.of("defaultTenant"))
-                && e.coordinate().equals(typeName)
-                && conflict.message().contains("'" + typeName + "' declares @defaultTenant, which is no"
-                    + " longer supported")
-                && conflict.message().contains("Remove the directive: a representation whose key leaves"
-                    + " the tenant column out is read with no tenant"));
-    }
-
-    @Test
-    void aMarkedEntityWhoseKeyLacksTheTenantColumnRejectsOnlyTheMarker() {
-        var schema = build(KEY_DIRECTIVE + """
-            type Film @table(name: "film") @key(fields: "title") @defaultTenant {
-                title: String
-            }
-            type Query { x: String }
-            """);
-
-        assertDefaultTenantRejection(schema, "Film");
-        assertThat(schema.tenantBindings().rejections()).hasSize(1);
-    }
-
-    @Test
-    void aMarkedEntityInASingleTenantBuildRejects() {
-        var schema = TestSchemaHelper.buildSchema(KEY_DIRECTIVE + """
-            type Film @table(name: "film") @key(fields: "title") @defaultTenant { title: String }
-            type Query { x: String }
-            """);
-
-        assertDefaultTenantRejection(schema, "Film");
-    }
-
-    @Test
-    void aMarkedTypeWithNoKeyRejects() {
-        var schema = build("""
-            type Film @table(name: "film") @defaultTenant { title: String }
-            type Query { films(filmId: Int! @field(name: "film_id")): [Film!]! }
-            """);
-
-        assertDefaultTenantRejection(schema, "Film");
-        assertThat(schema.tenantBindings().rejections()).hasSize(1);
-    }
-
-    @Test
-    void aMarkedTypeWhoseEveryKeyNamesItsTenantRejectsAndRoutesByItsKey() {
-        var schema = build(KEY_DIRECTIVE + """
-            type Film @table(name: "film") @key(fields: "filmId") @defaultTenant {
-                filmId: Int @field(name: "film_id")
-            }
-            type Query { x: String }
-            """);
-
-        assertDefaultTenantRejection(schema, "Film");
-        assertThat(schema.tenantBindings().rejections()).hasSize(1);
-        assertThat(schema.tenantBindings().byEntityType().get("Film").alternatives())
-            .containsExactly(new TenantBinding.EntityRepBound.AlternativeSlot(0,
-                new TenantBinding.EntityRepBound.TenantSource.KeyColumn(0)));
-    }
-
     // ===== A classification-rejected field is judged by its SDL reach =====
 
     /**

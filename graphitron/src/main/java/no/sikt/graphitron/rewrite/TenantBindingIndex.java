@@ -126,81 +126,27 @@ public record TenantBindingIndex(
         if (sdl == null) {
             return EMPTY;
         }
+        // A @tenantFanOut or @tenant in a build with no tenant column the store refuses as
+        // TENANT_ROUTES_NOTHING before the walk runs.
         if (!(scopes instanceof TenantScopes.Configured configured)) {
-            // The axis is absent, but a tenancy marker must not be silently ignored: the author
-            // asked for tenant routing in a build with no tenants to route over.
-            var markerRejections = rejectMarkersWithoutTenancy(sdl);
-            return markerRejections.isEmpty()
-                ? EMPTY
-                : new TenantBindingIndex(Map.of(), Map.of(), markerRejections);
+            return EMPTY;
         }
         return new Fold(sdl, reachableTypes, fields, entitiesByType, types, configured,
             operationMembers, columnBindings, rowTenants, storeConnections, servedNodes).run();
     }
 
     /**
-     * A tenancy marker, with the two texts its completeness sweep rejects with: one for a
-     * single-tenant build, where the marker decides nothing, and one for a coordinate that never
-     * reached the marker's ladder. Reaching the ladder is the marker's verdict, since every ladder
-     * ends in an arm or a marker-specific rejection. {@code typeSite} says where the marker is
-     * applied: on an object type, whose coordinate is the type name and whose ladder runs in
-     * {@link Fold#classifyEntityDispatch}, or on a field definition, whose coordinate is
-     * {@code "Type.field"} and whose ladder runs in {@link Fold#armOf}.
+     * Every {@code @tenantFanOut} application, as {@code "Type.field"}. Walks every
+     * {@link graphql.schema.GraphQLFieldsContainer}, objects <em>and</em> interfaces, the marker
+     * being legal on an interface's field definition.
      */
-    private record TenancyMarker(String directive,
-                                 boolean typeSite,
-                                 java.util.function.UnaryOperator<String> withoutTenancy,
-                                 java.util.function.UnaryOperator<String> unreached) {}
-
-    private static final List<TenancyMarker> TENANCY_MARKERS = List.of(
-        new TenancyMarker(BuildContext.DIR_TENANT_FAN_OUT, false,
-            coordinate -> "'" + coordinate + "' declares @tenantFanOut, but this build configures no"
-                + " <tenantColumn>: there are no tenants to fan out over. Configure"
-                + " database-per-tenant routing or remove the directive.",
-            coordinate -> "'" + coordinate + "' declares @tenantFanOut, but the coordinate never"
-                + " reached the fan-out classification: either the field failed"
-                + " classification on its own (see its error), or its parent is a"
-                + " class-, record-, or nesting-backed type, where the fanned"
-                + " fetcher boundary is deferred in v1. Move the field to a root or"
-                + " @table-backed parent, or remove the directive."),
-        // Dropped: no ladder records a verdict for it, so every application is rejected, in any
-        // build, by the same text.
-        new TenancyMarker(BuildContext.DIR_DEFAULT_TENANT, true,
-            TenantBindingIndex::defaultTenantUnsupported,
-            TenantBindingIndex::defaultTenantUnsupported));
-
-    /** Why an applied {@code @defaultTenant} is rejected: the directive is no longer supported. */
-    private static String defaultTenantUnsupported(String coordinate) {
-        return "'" + coordinate + "' declares @defaultTenant, which is no longer supported. Remove the"
-            + " directive: a representation whose key leaves the tenant column out is read with no"
-            + " tenant, and the host decides what that serves.";
-    }
-
-    /**
-     * Every tenancy marker application, as {@code (marker, "Type")} for a type-site marker on an
-     * object type and {@code (marker, "Type.field")} for a field-site one. Walks every
-     * {@link graphql.schema.GraphQLFieldsContainer}, objects <em>and</em> interfaces: the field
-     * markers are legal on interface field definitions, graphql-java does not copy interface-field
-     * directives onto implementors, and field classification only models object coordinates, so
-     * an interface marker reaches a verdict through no other route.
-     */
-    private static void forEachMarkerApplication(GraphQLSchema sdl,
-                                                 java.util.function.BiConsumer<TenancyMarker, String> action) {
+    private static void forEachFanOutMarker(GraphQLSchema sdl, java.util.function.Consumer<String> action) {
         for (var type : sdl.getAllTypesAsList()) {
             if (type.getName().startsWith("__")
                     || !(type instanceof graphql.schema.GraphQLFieldsContainer container)) continue;
-            if (container instanceof GraphQLObjectType object) {
-                for (TenancyMarker marker : TENANCY_MARKERS) {
-                    if (marker.typeSite() && object.hasAppliedDirective(marker.directive())) {
-                        action.accept(marker, object.getName());
-                    }
-                }
-            }
             for (GraphQLFieldDefinition field : container.getFieldDefinitions()) {
-                for (TenancyMarker marker : TENANCY_MARKERS) {
-                    if (!marker.typeSite() && field.hasAppliedDirective(marker.directive())) {
-                        action.accept(marker, container.getName() + "." + field.getName());
-                    }
+                if (field.hasAppliedDirective(BuildContext.DIR_TENANT_FAN_OUT)) {
+                    action.accept(container.getName() + "." + field.getName());
                 }
             }
         }
@@ -210,24 +156,6 @@ public record TenantBindingIndex(
                                                    String reason) {
         return new ValidationError(coordinate, Rejection.directiveConflict(directives, reason),
             graphql.language.SourceLocation.EMPTY);
-    }
-
-    /**
-     * Every {@code @defaultTenant} application in a single-tenant build is a validate-time error. A
-     * {@code @tenant} or a {@code @tenantFanOut} there the store refuses as
-     * {@code TENANT_ROUTES_NOTHING}, and one at a use other than a root {@code @service} in a
-     * tenanted build as {@code TENANT_SITE_UNSUPPORTED}, both before the walk runs.
-     */
-    private static List<ValidationError> rejectMarkersWithoutTenancy(GraphQLSchema sdl) {
-        var rejections = new ArrayList<ValidationError>();
-        forEachMarkerApplication(sdl, (marker, coordinate) -> {
-            // A @tenantFanOut there the store refuses as TENANT_ROUTES_NOTHING before the walk runs.
-            if (marker.typeSite()) {
-                rejections.add(markerRejection(
-                    List.of(marker.directive()), coordinate, marker.withoutTenancy().apply(coordinate)));
-            }
-        });
-        return rejections;
     }
 
     /**
@@ -413,8 +341,8 @@ public record TenantBindingIndex(
 
         private final Map<FieldCoordinates, TenantBinding> byCoordinate = new LinkedHashMap<>();
         private final List<ValidationError> rejections = new ArrayList<>();
-        /** Per tenancy marker, the coordinates that reached its ladder: the sweep's verdict set. */
-        private final Map<String, Set<String>> markerVerdicts = new HashMap<>();
+        /** The {@code @tenantFanOut} coordinates that reached the marker's ladder: the sweep's verdict set. */
+        private final Set<String> fanOutVerdicts = new HashSet<>();
 
         /** The fields routed by their parent row's tenant, as the store states them, to the parent's column. */
         private final Map<String, String> rowTenants;
@@ -642,29 +570,29 @@ public record TenantBindingIndex(
         }
 
         /**
-         * Completeness backstop: every tenancy marker application must reach its ladder, which
-         * ends in an arm or a marker-specific rejection. A marked coordinate the classification
+         * Completeness backstop: every {@code @tenantFanOut} application must reach its ladder,
+         * which ends in an arm or a marker-specific rejection. A marked coordinate the classification
          * never modelled as an {@link OutputField} (an interface field, a nesting type's member, a
          * projected leaf, an already-unclassified field) would otherwise be silently ignored; the
          * sweep turns it into a validate-time rejection.
          */
         private void sweepUnreachedMarkers() {
-            forEachMarkerApplication(sdl, (marker, coordinate) -> {
+            forEachFanOutMarker(sdl, coordinate -> {
                 // A field of an interface says what its implementors' fields say, each of which
                 // reaches the ladder on its own.
-                if (!marker.typeSite()
-                        && sdl.getType(coordinate.substring(0, coordinate.indexOf('.'))) instanceof GraphQLInterfaceType) {
+                if (sdl.getType(coordinate.substring(0, coordinate.indexOf('.'))) instanceof GraphQLInterfaceType) {
                     return;
                 }
-                if (!markerVerdicts.getOrDefault(marker.directive(), Set.of()).contains(coordinate)) {
-                    rejections.add(markerRejection(List.of(marker.directive()), coordinate,
-                        marker.unreached().apply(coordinate)));
+                if (!fanOutVerdicts.contains(coordinate)) {
+                    rejections.add(markerRejection(List.of(BuildContext.DIR_TENANT_FAN_OUT), coordinate,
+                        "'" + coordinate + "' declares @tenantFanOut, but the coordinate never"
+                            + " reached the fan-out classification: either the field failed"
+                            + " classification on its own (see its error), or its parent is a"
+                            + " class-, record-, or nesting-backed type, where the fanned"
+                            + " fetcher boundary is deferred in v1. Move the field to a root or"
+                            + " @table-backed parent, or remove the directive."));
                 }
             });
-        }
-
-        private void recordMarkerVerdict(String directive, String coordinate) {
-            markerVerdicts.computeIfAbsent(directive, k -> new HashSet<>()).add(coordinate);
         }
 
         // ===== Per-field arm assignment =====
@@ -683,7 +611,7 @@ public record TenantBindingIndex(
                 return new Verdict.Rejected(List.of());
             }
             if (fanMarked) {
-                recordMarkerVerdict(BuildContext.DIR_TENANT_FAN_OUT, coordinate);
+                fanOutVerdicts.add(coordinate);
                 return fanOutArmOf(site);
             }
             // A query root @routine read the store states a connection for is routed by the store,

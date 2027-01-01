@@ -12,7 +12,6 @@ The rewrite generator declares and supports the following directives. Each is do
 * `@condition`
 * `@construct`
 * `@defaultOrder`
-* `@defaultTenant`
 * `@discriminate`
 * `@discriminator`
 * `@enum`

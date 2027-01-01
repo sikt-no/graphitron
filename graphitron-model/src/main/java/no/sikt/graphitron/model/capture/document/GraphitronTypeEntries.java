@@ -58,9 +58,7 @@ import static org.jooq.impl.DSL.val;
  * fields mean anything: GENERIC matches by class identity and DATABASE by vendor code or SQL
  * state, so each has one. VALIDATION carries nothing beyond its kind, so it is the supertype row
  * alone. Every GENERIC and DATABASE element is a row of its kind's relation whatever it carries.
- * {@code @defaultTenant}, no longer supported and rejected by the classifier, reaches this site too
- * and gets no relation: it declares no argument, so its applied-directive row is the whole fact.
- * Nor does {@code @enum}: all it says is the class it names, which is the code reference every
+ * {@code @enum} gets no relation of its own: all it says is the class it names, which is the code reference every
  * site writes once, {@code graphitron_ast_code_reference_entry}.
  *
  * @see GraphitronAstEntries for what every site's decode holds in common

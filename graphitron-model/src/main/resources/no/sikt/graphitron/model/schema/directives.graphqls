@@ -310,14 +310,6 @@ are queried; omitted, every tenant the request may see is.
 directive @tenantFanOut on FIELD_DEFINITION
 
 """
-No longer supported: every application is rejected at build time. A request names no default
-tenant, so a representation whose `@key` lacks the tenant column cannot name the tenant to fetch
-from. Remove the directive and add the tenant column to the key, or mark the alternative
-`resolvable: false`. Declared only so schemas that still apply it parse and get that message.
-"""
-directive @defaultTenant on OBJECT
-
-"""
 Marks the argument or input field of a root `@service` field that carries the tenant, so the
 service runs on that tenant's connection and the tenant-scoped fields under its result inherit it.
 Multi-tenant builds only (`<tenantColumn>` must be configured). Put it on a scalar argument of the
