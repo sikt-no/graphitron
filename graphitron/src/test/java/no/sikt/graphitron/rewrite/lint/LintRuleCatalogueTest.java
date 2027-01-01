@@ -4,7 +4,6 @@ import no.sikt.graphitron.rewrite.test.tier.UnitTier;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
-import java.util.EnumSet;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -18,36 +17,19 @@ import no.sikt.graphitron.model.lint.LintRule;
  * implemented moved to the cases beside them, where it is the stronger statement: a rule is covered
  * when a corpus written to offend it draws a row, not when a class is on a list.
  *
- * <p>What is left here is about the other three sources, which are producers this enum names and
+ * <p>What is left here is about the other two sources, which are producers this enum names and
  * something elsewhere emits, and about the ids themselves.
  */
 @UnitTier
 class LintRuleCatalogueTest {
-
-
-
-
-    @Test
-    void everyClassifierAdvisoryRuleExists() {
-        // The classifier-owned advisories are tagged onto BuildWarning.LintFinding at their
-        // emit sites (TypeBuilder / FieldBuilder); this pins they remain enumerated as CLASSIFIER.
-        var classifier = Arrays.stream(LintRule.values())
-            .filter(r -> r.source() == LintRule.Source.CLASSIFIER)
-            .map(LintRule::id)
-            .toList();
-        assertThat(classifier).containsExactlyInAnyOrder(
-            "splitquery-redundant-on-discriminated-interface-child",
-            "redundant-record-directive",
-            "asconnection-same-table-pk-in");
-    }
 
     @Test
     void everyCodegenAdvisoryRuleExists() {
         // The codegen advisories are emitted at report assembly from the generator's own producers:
         // the resolved dependency versions (DependencyVersionWarnings) and the emitted registry's
         // federation-directive fold (a
-        // generated type whose carriers disagree on their tags). Neither a visitor nor a classifier site; this pins the CODEGEN
-        // set so a new one is a deliberate registry edit, mirroring the classifier assertion above.
+        // generated type whose carriers disagree on their tags). This pins the CODEGEN set so a new
+        // one is a deliberate registry edit.
         var codegen = Arrays.stream(LintRule.values())
             .filter(r -> r.source() == LintRule.Source.CODEGEN)
             .map(LintRule::id)
@@ -63,7 +45,7 @@ class LintRuleCatalogueTest {
         // The derived-relation producers answer from the store's own derived views and are folded
         // in at report assembly, beside the codegen advisories and told apart from them by being a
         // different producer with its own completeness assertion. This pins the DERIVED set so a
-        // new one is a deliberate registry edit, mirroring the two assertions above it.
+        // new one is a deliberate registry edit, mirroring the assertion above it.
         var derived = Arrays.stream(LintRule.values())
             .filter(r -> r.source() == LintRule.Source.DERIVED)
             .map(LintRule::id)

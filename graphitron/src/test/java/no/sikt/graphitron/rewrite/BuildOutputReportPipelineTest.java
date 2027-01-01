@@ -29,7 +29,7 @@ import no.sikt.graphitron.model.diagnostics.ValidationError;
  * pins the consumer. This drives the actual producer end-to-end against the test jOOQ catalog and
  * asserts that <em>both</em> halves flow through {@code buildOutput()} onto
  * {@link GraphQLRewriteGenerator.BuildOutput#report()}: the store's refusals reach
- * {@code report().errors()}, and {@code bundle.model().warnings()} reaches
+ * {@code report().errors()}, and its lint findings reach
  * {@code report().warnings()} for a schema the store accepts. Without this, a refactor breaking the validator pass or the
  * warnings-into-report wiring leaves the build-time log surface correct (it still runs
  * {@link GraphQLRewriteGenerator#validate()}) while silently dropping diagnostics from the LSP's
@@ -39,8 +39,7 @@ import no.sikt.graphitron.model.diagnostics.ValidationError;
 class BuildOutputReportPipelineTest {
 
     /**
-     * A schema whose only model diagnostic is the walk's redundant @splitQuery on a discriminated
-     * interface child, a classifier warning.
+     * A schema with a redundant @splitQuery on a discriminated interface child, a warning.
      */
     private static final String WARNED = """
         interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
@@ -75,12 +74,12 @@ class BuildOutputReportPipelineTest {
     }
 
     @Test
-    void buildOutput_populatesReportWithModelWarnings(@TempDir Path tmp) throws IOException {
+    void buildOutput_populatesReportWithWarnings(@TempDir Path tmp) throws IOException {
         var report = report(tmp, WARNED);
 
         assertThat(report.errors()).as("nothing in this schema is refused").isEmpty();
         assertThat(report.warnings())
-            .as("model warnings flow through buildOutput() into the report")
+            .as("warnings flow through buildOutput() into the report")
             .extracting(BuildWarning::message)
             .as("the redundant @splitQuery directive surfaces as a build warning")
             .anyMatch(m -> m.contains("Film.contents") && m.contains("redundant"));

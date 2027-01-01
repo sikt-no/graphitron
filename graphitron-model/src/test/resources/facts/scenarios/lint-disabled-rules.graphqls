@@ -1,5 +1,5 @@
-# Three rules disabled over the advisory shape, one per channel a finding arrives by: the engine's
-# camel-case rule, the classifier's splitQuery advisory and the build's jOOQ version nudge. The
+# Three rules disabled over the advisory shape, two of the store's, the camel-case rule and the redundant
+# @splitQuery, and one the build states, its jOOQ version nudge. The
 # findings are what the build reports, so a disabled rule stores none: the three snake_case fields
 # the shape writes draw no finding, where the rules left enabled still do.
 
@@ -7,7 +7,7 @@ extend schema @withConfiguration(lintDisabledRules: ["field-names-camel-case", "
 extend schema @withFacts(docs: [{path: "shapes/lint-advisories"}])
 
 extend schema @assertEmpty(relation: "lint_finding_entry",
-    where: "lint_rule = 'field-names-camel-case'")
+    where: "lint_rule IN ('field-names-camel-case', 'splitquery-redundant-on-discriminated-interface-child')")
 
 extend schema @assertContains(relation: "lint_finding",
     where: "lint_rule = 'types-and-fields-have-descriptions'", rows: """

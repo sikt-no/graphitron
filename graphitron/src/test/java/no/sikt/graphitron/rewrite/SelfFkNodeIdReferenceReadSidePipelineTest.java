@@ -10,7 +10,6 @@ import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import no.sikt.graphitron.model.diagnostics.BuildWarning;
 
 /**
  * Read-side fallout of self-FK {@code @nodeId} reference support. The
@@ -65,12 +64,9 @@ class SelfFkNodeIdReferenceReadSidePipelineTest {
     }
 
     @Test
-    void selfFkReferenceArg_withAsConnection_doesNotFireSameTableAdvisory() {
-        // The would-fire shape: a REQUIRED same-table @nodeId arg composed with @asConnection is the
-        // exact shape the same-table advisory flags (every page would equal the input set). With
-        // @reference present it resolves to DirectFk, not SameTable, so it is NOT collected as a
-        // SameTableHit and the advisory stays silent — the @asConnection composes cleanly with a
-        // self-FK filter (filter narrows; seek paginates within it). The field still classifies.
+    void selfFkReferenceArg_withAsConnection_classifies() {
+        // With @reference the id is of the row the self-FK leads to, so the filter narrows and the
+        // seek pages within it.
         var schema = TestSchemaHelper.buildSchema("""
             type Email implements Node @table(name: "email") @node { id: ID! @nodeId }
             type EmailConnection { edges: [EmailEdge!]! pageInfo: PageInfo! }
@@ -90,10 +86,5 @@ class SelfFkNodeIdReferenceReadSidePipelineTest {
             .isNotInstanceOf(GraphitronField.UnclassifiedField.class);
         assertThat(((QueryField.QueryTableField) f).returnType().wrapper())
             .isInstanceOf(FieldWrapper.Connection.class);
-        assertThat(schema.warnings())
-            .as("the same-table advisory must not fire on a self-FK reference (it is a filter, not identity)")
-            .extracting(BuildWarning::message)
-            .noneMatch(msg -> msg.contains("emailReplies")
-                && msg.contains("every page of @asConnection would equal the input set"));
     }
 }

@@ -1489,10 +1489,8 @@ class NodeIdPipelineTest {
 
     // ===== Classifier: @asConnection + same-table @nodeId leaf advisory =====
     //
-    // Required same-table @nodeId leaves classify normally; the classifier emits a LOG.warn
-    // (covered in AsConnectionSameTableWarnFormatTest). Optional leaves are silent. The walk
-    // is order-independent: ∃-required folds the carrier to Required regardless of SDL
-    // position, but the runtime shape ships either way. FK-target leaves are unaffected.
+    // Required same-table @nodeId leaves classify normally; the asconnection-same-table-pk-in
+    // lint rule reports them. The runtime shape ships either way. FK-target leaves are unaffected.
 
     private static final String CONNECTION_DECLS = """
         type BazConnection { edges: [BazEdge!]! pageInfo: PageInfo! }
@@ -1525,8 +1523,8 @@ class NodeIdPipelineTest {
         ASCONNECTION_PLUS_REQUIRED_ARGUMENT_SAME_TABLE_NODEID_ALLOWED(
             "@asConnection field with a required (NonNull outer) top-level same-table @nodeId arg "
                 + "→ classifies normally with WHERE pk IN (...) + pagination; the production-shape "
-                + "case (mirrors opptak-subgraph's Query.kompetanseregelverkGittIdV2). Warn fires "
-                + "at LOG.warn — the surface is covered in AsConnectionSameTableWarnFormatTest.",
+                + "case (mirrors opptak-subgraph's Query.kompetanseregelverkGittIdV2). The "
+                + "asconnection-same-table-pk-in lint rule reports it.",
             """
             type Baz implements Node @table(name: "baz") @node { id: ID! @nodeId }
             """ + CONNECTION_DECLS + """

@@ -3779,9 +3779,6 @@ class GraphitronSchemaBuilderTest {
             """,
             schema -> {
                 assertThat(schema.type("CustomerInput")).isNotInstanceOf(UnclassifiedType.class);
-                assertThat(schema.warnings())
-                    .anyMatch(w -> w.message().contains("CustomerInput")
-                        && w.message().contains("was ignored"));
             }),
 
         PLAIN_INPUT_ON_LOOKUP_FIELD_STAYS_PLAIN(

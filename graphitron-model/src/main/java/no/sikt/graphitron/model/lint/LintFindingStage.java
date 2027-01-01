@@ -62,7 +62,12 @@ public final class LintFindingStage {
         "connection_order_not_unique_rule",
         "list_order_not_unique_rule",
         "dml_write_length_unrouted_rule",
-        "lookupkey_redundant_on_single_key_rule");
+        "lookupkey_redundant_on_single_key_rule",
+        "splitquery_redundant_on_discriminated_interface_child_rule",
+        "redundant_record_directive_rule",
+        "asconnection_same_table_pk_in_rule",
+        "errors_sigil_redundant_rule",
+        "table_on_input_ignored_rule");
 
     private static final Field<String> PLACE = field(name("PLACE"), SQLDataType.VARCHAR);
     private static final Field<String> MESSAGE = field(name("MESSAGE"), SQLDataType.VARCHAR);

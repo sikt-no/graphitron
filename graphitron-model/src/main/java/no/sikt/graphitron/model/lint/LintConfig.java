@@ -14,13 +14,12 @@ import java.util.Set;
  * <p>The two axes have deliberately different scope:
  * <ul>
  *   <li>{@code disabledRuleIds} drops any {@link no.sikt.graphitron.model.diagnostics.BuildWarning.LintFinding}
- *       carrying that rule id from the combined build-warning list, so it covers both engine findings
- *       and the classifier-sourced advisories.</li>
- *   <li>{@code excludedTypePatterns} skips the engine's AST walk for matching type names only; the
- *       classifier advisories never pass through that walk (they arrive pre-formed on the schema's
- *       warning list), and the flat warning list carries no structured owning-type handle to glob
- *       against, so a classifier advisory on an excluded type still fires and is suppressible by rule
- *       id alone.</li>
+ *       carrying that rule id from the combined build-warning list, whichever producer
+ *       stated it.</li>
+ *   <li>{@code excludedTypePatterns} drops every finding at a type whose name matches, and at
+ *       its fields, arguments and values. A finding about the whole build, such as a version behind
+ *       the one graphitron is built against, is of no type and is suppressible by rule id
+ *       alone.</li>
  * </ul>
  */
 public record LintConfig(Set<String> disabledRuleIds, List<String> excludedTypePatterns) {

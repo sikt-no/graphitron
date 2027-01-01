@@ -501,7 +501,6 @@ public class GraphitronSchemaBuilder {
         // schema (it resolves the forms of names whose classification does not carry one) and must
         // precede emission, so it sits here rather than beside its sibling guards below.
         rejectUnregisteredScalarReferences(ctx, rebuiltAssembled);
-        emitTableOnInputDeprecationWarnings(ctx);
         var classifiedFields = ctx.fieldRegistry.entries();
         Map<String, EntityResolution> entitiesByType =
             EntityResolutionBuilder.build(ctx.typeRegistry, classifiedFields, rebuiltAssembled);

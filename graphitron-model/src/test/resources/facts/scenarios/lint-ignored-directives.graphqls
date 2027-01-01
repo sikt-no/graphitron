@@ -1,0 +1,116 @@
+# Directives graphitron does not read where they stand, each drawing a warning at its author's hand and
+# none of them changing what is generated. redundant-record-directive: @record on Film and FilmRow, whose
+# classes come from @table and from the service handing the value over, and on FilmRowInput, built into
+# the record its service takes. table-on-input-ignored: @table on an input type, worded by what writes
+# through it, an insert for NewFilmInput, a delete for OldFilmInput and nothing for the filter
+# FilmFilterInput. errors-sigil-redundant: "$errors" on AddFilmPayload.errors.
+# splitquery-redundant-on-discriminated-interface-child: @splitQuery on Film.contents and Film.content.
+# asconnection-same-table-pk-in: the ids Query.filmsByIds, Query.filmsNested and Query.filmsPerElement
+# must be given are of the films they page, whether or not one of them may be null.
+#
+# The near misses draw nothing: @record on Loose, which nothing gives a class,
+# AddAnotherPayload's errors written without the name, Film.language, a @splitQuery over
+# a type with a table of its own, and the connections whose ids a call may leave out at the argument
+# (filmsMaybe) or at the input above it (filmsMaybeNested), whose ids are of another row
+# (filmsByLanguage), whose ids the author's own condition takes (filmsOverridden), or that is a plain
+# list (filmsListed).
+
+interface Node { id: ID! }
+interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") { title: String @field(name: "TITLE") }
+type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") { title: String @field(name: "TITLE") }
+type Language implements Node @table(name: "language") @node { id: ID! name: String }
+
+type Film implements Node @table(name: "film") @node @record {
+  id: ID!
+  title: String
+  contents: [Content!]! @splitQuery @reference(path: [{key: "content_film_id_fkey"}])
+  content: Content @splitQuery @reference(path: [{key: "content_film_id_fkey"}])
+  language: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+type FilmRow @record(record: {className: "no.example.Retired"}) { title: String }
+type Loose @record { title: String }
+
+type WriteFailed @error(handlers: [{handler: VALIDATION}]) { path: [String!]! message: String! }
+type AddFilmPayload { film: Film errors: [WriteFailed] @field(name: "$errors") }
+type AddAnotherPayload { film: Film errors: [WriteFailed] }
+
+input FilmRowInput @record { filmId: Int! @field(name: "film_id") }
+input NewFilmInput @table(name: "film") { title: String! languageId: Int! @field(name: "language_id") }
+input OldFilmInput @table(name: "film") { filmId: Int! @field(name: "film_id") }
+input FilmFilterInput @table(name: "actor") { title: String }
+input IdsInput { ids: [ID!]! @nodeId(typeName: "Film") }
+
+type Query {
+  node(id: ID!): Node
+  films(filter: FilmFilterInput): [Film!]!
+  rows(ids: [Int!]!): [FilmRow!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+  modify(in: FilmRowInput!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmRecordService", method: "modifyFilmRecord"})
+  filmsByIds(ids: [ID!]! @nodeId(typeName: "Film")): [Film!]! @asConnection
+  filmsNested(in: IdsInput!): [Film!]! @asConnection
+  filmsMaybe(ids: [ID!] @nodeId(typeName: "Film")): [Film!]! @asConnection
+  filmsMaybeNested(in: IdsInput): [Film!]! @asConnection
+  filmsPerElement(ids: [ID]! @nodeId(typeName: "Film")): [Film!]! @asConnection
+  filmsByLanguage(ids: [ID!]! @nodeId(typeName: "Language") @reference(path: [{key: "film_language_id_fkey"}])): [Film!]! @asConnection
+  filmsOverridden(ids: [ID!]! @nodeId(typeName: "Film")
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ProjectedKeyConditionFixtures",
+      method: "filmKeysIn", argMapping: "filmIds: ids.film_id"}, override: true)): [Film!]! @asConnection
+  filmsListed(ids: [ID!]! @nodeId(typeName: "Film")): [Film!]!
+}
+type Mutation {
+  addFilm(in: NewFilmInput!): AddFilmPayload @mutation(typeName: INSERT, table: "film")
+  addAnother(in: NewFilmInput!): AddAnotherPayload @mutation(typeName: INSERT, table: "film")
+  removeFilm(in: OldFilmInput!): ID @mutation(typeName: DELETE, table: "film")
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect")
+
+# One finding each, at the directive, but for the page, which is at its field: what bounds it is an
+# argument, or an input field other fields may take.
+extend schema @expectEquals(relation: "lint_finding_entry",
+    where: "lint_rule IN ('splitquery-redundant-on-discriminated-interface-child', 'redundant-record-directive', 'asconnection-same-table-pk-in', 'errors-sigil-redundant', 'table-on-input-ignored')", rows: """
+  lint_rule,                                              source_line, source_column
+  asconnection-same-table-pk-in,                          51, 3
+  asconnection-same-table-pk-in,                          52, 3
+  asconnection-same-table-pk-in,                          55, 3
+  errors-sigil-redundant,                                 35, 56
+  redundant-record-directive,                             23, 54
+  redundant-record-directive,                             31, 14
+  redundant-record-directive,                             38, 20
+  splitquery-redundant-on-discriminated-interface-child,  26, 25
+  splitquery-redundant-on-discriminated-interface-child,  27, 20
+  table-on-input-ignored,                                 39, 20
+  table-on-input-ignored,                                 40, 20
+  table-on-input-ignored,                                 41, 23
+  """)
+
+# Each worded with what it is about, and where the same thing is said instead.
+extend schema @expectEquals(relation: "lint_finding",
+    where: "lint_rule IN ('splitquery-redundant-on-discriminated-interface-child', 'redundant-record-directive', 'asconnection-same-table-pk-in', 'errors-sigil-redundant', 'table-on-input-ignored')", rows: """
+  kind,  message
+  ENTRY, "field 'filmsByIds': @nodeId(typeName: 'Film') on 'ids' (required) resolves to 'film', the field's own backing table. A required same-table @nodeId leaf bounds the result to the input id list, so every page of @asConnection would equal the input set. The connection still ships (WHERE pk IN ...) but adds no value over a plain list. To silence this warning, make 'ids' nullable (the filter is applied when ids are supplied, omitted otherwise), drop @asConnection from 'filmsByIds', or use a filter argument that resolves to a different table via FK."
+  ENTRY, "field 'filmsNested': @nodeId(typeName: 'Film') on 'ids' (required) resolves to 'film', the field's own backing table. A required same-table @nodeId leaf bounds the result to the input id list, so every page of @asConnection would equal the input set. The connection still ships (WHERE pk IN ...) but adds no value over a plain list. To silence this warning, make 'ids' nullable (the filter is applied when ids are supplied, omitted otherwise), drop @asConnection from 'filmsNested', or use a filter argument that resolves to a different table via FK."
+  ENTRY, "field 'filmsPerElement': @nodeId(typeName: 'Film') on 'ids' (required) resolves to 'film', the field's own backing table. A required same-table @nodeId leaf bounds the result to the input id list, so every page of @asConnection would equal the input set. The connection still ships (WHERE pk IN ...) but adds no value over a plain list. To silence this warning, make 'ids' nullable (the filter is applied when ids are supplied, omitted otherwise), drop @asConnection from 'filmsPerElement', or use a filter argument that resolves to a different table via FK."
+  ENTRY, "AddFilmPayload.errors: @field(name: ""$errors"") is no longer needed: an errors field reads its errors from the payload its producer returns. Remove the directive."
+  ENTRY, "Type 'Film' carries @record, which is ignored: graphitron derives its class from its @table. Remove the directive."
+  ENTRY, "Type 'FilmRow' carries @record, which is ignored: graphitron derives its class from the method handing it over or taking it, here no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord. Remove the directive."
+  ENTRY, "Type 'FilmRowInput' carries @record, which is ignored: graphitron derives its class from the method handing it over or taking it, here no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord. Remove the directive."
+  ENTRY, "Film.content: @splitQuery is redundant on a field returning a single-table discriminated interface; the discriminated read is always its own statement, and every cardinality, single included, already batches it for the parents. The directive will be ignored."
+  ENTRY, "Film.contents: @splitQuery is redundant on a field returning a single-table discriminated interface; the discriminated read is always its own statement, and every cardinality, single included, already batches it for the parents. The directive will be ignored."
+  ENTRY, "`@table` on input type 'FilmFilterInput' was ignored: an input's backing table is derived from each consuming field, and the directive's `name:` argument is never read. It is deprecated and will be rejected in a future release; remove it now. This input's fields resolve against each consuming field's table, so filters and lookup args need no directive."
+  ENTRY, "`@table` on input type 'NewFilmInput' was ignored: an input's backing table is derived from each consuming field, and the directive's `name:` argument is never read. It is deprecated and will be rejected in a future release; remove it now. For the consuming `@mutation(typeName: INSERT)` field, the write target is derived from the field's return type (a `@table` return, or a payload's `@table`-element data field); for an encoded-ID / scalar return, name it with `@mutation(table: ""..."")` on the field."
+  ENTRY, "`@table` on input type 'OldFilmInput' was ignored: an input's backing table is derived from each consuming field, and the directive's `name:` argument is never read. It is deprecated and will be rejected in a future release; remove it now. For the consuming `@mutation(typeName: DELETE)` field, set the write target with `@mutation(table: ""..."")` on the field, not with `@table` on the input type."
+  """)
+
+# The fix deletes the bare directive, its at sign and its name. FilmRow's has arguments, whose end no
+# position says, and the other rules offer none.
+extend schema @expectEquals(relation: "lint_finding_fix_edit",
+    where: "lint_rule IN ('splitquery-redundant-on-discriminated-interface-child', 'redundant-record-directive', 'asconnection-same-table-pk-in', 'errors-sigil-redundant', 'table-on-input-ignored') AND replacement = ''", rows: """
+  lint_rule,                                              position, start_line, start_column, end_line, end_column
+  redundant-record-directive,                             0, 23, 54, 23, 61
+  redundant-record-directive,                             0, 38, 20, 38, 27
+  splitquery-redundant-on-discriminated-interface-child,  0, 26, 25, 26, 36
+  splitquery-redundant-on-discriminated-interface-child,  0, 27, 20, 27, 31
+  """)

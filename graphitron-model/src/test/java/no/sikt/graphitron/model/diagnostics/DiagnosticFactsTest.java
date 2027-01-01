@@ -208,7 +208,7 @@ class DiagnosticFactsTest {
             String graphName = lent.graphName();
             String source = lent.directory().resolve("s.graphqls").toString();
             var loc = new SourceLocation(2, 1, source);
-            var rule = LintRule.REDUNDANT_RECORD_DIRECTIVE;
+            var rule = LintRule.REFERENCE_PATH_FANS_OUT;
             var warnings = List.<BuildWarning>of(
                 BuildWarning.LintFinding.of("located finding", loc, rule),
                 new BuildWarning.NoRule("advisory", loc),
@@ -266,7 +266,7 @@ class DiagnosticFactsTest {
             DSLContext dsl = lent.dsl();
             String graphName = lent.graphName();
             String source = lent.directory().resolve("s.graphqls").toString();
-            var rule = LintRule.REDUNDANT_RECORD_DIRECTIVE;
+            var rule = LintRule.REFERENCE_PATH_FANS_OUT;
             // Written later-span-first, which is what makes the position column the rule's order
             // rather than a sort of the spans.
             var fix = new LintFix("drop the suffixes", List.of(
@@ -472,7 +472,7 @@ class DiagnosticFactsTest {
                 Rejection.unknownColumn("column 'id' could not be resolved", "id",
                     List.of("film_id")), loc)));
             buildWarningFacts(dsl, graphName, lent.directory()).write(List.of(
-                BuildWarning.LintFinding.of("finding", loc, LintRule.REDUNDANT_RECORD_DIRECTIVE),
+                BuildWarning.LintFinding.of("finding", loc, LintRule.REFERENCE_PATH_FANS_OUT),
                 new BuildWarning.NoRule("advisory", loc)));
             compileFacts(dsl, graphName, lent.directory()).write(new CompileRound(false, List.of(
                 new CompileDiagnostic("/gen/A.java", 12, 7, "ERROR", null, "cannot find symbol"))));

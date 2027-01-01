@@ -1,11 +1,9 @@
 package no.sikt.graphitron.rewrite.validation;
 
-import no.sikt.graphitron.model.diagnostics.BuildWarning;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.MutationField;
-import no.sikt.graphitron.rewrite.model.SourceEnvelope;
 import no.sikt.graphitron.rewrite.test.tier.UnitTier;
 import org.junit.jupiter.api.Test;
 
@@ -84,7 +82,7 @@ class CarrierPayloadErrorChannelValidationTest {
     }
 
     @Test
-    void errorsSigilOnACarrierErrorsField_buildsWithAWarning() {
+    void errorsSigilOnACarrierErrorsField_builds() {
         var schema = TestSchemaHelper.buildSchema(ERRORS + RENTAL + """
             type RentFilmPayload { rentals: [Rental!] errors: [CarrierError] @field(name: "$errors") }
             type Mutation {
@@ -94,11 +92,5 @@ class CarrierPayloadErrorChannelValidationTest {
             """);
         assertThat(((ChildField.ErrorsField) schema.field("RentFilmPayload", "errors"))).isInstanceOf(no.sikt.graphitron.rewrite.model.ChildField.ErrorsField.class);
         assertThat(validate(schema)).isEmpty();
-        assertThat(schema.warnings())
-            .extracting(BuildWarning::message)
-            .anySatisfy(m -> assertThat(m)
-                .contains("RentFilmPayload.errors")
-                .contains("$errors")
-                .contains("no longer needed"));
     }
 }

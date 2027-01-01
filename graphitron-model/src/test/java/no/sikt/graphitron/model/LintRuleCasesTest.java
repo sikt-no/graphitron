@@ -175,7 +175,12 @@ class LintRuleCasesTest {
         "connection-order-not-unique", "scenarios/order-not-unique",
         "list-order-not-unique", "scenarios/order-not-unique",
         "dml-write-length-unrouted", "scenarios/write-length-unrouted",
-        "lookupkey-redundant-on-single-key", "scenarios/lookupkey-redundant-on-single-key");
+        "lookupkey-redundant-on-single-key", "scenarios/lookupkey-redundant-on-single-key",
+        "splitquery-redundant-on-discriminated-interface-child", "scenarios/lint-ignored-directives",
+        "redundant-record-directive", "scenarios/lint-ignored-directives",
+        "asconnection-same-table-pk-in", "scenarios/lint-ignored-directives",
+        "errors-sigil-redundant", "scenarios/lint-ignored-directives",
+        "table-on-input-ignored", "scenarios/lint-ignored-directives");
 
     @Test
     @DisplayName("each rule draws exactly the findings its corpus offends it with")

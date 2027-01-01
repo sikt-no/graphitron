@@ -1,0 +1,16 @@
+# A directive nothing reads is a finding of the type it stands on, so excluding the type silences it as
+# it silences every other rule there. lint-ignored-directives read with Film, its row and every input
+# type excluded: what is left is AddFilmPayload's errors and the three connections, whose fields are
+# Query's.
+
+extend schema @withConfiguration(lintExcludedTypes: ["Film", "FilmRow", "*Input"])
+extend schema @withFacts(docs: [{path: "scenarios/lint-ignored-directives"}])
+
+extend schema @expectEquals(relation: "lint_finding_entry",
+    where: "lint_rule IN ('splitquery-redundant-on-discriminated-interface-child', 'redundant-record-directive', 'asconnection-same-table-pk-in', 'errors-sigil-redundant', 'table-on-input-ignored')", rows: """
+  lint_rule,                                              source_line, source_column
+  asconnection-same-table-pk-in,                          51, 3
+  asconnection-same-table-pk-in,                          52, 3
+  asconnection-same-table-pk-in,                          55, 3
+  errors-sigil-redundant,                                 35, 56
+  """)

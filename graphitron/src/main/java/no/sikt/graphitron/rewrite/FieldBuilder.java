@@ -421,7 +421,6 @@ class FieldBuilder {
     private TableFieldComponents resolveTableFieldComponents(
             String parentTypeName, GraphQLFieldDefinition fieldDef, TableRef table, String returnTypeName, NodeIdArgPlan plan,
             Set<NodeIdDecodeCoordinate> spentInputs) {
-        warnAsConnectionSameTable(fieldDef, plan);
         var refs = classifyArguments(parentTypeName, fieldDef, table, returnTypeName, plan, spentInputs);
         return projectForFilter(refs, parentTypeName, fieldDef, table, returnTypeName);
     }
@@ -587,15 +586,6 @@ class FieldBuilder {
             if (joinPathError != null) return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(joinPathError));
             var interfaceReturnType = new ReturnTypeRef.TableBoundReturnType(
                 elementTypeName, tableInterfaceType.table(), wrapper);
-            // @splitQuery names what this arm does anyway: the discriminated re-projection is
-            // already its own statement, batched for the parents at every cardinality, so the
-            // directive can only be redundant here. Warned and ignored, never a delivery gate.
-            warnIfSplitQueryRedundant(fieldDef, parentTypeName, name, location,
-                LintRule.SPLITQUERY_REDUNDANT_ON_DISCRIMINATED_INTERFACE_CHILD,
-                "@splitQuery is redundant on a field returning a single-table discriminated "
-                + "interface; the discriminated re-projection is always its own statement, and "
-                + "every cardinality, single included, already batches it for the parents. The "
-                + "directive will be ignored.");
             // Delivery is leaf identity, the multi-table sibling's rule: list and connection
             // cardinality batch through a DataLoader (isList() answers true for both wrappers,
             // so the fork below needs no Connection disjunct; the launcher's result shape forks
@@ -2847,7 +2837,6 @@ class FieldBuilder {
                 + " is a non-null list, which the store refuses as ERRORS_FIELD_NON_NULL before the walk reads it");
         }
 
-        warnIfErrorsSigil(fieldDef, parentTypeName);
         if (isOutcome(parentTypeName)) {
             return new ErrorsField(parentTypeName, name, location, errorTypes);
         }

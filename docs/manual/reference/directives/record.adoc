@@ -41,13 +41,12 @@ Nothing else about the type changes: child fields still reach further tables thr
 
 == The build warning
 
-When a reachable type still carries `@record`, the rewrite emits one of three warnings at the type's source location, all of which end "remove it":
+A `@record` on a type that has its class from elsewhere draws the `redundant-record-directive` warning, at the directive, naming where the class comes from:
 
-* *Redundant*: the directive's `className` (or a bare `@record` with none) matches the class the rewrite already derives from the producing field. The directive adds nothing.
-* *Shadowed by `@table`*: the `OBJECT` type also carries xref:table.adoc[`@table`], which supplies the backing class; `@record` is ignored. (This case only arises on object types. `@table` on an input is itself a deprecated, ignored location, so it supplies no backing class and shadows nothing; an input carrying both falls through to the redundant / disagrees-with-reflection cases on its producer's reflected class alone.)
-* *Disagrees*: the directive's `className` names a different class from the one the producing field reflects to. The rewrite uses the reflected class and ignores the directive's claim.
+* an `OBJECT` type with xref:table.adoc[`@table`] has the table's record class;
+* any other type has the class of the method that hands the value over, or, for an input, of the parameter it fills. The warning names it, whether or not the directive's `className` agrees.
 
-A bare `@record` with no `record:` was previously rejected at classify time; it now folds into the redundant case, because `className` was the only field that ever participated in binding.
+`@table` on an input is itself deprecated and ignored, and gives the input no class. Where the directive is written without arguments, the warning offers to delete it in your editor. The warning follows xref:../mojo-configuration.adoc#silencing-lint-warnings[`disabledRules` and `excludedTypes`].
 
 == See also
 

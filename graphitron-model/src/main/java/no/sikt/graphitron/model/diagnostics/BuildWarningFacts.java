@@ -39,8 +39,8 @@ import static no.sikt.graphitron.model.Tables.LINT_FINDING_REPORTED_LOCATION;
  *
  * <p>Only what the store does not decide. A finding of an {@linkplain LintRule.Source#ENGINE engine}
  * rule is one the capture's {@link no.sikt.graphitron.model.lint.LintFindingStage} already wrote,
- * with its message and fix, so it is passed over here rather than written twice; what remains is the
- * walk's classifier findings and the producers folded in at report assembly. The partition this
+ * with its message and fix, so it is passed over here rather than written twice; what remains is
+ * the producers folded in at report assembly. The partition this
  * replaces is the {@code REPORTED} findings alone, so the capture's rows stand across a load.
  *
  * <p>The input is exactly the list the report is assembled from, after the disabled-rule

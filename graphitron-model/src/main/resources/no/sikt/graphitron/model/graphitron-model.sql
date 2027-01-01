@@ -15760,12 +15760,12 @@ CREATE TABLE lint_rule (
   source   VARCHAR NOT NULL,
   severity VARCHAR NOT NULL,
   PRIMARY KEY (rule_id),
-  CHECK (source IN ('ENGINE', 'CLASSIFIER', 'CODEGEN', 'DERIVED')),
+  CHECK (source IN ('ENGINE', 'CODEGEN', 'DERIVED')),
   CHECK (severity IN ('ERROR', 'WARNING'))
 );
 COMMENT ON TABLE lint_rule IS 'One lint rule the generator declares: its identity, which producer mints its findings, and how severe a finding of it is. For example field-names-camel-case is an engine rule and a warning.';
 COMMENT ON COLUMN lint_rule.rule_id IS 'the rule''s stable kebab-case identity, which is LintRule.id() and the only string form of a rule that crosses a wire. Not partitioned by graph: a rule exists because the generator declares it, not because a consumer''s schema does, so the same row serves every graph in the store';
-COMMENT ON COLUMN lint_rule.source IS 'which producer mints this rule''s findings: an engine statement, a classifier verdict tagged at its emit site, an advisory one of the generator''s own producers states, or a reduction over a derived relation. The axis the engine''s completeness gate turns on, and about the producer rather than about what the finding is derived from, so a rule reading store rows is an engine rule like any other';
+COMMENT ON COLUMN lint_rule.source IS 'which producer mints this rule''s findings: an engine statement, an advisory one of the generator''s own producers states, or a reduction over a derived relation. The axis the engine''s completeness gate turns on, and about the producer rather than about what the finding is derived from, so a rule reading store rows is an engine rule like any other';
 COMMENT ON COLUMN lint_rule.severity IS 'how severe a finding of this rule is. A column of the rule and not of the finding, per this family''s charter: severity follows from the rule, so two findings of one rule cannot disagree and nothing has to decide which of them is right. Every rule is a warning today, which is a fact about the rules rather than a limit of the column';
 
 INSERT INTO lint_rule VALUES
@@ -15783,9 +15783,11 @@ INSERT INTO lint_rule VALUES
   ('list-order-not-unique', 'ENGINE', 'WARNING'),
   ('dml-write-length-unrouted', 'ENGINE', 'WARNING'),
   ('lookupkey-redundant-on-single-key', 'ENGINE', 'WARNING'),
-  ('splitquery-redundant-on-discriminated-interface-child', 'CLASSIFIER', 'WARNING'),
-  ('redundant-record-directive', 'CLASSIFIER', 'WARNING'),
-  ('asconnection-same-table-pk-in', 'CLASSIFIER', 'WARNING'),
+  ('splitquery-redundant-on-discriminated-interface-child', 'ENGINE', 'WARNING'),
+  ('redundant-record-directive', 'ENGINE', 'WARNING'),
+  ('asconnection-same-table-pk-in', 'ENGINE', 'WARNING'),
+  ('errors-sigil-redundant', 'ENGINE', 'WARNING'),
+  ('table-on-input-ignored', 'ENGINE', 'WARNING'),
   ('graphql-java-version-lag', 'CODEGEN', 'WARNING'),
   ('jooq-version-lag', 'CODEGEN', 'WARNING'),
   ('shared-type-tags-narrowed', 'CODEGEN', 'WARNING'),
@@ -15844,8 +15846,8 @@ COMMENT ON COLUMN lint_finding_entry.source_column IS 'column of the same; keyed
 COMMENT ON COLUMN lint_finding_entry.place IS 'the place lint_finding states, rendered from the position as file, line and column. Generated, so nothing writes it';
 COMMENT ON COLUMN lint_finding_entry.kind IS 'always ENTRY, the subtype of lint_finding this relation is, pinned so the foreign key holds the row to a finding of that kind. Generated, so nothing writes it';
 
--- A finding the build's report carried and the store does not decide: the walk's classifier
--- findings and the producers folded in at report assembly, written by the dev goal's load.
+-- A finding the build's report carried and the store does not decide: the producers folded in
+-- at report assembly, written by the dev goal's load.
 CREATE TABLE lint_finding_reported (
   graph_name VARCHAR NOT NULL,
   ordinal    INT     NOT NULL,
@@ -15856,7 +15858,7 @@ CREATE TABLE lint_finding_reported (
   FOREIGN KEY (graph_name, place, lint_rule, kind)
     REFERENCES lint_finding (graph_name, place, lint_rule, kind) ON DELETE CASCADE
 );
-COMMENT ON TABLE lint_finding_reported IS 'One lint finding the build''s report carried that the store does not decide, at its place in the report''s order: the subtype of lint_finding for the walk''s classifier findings and the producers folded in at report assembly. For example a bare @record the classifier finds redundant draws one row of redundant-record-directive at its ordinal.';
+COMMENT ON TABLE lint_finding_reported IS 'One lint finding the build''s report carried that the store does not decide, at its place in the report''s order: the subtype of lint_finding for the producers folded in at report assembly. For example a @reference path that fans out draws one row of reference-path-fans-out at its ordinal.';
 COMMENT ON COLUMN lint_finding_reported.graph_name IS 'the owning graph''s partition, anchored through the supertype';
 COMMENT ON COLUMN lint_finding_reported.ordinal IS 'emit order among the report''s findings the store does not decide, 0-based, after the disabled-rule filter; the key, several such findings having no position at all';
 COMMENT ON COLUMN lint_finding_reported.lint_rule IS 'LintRule.id(), carried into the supertype''s key';
@@ -16571,9 +16573,9 @@ INSERT INTO meta_stage_write VALUES
   ('path-elements', 'graphitron_defect'),
   ('path-elements', 'graphitron_defect_detail'),
   ('routine-results', 'graphitron_routine_result'),
+  ('occurrences', 'graphitron_errors_field'),
   ('occurrences', 'graphitron_occurrence'),
   ('occurrences', 'graphitron_occurrence_chain'),
-  ('occurrences', 'graphitron_errors_field'),
   ('occurrences', 'graphitron_occurrence_input_type'),
   ('occurrences', 'graphitron_occurrence_construct_bound'),
   ('argmapping-landings', 'graphitron_argmapping_entry_call'),
@@ -16930,9 +16932,9 @@ INSERT INTO meta_stage_write VALUES
 INSERT INTO meta_stage_dependency VALUES
   ('nodes', 'macro-expansion'),
   ('fetchers', 'nodes'),
+  ('fetchers', 'occurrences'),
   ('occurrence-values', 'nodes'),
   ('occurrence-values', 'node-key-columns'),
-  ('fetchers', 'occurrences'),
   ('published-types', 'macro-expansion'),
   ('published-types', 'federation-vocabulary'),
   ('graph-classes', 'class-exits'),
@@ -17317,10 +17319,10 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-values', 'occurrences'),
   ('occurrence-values', 'table-types'),
   ('occurrences', 'binding-claims'),
+  ('occurrences', 'directive-applications'),
   ('occurrences', 'federation-vocabulary'),
   ('occurrences', 'field-targets'),
   ('occurrences', 'macro-expansion'),
-  ('occurrences', 'directive-applications'),
   ('occurrences', 'table-types'),
   ('outbox', 'anchor'),
   ('outbox', 'argmapping-landings'),
@@ -17334,13 +17336,22 @@ INSERT INTO meta_stage_dependency VALUES
   ('outbox', 'occurrences'),
   ('lint-findings', 'anchor'),
   ('lint-findings', 'configuration'),
+  ('lint-findings', 'federation-vocabulary'),
   ('lint-findings', 'fetchers'),
+  ('lint-findings', 'field-targets'),
   ('lint-findings', 'macro-expansion'),
   ('lint-findings', 'occurrence-bindings'),
+  ('lint-findings', 'occurrence-builds'),
+  ('lint-findings', 'occurrence-depths'),
+  ('lint-findings', 'occurrence-lists'),
   ('lint-findings', 'occurrence-lookup-keys'),
   ('lint-findings', 'occurrence-orderings'),
+  ('lint-findings', 'occurrence-overrides'),
   ('lint-findings', 'occurrence-producers'),
-  ('lint-findings', 'occurrences');
+  ('lint-findings', 'occurrences'),
+  ('lint-findings', 'table-types'),
+  ('lint-findings', 'type-backing-seeds'),
+  ('lint-findings', 'type-backings');
 
 -- The call relations split between the stage writing the producers' calls and the one writing the
 -- conditions' and the expressions', by call kind (Alf, 2026-11-12). The bindings split by their kind
@@ -20253,9 +20264,9 @@ INSERT INTO meta_relation VALUES
    'For example an input object named WidgetFilter draws one row of input-object-name-suffix at the position its declaration was written at.',
    'The store-decided half of lint_finding, written by the capture rather than loaded from a build''s report, so a fact document can claim a finding, its message and its fix, and an editor offers a quick fix off the rows the capture wrote. Keyed on the position rather than on the coordinate, because a name spelled wrongly at a base declaration and at two extensions is three places the author edits, one row each. Each lint rule is a rule file of the stage stating its own positions, wording and fix, and a disabled rule''s findings are left out, so a row is a finding the build reports. A row asserts a defect, so a rule''s population is the positions where the author could have written it otherwise: a type extension carries no description slot, so an undescribed one draws no row. Its foreign key to the entry collects the finding when the document stops writing what it is about.'),
   ('lint_finding_reported', 'lint-reported-finding', 'report',
-   'One lint finding the build''s report carried that the store does not decide, at its place in the report''s order: the subtype of lint_finding for the walk''s classifier findings and the producers folded in at report assembly.',
-   'For example a bare @record the classifier finds redundant draws one row of redundant-record-directive at its ordinal.',
-   'The half of lint_finding the store does not decide yet, loaded by the dev goal from the report''s suppression-filtered warning list, keyed by emit order because several of its producers have no position. Transitional with the classification walk for the classifier findings, which move to lint_finding_entry as each detection is rebuilt store-native; the producers folded in at report assembly remain. Its location is a relation of its own, so a whole-build finding has no row rather than three nulls.'),
+   'One lint finding the build''s report carried that the store does not decide, at its place in the report''s order: the subtype of lint_finding for the producers folded in at report assembly.',
+   'For example a @reference path that fans out draws one row of reference-path-fans-out at its ordinal.',
+   'The half of lint_finding the store does not decide, loaded by the dev goal from the report''s suppression-filtered warning list, keyed by emit order because several of its producers have no position. Its location is a relation of its own, so a whole-build finding has no row rather than three nulls.'),
   ('lint_finding_reported_location', 'lint-reported-finding', 'report',
    'The written position one reported lint finding is at.',
    'For example a bare @record found redundant at line 7 of schema.graphqls is one row reading that file, line and column, and a dependency-currency advisory, about the whole build, has none.',

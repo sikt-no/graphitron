@@ -20,9 +20,7 @@ import java.util.Optional;
  *       federation compound-key advisory {@code EntityResolutionBuilder} emits). Shape-parallel to
  *       the previous flat record.</li>
  *   <li>{@link LintFinding}: a lint-rule finding carrying a typed {@link LintRule} and an
- *       {@link Optional} {@link LintFix}. The classifier-owned advisories (redundant {@code @record},
- *       {@code @splitQuery}-on-record, same-table {@code @asConnection}) are this arm too, tagged at
- *       their existing classifier emit site; they are not re-derived by the lint engine.</li>
+ *       {@link Optional} {@link LintFix}.</li>
  * </ul>
  *
  * <p>Both arms flow into {@code ValidationReport} exactly as warnings did before sealing, so the LSP

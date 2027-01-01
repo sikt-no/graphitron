@@ -202,10 +202,6 @@ class TypeBuilder {
         // Emit the directive-ignored warning in a dedicated pass over getAllTypesAsList so the
         // warning order is stable (SDL order) and independent of walk order. It reads only the
         // reflection-binding fixed point and SDL directives, never the registry.
-        for (var namedType : ctx.schema.getAllTypesAsList()) {
-            if (namedType.getName().startsWith("__")) continue;
-            emitDirectiveIgnoredWarning(namedType);
-        }
         // The grounding passes probe the structural payload scan (and through it lookAheadVerdict)
         // while the binding fold is still forming; verdicts computed then predate the fixed point
         // and must not stick. Opening the memo for writes here, rather than clearing it, is what

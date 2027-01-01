@@ -1,7 +1,6 @@
 package no.sikt.graphitron.rewrite;
 
 import com.palantir.javapoet.TypeSpec;
-import no.sikt.graphitron.rewrite.generators.TypeFetcherGenerator;
 import no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
@@ -68,9 +67,6 @@ class TableOnInputIgnoredNestingTest {
             .as("identical generated fetchers: the nested @table changed nothing about how the "
                 + "group's column binds")
             .isEqualTo(fetchers(NESTED_DIRECTIVELESS));
-        assertThat(schema.warnings())
-            .as("the nested type earns its own deprecation advisory")
-            .anyMatch(w -> w.message().contains("NestedGroup") && w.message().contains("was ignored"));
     }
 
     /**

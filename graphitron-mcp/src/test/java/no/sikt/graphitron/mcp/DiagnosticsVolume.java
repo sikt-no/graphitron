@@ -62,13 +62,13 @@ final class DiagnosticsVolume {
 
     static List<BuildWarning> standardWarnings() {
         return List.of(
-            BuildWarning.LintFinding.of("Film.language: @record is redundant",
-                new SourceLocation(2, 3, FILM_FILE), LintRule.REDUNDANT_RECORD_DIRECTIVE),
+            BuildWarning.LintFinding.of("Film.language: the path fans out",
+                new SourceLocation(2, 3, FILM_FILE), LintRule.REFERENCE_PATH_FANS_OUT),
             BuildWarning.LintFinding.of("graphql-java is behind the version graphitron is built against", null,
                 LintRule.GRAPHQL_JAVA_VERSION_LAG),
             BuildWarning.LintFinding.of("jOOQ is behind the version graphitron is built against", null,
                 LintRule.JOOQ_VERSION_LAG),
-            new BuildWarning.NoRule("@table on input type 'FilmInput' is deprecated",
+            new BuildWarning.NoRule("Parameter names are not available",
                 new SourceLocation(8, 1, FILM_FILE)));
     }
 

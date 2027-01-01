@@ -27,7 +27,7 @@ class DiagnosticsToolWarningsTest {
                 DiagnosticsTool.diagnosticsResult(handle, Map.of())))
             .anySatisfy(d -> assertThat(d)
                 .containsEntry("severity", "warning")
-                .containsEntry("lintRule", "redundant-record-directive")));
+                .containsEntry("lintRule", "reference-path-fans-out")));
     }
 
     @Test

@@ -32,23 +32,19 @@ import no.sikt.graphitron.model.lint.LintRule;
  * {@code @nodeId} hygiene advisory on {@code Query.filmsConnectionByRequiredIds}. That field is
  * the execution-tier proof (in {@link GraphQLQueryTest#filmsConnectionByRequiredIds_idsSupplied_paginatesBoundedSet})
  * that the production shape ships a working WHERE-pk-IN connection; the shape intrinsically
- * warns, so the warning is pinned here rather than tolerated as log noise. The message format
- * itself is pinned on minimal SDL by {@code AsConnectionSameTableWarnFormatTest}.
+ * warns, so the warning is pinned here rather than tolerated as log noise.
  *
  * <p>The second is the {@code @table}-on-input deprecation advisory for {@code CityCountryFilter},
- * the fixture that proves the pass fires end-to-end through the plugin. Unlike the first it is a
- * plain {@link BuildWarning.NoRule} rather than a {@code LintFinding}, so it rides no rule source
- * and cannot be segregated by the filters below; that is why it is asserted here rather than
- * carved out. The message format is pinned on minimal SDL by
- * {@code TableOnInputDeprecationWarningTest}.
+ * the fixture that proves the pass fires end-to-end through the plugin. The
+ * messages of both are pinned on minimal SDL by the {@code lint-ignored-directives} fact document in
+ * graphitron-model.
  *
  * <p>The other four are the {@link LintRule#CONNECTION_ORDER_NOT_UNIQUE} advisory, first on
  * {@code Query.tilgangerConnection}, a connection over a table-valued function result: the result
  * has no key graphitron could append to make the order identify a row, so whether
  * {@code (organisasjonskode, rollekode)} is unique is the author's word. The fixture is the
  * end-to-end proof that a keyless connection still pages on its listed columns, so the warning is
- * pinned here, as it is on the three child connections over keyless results below. The rule is an
- * engine statement, so unlike the first it is let through the engine filter by name; its message
+ * pinned here, as it is on the three child connections over keyless results below. Its message
  * format is pinned on minimal SDL by the {@code order-not-unique} fact document in graphitron-model.
  *
  * <p>The same keyless tables also carry ordered lists, each of which raises
@@ -61,6 +57,10 @@ class FixtureWarningsGateTest {
 
     private static final Path FIXTURE_SCHEMA =
         Path.of("src/main/resources/graphql/schema.graphqls").toAbsolutePath();
+
+    /** The engine's rules the fixture breaks on purpose, each finding of which is declared below. */
+    private static final java.util.Set<LintRule> DECLARED = java.util.Set.of(LintRule.ASCONNECTION_SAME_TABLE_PK_IN,
+        LintRule.TABLE_ON_INPUT_IGNORED, LintRule.CONNECTION_ORDER_NOT_UNIQUE);
 
     private static final String OUTPUT_PACKAGE = "no.sikt.graphitron.generated";
     private static final String JOOQ_PACKAGE = "no.sikt.graphitron.rewrite.test.jooq";
@@ -108,24 +108,20 @@ class FixtureWarningsGateTest {
 
         // SDL lint findings (the engine's statements) ride this same warning channel and are
         // exercised by LintRuleCasesTest. This gate pins the advisories the fixture carries on
-        // purpose, so it filters the engine lint findings out, all but the connection-order one,
-        // which the fixture's keyless connections are written to raise; a CLASSIFIER advisory (the
-        // same-table @asConnection one below) is itself a LintFinding and stays in scope here.
+        // purpose, so of the engine's rules it lets through by name those the fixture is
+        // written to raise.
         List<BuildWarning> warnings = allWarnings.stream()
             .filter(w -> !(w instanceof BuildWarning.LintFinding lf
                 && lf.rule().source() == no.sikt.graphitron.model.lint.LintRule.Source.ENGINE
-                && lf.rule() != LintRule.CONNECTION_ORDER_NOT_UNIQUE))
+                && !DECLARED.contains(lf.rule())))
             // Codegen advisories (whole-build facts folded in at report assembly): the dependency
             // currency nudge, owned by DependencyVersionWarningsTest, so segregate it like the
             // ENGINE lint findings above.
             .filter(w -> !(w instanceof BuildWarning.LintFinding lf
                 && lf.rule().source() == no.sikt.graphitron.model.lint.LintRule.Source.CODEGEN))
-            // The list-order-not-unique advisory fires once per ordered list over a keyless table, and
-            // the fixture's keyless views and tables carry several; the count is not what this gate
-            // pins, so they are segregated here and asserted as a set below.
-            .filter(w -> !(w instanceof BuildWarning.LintFinding lf
-                && lf.rule() == LintRule.LIST_ORDER_NOT_UNIQUE))
             .toList();
+        // One per ordered list over a keyless table, of which the fixture carries several; the count is
+        // not what this gate pins, so they are asserted as a set below.
         List<BuildWarning> listWarnings = allWarnings.stream()
             .filter(w -> w instanceof BuildWarning.LintFinding lf
                 && lf.rule() == LintRule.LIST_ORDER_NOT_UNIQUE)
@@ -209,10 +205,8 @@ class FixtureWarningsGateTest {
         assertThat(warnings)
             .as("the @table-on-input deprecation advisory for the CityCountryFilter fixture")
             .anySatisfy(warning -> {
-                assertThat(warning)
-                    .as("a plain NoRule advisory, not a lint finding: a deprecation announcement "
-                        + "carries no rule and no fix")
-                    .isInstanceOf(BuildWarning.NoRule.class);
+                assertThat(warning).isInstanceOfSatisfying(BuildWarning.LintFinding.class, lf ->
+                    assertThat(lf.rule()).isEqualTo(LintRule.TABLE_ON_INPUT_IGNORED));
                 assertThat(warning.message())
                     .contains("`@table` on input type 'CityCountryFilter'")
                     .contains("was ignored")

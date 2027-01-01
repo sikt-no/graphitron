@@ -3,7 +3,7 @@
 -- that have to change: a directive, an argument of one, and a field of an input object passed to
 -- one. Each spells the coordinate of the thing it found and asks graphitron_deprecated once, which
 -- holds whatever the corpus retired whichever marker said so. @record is passed over, its redundancy
--- being a classifier advisory with its own rule id, and two rules reporting one application would
+-- being redundant-record-directive's, and two rules reporting one application would
 -- be two findings for one edit. Only an application written on a declaration counts, the element
 -- one hop up the tree, which is also what a consumer exclusion is matched against. No fix: the
 -- replacement is named in prose by the definition.

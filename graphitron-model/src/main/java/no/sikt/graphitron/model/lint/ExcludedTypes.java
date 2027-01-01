@@ -17,11 +17,6 @@ import java.util.regex.Pattern;
  * the store-reading producers are in this module, which {@code graphitron} depends on. Beside
  * {@link LintConfig}, whose {@code excludedTypePatterns} it compiles, is the one place both can
  * reach.
- *
- * <p>The exclusion stays scoped to what carries a type name. A classifier advisory arrives
- * pre-formed on the schema's warning list with no structured owning type to match against, so it
- * is suppressible by rule id alone; that asymmetry is stated on {@link LintConfig} and this type
- * does not change it.
  */
 public final class ExcludedTypes {
 

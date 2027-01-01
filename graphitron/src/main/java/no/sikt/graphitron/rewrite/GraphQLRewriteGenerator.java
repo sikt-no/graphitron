@@ -1061,8 +1061,7 @@ public class GraphQLRewriteGenerator {
         // producer. Folded in here rather than run as a lint visitor because it drives one
         // statement from a recursive view; a per-node visitor would correlate that view once per
         // field. It applies excludedTypes itself, through the engine's own matcher: the finding
-        // lands at an SDL coordinate the consumer may have asked not to be linted, so the
-        // asymmetry the comment below accepts for the classifier advisories would read as a bug.
+        // lands at an SDL coordinate the consumer may have asked not to be linted.
         all.addAll(no.sikt.graphitron.model.lint.ReferencePathFanout.findings(store));
         return all;
     }
@@ -1079,13 +1078,10 @@ public class GraphQLRewriteGenerator {
     private List<BuildWarning> suppressed(List<BuildWarning> warnings) {
         var disabled = GraphConfiguration.disabledRuleIds(store);
         var all = new java.util.ArrayList<BuildWarning>(warnings);
-        // Disabled-rule filter over the *combined* list: keying on the typed rule id after the
-        // classifier advisories (schema.warnings()) and engine findings are concatenated means it
-        // covers both channels, so a classifier advisory is suppressible by rule id like any
-        // other. excludedTypes, in contrast, is applied by each producer that has a type name to
-        // apply it to: the engine before its walk and the fan-out producer at its coordinate. A
-        // classifier advisory arrives with no structured owning type to match against, so one on
-        // an excluded type still fires and is suppressible by rule id alone.
+        // Disabled-rule filter over the *combined* list: keying on the typed rule id after every
+        // producer's findings are concatenated covers them all. excludedTypes, in contrast, is
+        // applied by each producer whose findings are of a type: the store's rules where they are
+        // stated and the fan-out producer at its coordinate.
         if (!disabled.isEmpty()) {
             all.removeIf(w -> w instanceof BuildWarning.LintFinding lf && disabled.contains(lf.rule().id()));
         }

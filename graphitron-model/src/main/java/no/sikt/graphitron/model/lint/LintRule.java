@@ -16,10 +16,8 @@ package no.sikt.graphitron.model.lint;
  * registry coverage test rather than this prose and the axis is unambiguous: every assertion it
  * makes is about which completeness gate owns a rule. {@link Source#ENGINE} rules are the engine's
  * own statements, each a rule file of {@link LintFindingStage}, and what one of them reads is its
- * own business (a rule answering from store rows is an engine rule like any other). {@link Source#CLASSIFIER} rules are
- * advisories the classifier already computes and emits from inside the type/field builders; the
- * engine never re-derives them, so they have no visitor and are tagged onto the existing classifier
- * warning at its emit site. {@link Source#CODEGEN} and {@link Source#DERIVED} are the two
+ * own business (a rule answering from store rows is an engine rule like any other).
+ * {@link Source#CODEGEN} and {@link Source#DERIVED} are the two
  * fold-in producers at report assembly, told apart by which producer they are rather than by
  * their evidence. Keying the coverage assertion off this axis is what lets the engine assert
  * completeness over a declared partition without a producer outside it looking like an orphan rule.
@@ -40,16 +38,15 @@ public enum LintRule {
     LIST_ORDER_NOT_UNIQUE("list-order-not-unique", Source.ENGINE),
     DML_WRITE_LENGTH_UNROUTED("dml-write-length-unrouted", Source.ENGINE),
     LOOKUPKEY_REDUNDANT_ON_SINGLE_KEY("lookupkey-redundant-on-single-key", Source.ENGINE),
-
-    // Classifier-owned advisories (surfaced and tagged here, not re-derived; no engine visitor).
     SPLITQUERY_REDUNDANT_ON_DISCRIMINATED_INTERFACE_CHILD(
-        "splitquery-redundant-on-discriminated-interface-child", Source.CLASSIFIER),
-    REDUNDANT_RECORD_DIRECTIVE("redundant-record-directive", Source.CLASSIFIER),
-    ASCONNECTION_SAME_TABLE_PK_IN("asconnection-same-table-pk-in", Source.CLASSIFIER),
+        "splitquery-redundant-on-discriminated-interface-child", Source.ENGINE),
+    REDUNDANT_RECORD_DIRECTIVE("redundant-record-directive", Source.ENGINE),
+    ASCONNECTION_SAME_TABLE_PK_IN("asconnection-same-table-pk-in", Source.ENGINE),
+    ERRORS_SIGIL_REDUNDANT("errors-sigil-redundant", Source.ENGINE),
+    TABLE_ON_INPUT_IGNORED("table-on-input-ignored", Source.ENGINE),
 
     // Codegen advisories: facts the generator's own producers state, folded in at report assembly,
-    // not derived from the AST and not from a per-field classifier verdict, so neither an engine
-    // visitor nor a classifier-tagged advisory. Emitted from GraphQLRewriteGenerator via
+    // not derived from the AST, so no engine rule. Emitted from GraphQLRewriteGenerator via
     // DependencyVersionWarnings (the resolved dependency graph) and the emitted registry's
     // federation-directive fold (a generated type whose carriers disagree on their tags).
     GRAPHQL_JAVA_VERSION_LAG("graphql-java-version-lag", Source.CODEGEN),
@@ -59,16 +56,14 @@ public enum LintRule {
     // Derived-relation producers: a set reduction over one derived view, folded in at report
     // assembly beside the codegen advisories. Not an engine visitor, because the view is a
     // recursive walk carrying window terms and a per-node traversal would correlate it once per
-    // field; not a classifier verdict, having no emit site in the builders.
+    // field.
     REFERENCE_PATH_FANS_OUT("reference-path-fans-out", Source.DERIVED);
 
     /** Where a rule's findings originate, and therefore whether the engine registry owns it. */
     public enum Source {
         /** A rule stated as a rule file of the lint-findings stage, and reached by a case beside it. */
         ENGINE,
-        /** A classifier verdict tagged at its existing emit site; never registered to a visitor. */
-        CLASSIFIER,
-        /** A fact one of the generator's own producers states, folded in at report assembly; no visitor, no classifier site. */
+        /** A fact one of the generator's own producers states, folded in at report assembly. */
         CODEGEN,
         /**
          * A set reduction over the store's derived relations, minted by a producer in
