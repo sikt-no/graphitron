@@ -15,7 +15,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code @tenantFanOut} rejection ladder, mirroring {@link TenantBindingClassificationTest}'s
  * per-arm discipline over the same fixture catalog ({@code film_id} as the configured tenant
  * column). Every marker rejection is validate-time and fan-out-specific: a marked field never
- * falls through to the generic cross-scope or {@code noTenantBinding} message.
+ * falls through to the generic {@code noTenantBinding} message.
  */
 @UnitTier
 class TenantFanOutClassificationTest {
@@ -342,31 +342,22 @@ class TenantFanOutClassificationTest {
     }
 
     @Test
-    void markerOnAnInterfaceFieldRejects_theSweepWalksInterfaces() {
-        // @tenantFanOut is legal on interface field definitions, graphql-java does not copy
-        // interface-field directives onto implementors, and field classification models only
-        // object coordinates: without the sweep walking interfaces the marker here was silently
-        // ignored. The implementor's copy is deliberately unmarked, so the rejection can only
-        // come from the interface coordinate.
+    void markerOnAnInterfaceFieldIsAccepted_itsImplementorsFieldsDecide() {
+        // graphql-java does not copy interface-field directives onto implementors, so the marker
+        // on FannedFilms.films says nothing the implementor's own marker does not; the
+        // implementor's field reaches the ladder and fans out.
         var schema = build("""
-            interface Subject @table(name: "jti_subject") @discriminate(on: "subject_kind") {
-                subjectId: Int! @field(name: "jti_subject_id")
-                subjectKind: String! @field(name: "subject_kind")
-                films: [Film] @tenantFanOut
-            }
-            type AppAccount implements Subject @table(name: "jti_subject") @discriminator(value: "APP") {
-                subjectId: Int! @field(name: "jti_subject_id")
-                subjectKind: String! @field(name: "subject_kind")
-                films: [Film]
+            interface FannedFilms { films: [Film] @tenantFanOut }
+            type Language implements FannedFilms @table(name: "language") {
+                name: String
+                films: [Film] @reference(path: [{key: "film_language_id_fkey"}]) @tenantFanOut
             }
             type Film @table(name: "film") { title: String }
-            type Query { subjects: [Subject!]! }
+            type Query { languages: [Language!]! }
             """);
 
-        assertThat(schema.tenantBindings().rejections())
-            .anyMatch(e -> e.rejection() instanceof Rejection.InvalidSchema.DirectiveConflict conflict
-                && conflict.directives().contains("tenantFanOut")
-                && conflict.message().contains("'Subject.films'"));
+        assertThat(schema.tenantBindingOf("Language", "films")).isEqualTo(TenantBinding.FanOut.PLAIN);
+        assertThat(schema.tenantBindings().rejections()).isEmpty();
     }
 
     @Test

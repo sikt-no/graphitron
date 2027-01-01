@@ -44,7 +44,12 @@ type Film implements Node @table(name: "film") @node(keyColumns: ["film_id"]) {
         className: "no.sikt.graphitron.rewrite.test.services.FilmRatingHolderService", method: "servedBy"})
     # A nesting edge: FilmStock has no @table and shares the film row.
     stock: FilmStock
+    # A child over a tenant's table and a global one, each row keyed on the film: read on the
+    # film's tenant's connection, whose database serves the global film_endorsement table too.
+    following: [FilmFollowing!]!
 }
+
+union FilmFollowing = Inventory | FilmEndorsement
 
 # Inherited arm on a nesting type: its fields route exactly as Film's own would, reading from the
 # tenant the film was fetched under and partitioning each loader per tenant. The connection's lazy
@@ -161,8 +166,14 @@ type ShelfDisc implements ShelfItem @table(name: "shelf_item") @discriminator(va
     title: String
 }
 
+# Films a type fans out over every tenant the request may see, declared on an interface: the marker
+# on the interface's field says what its implementors' fields say.
+interface FannedFilms {
+    films: [Film] @tenantFanOut
+}
+
 # Global-read arm: global reference data on the key whose tenant part is empty.
-type Language @table(name: "language") {
+type Language implements FannedFilms @table(name: "language") {
     name: String
     # Default-source arm: a child service on a global parent runs on the same empty key, since its
     # SQL is opaque to the build.

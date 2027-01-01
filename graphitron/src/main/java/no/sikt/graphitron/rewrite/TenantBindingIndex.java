@@ -645,6 +645,12 @@ public record TenantBindingIndex(
          */
         private void sweepUnreachedMarkers() {
             forEachMarkerApplication(sdl, (marker, coordinate) -> {
+                // A field of an interface says what its implementors' fields say, each of which
+                // reaches the ladder on its own.
+                if (!marker.typeSite()
+                        && sdl.getType(coordinate.substring(0, coordinate.indexOf('.'))) instanceof GraphQLInterfaceType) {
+                    return;
+                }
                 if (!markerVerdicts.getOrDefault(marker.directive(), Set.of()).contains(coordinate)) {
                     rejections.add(markerRejection(List.of(marker.directive()), coordinate,
                         marker.unreached().apply(coordinate)));
@@ -664,9 +670,9 @@ public record TenantBindingIndex(
             String coordinate = coord.getTypeName() + "." + coord.getFieldName();
             // A tenancy marker routes through its own ladder ahead of everything below, so a
             // marked field always gets a marker-specific verdict or rejection, never the generic
-            // cross-scope or noTenantBinding message. The ladder serves flat sites only: a nesting
-            // type's field is deferred for the marker, so a nested site carrying it gets no arm
-            // and records no verdict, and the unreached-marker sweep rejects it.
+            // noTenantBinding message. The ladder serves flat sites only: a nesting type's field
+            // is deferred for the marker, so a nested site carrying it gets no arm and records no
+            // verdict, and the unreached-marker sweep rejects it.
             boolean fanMarked = fanMarked(coord);
             if (site.nested() && fanMarked) {
                 return new Verdict.Rejected(List.of());
@@ -684,24 +690,10 @@ public record TenantBindingIndex(
             // Every table the field's own SQL touches, not just a Record-shaped return target:
             // multi-table polymorphic fields hit their participant tables and pivot fields their
             // attribute table, so a Plain domain return must not read as "touches nothing".
+            // A root statement over a tenant's tables and global ones the store refuses as
+            // TENANT_READ_ACROSS_SCOPES before the walk reads it; a child one runs inline on its
+            // parent's connection, a tenant's database serving the global tables it reads.
             List<TableRef> reach = reachedTables(out);
-            boolean anyTenant = reach.stream().anyMatch(this::tenantScoped);
-            boolean anyGlobal = reach.stream().anyMatch(t -> !tenantScoped(t));
-            if (anyTenant && anyGlobal) {
-                // One statement cannot span the per-tenant and default sources; a binding would
-                // not make this routable, so it rejects ahead of the ArgumentBound arm.
-                return Verdict.rejected(new ValidationError(
-                    coordinate,
-                    Rejection.noTenantBinding(
-                        coordinate,
-                        reach.stream().filter(this::tenantScoped).findFirst().orElseThrow().tableName(),
-                        "its SQL touches tenant-scoped and global tables in one statement ("
-                            + reach.stream().map(TableRef::tableName).distinct()
-                                .collect(java.util.stream.Collectors.joining(", "))
-                            + "); database-per-tenant cannot serve a cross-scope read on one"
-                            + " connection."),
-                    graphql.language.SourceLocation.EMPTY));
-            }
             var members = site.members();
             // Node dispatch is no routing site, whatever its arguments read: its dispatcher reads
             // each node's tenant off the node's own key, as the store states it, so the field gets
@@ -825,7 +817,7 @@ public record TenantBindingIndex(
          * Whether a field that needs a tenant hands its subtree one in both ancestor folds,
          * {@link #siteEstablishesContext} and {@link #siteDivinesTenant}, whatever its own verdict:
          * the field carries neither tenancy marker, its own statement {@link #needsTenant needs a
-         * tenant}, that statement does not span tenant-scoped and global tables, its reading is not
+         * tenant}, its reading is not
          * {@link Reading.Guaranteed} (which both folds count on its own).
          * {@link #run} computes the answer once per site into {@link #countedSites}, which both
          * folds and {@link #checkedArmOf} read.
@@ -840,8 +832,6 @@ public record TenantBindingIndex(
          * rejections that offer something else:
          *
          * <ul>
-         *   <li>A cross-scope statement offers no tenant fix at all; restructuring the field may
-         *   leave it global.</li>
          *   <li>A marked field takes its verdict from the marker's ladder, and a field that needs
          *   no tenant runs on the default source; neither subtree gets one.</li>
          * </ul>
@@ -863,10 +853,7 @@ public record TenantBindingIndex(
                 return false;
             }
             List<TableRef> reach = reachedTables(site.field());
-            boolean crossScope = reach.stream().anyMatch(this::tenantScoped)
-                && reach.stream().anyMatch(t -> !tenantScoped(t));
             return needsTenant(reach)
-                && !crossScope
                 && !(directBinding(site).reading() instanceof Reading.Guaranteed);
         }
 
@@ -1036,8 +1023,7 @@ public record TenantBindingIndex(
             }
             // Reach here is single-table by construction: the polymorphic rung above rejected
             // every participant-set shape and the non-list/pivot rungs the attribute shapes, so
-            // a surviving field's reach is its Record return target alone and the generic
-            // cross-scope (tenant-and-global-in-one-statement) case cannot arise.
+            // a surviving field's reach is its Record return target alone.
             List<TableRef> reach = reachedTables(out);
             boolean anyTenant = reach.stream().anyMatch(this::tenantScoped);
             if (!anyTenant) {

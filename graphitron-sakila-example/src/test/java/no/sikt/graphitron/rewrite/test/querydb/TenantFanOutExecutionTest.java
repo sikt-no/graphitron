@@ -311,6 +311,18 @@ class TenantFanOutExecutionTest {
     }
 
     @Test
+    void fannedFieldDeclaredOnAnInterface_readsEveryTenantThroughTheInterface() {
+        // FannedFilms.films carries the marker, as its implementor Language.films does: selected
+        // through the interface, the field reads what it reads selected on the language.
+        var result = execute("{ languages { name ... on FannedFilms { films { title } } } }", List.of(1, 2));
+
+        assertThat(result.getErrors()).isEmpty();
+        var languages = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("languages");
+        assertThat(filmsOf(languages, "FanOutLangA")).containsExactly("T1 Alpha", "T1 Beta", "T2 Gamma");
+        assertThat(filmsOf(languages, "FanOutLangB")).containsExactly("T2 Delta");
+    }
+
+    @Test
     void tenantTheSourceRefuses_yieldsPartialDataWithAnAppendedNullElementAndAPathBearingRedactedError() {
         // Tenant 99 is in the source's tenants() but it hosts no pool for it, so it refuses the
         // key: that tenant's share of the fan-out fails and the others answer.

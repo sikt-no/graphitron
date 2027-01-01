@@ -82,6 +82,8 @@ class TenantDivinedRoutingExecutionTest {
 
     static final String ENDORSEMENT_NOTE =
         no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures.TENANT_ENDORSEMENT_NOTE;
+    /** The endorsement tenant 1's own database holds, beside the default source's. */
+    static final String OWN_DATABASE_ENDORSEMENT_NOTE = "endorsement in tenant 1's own database";
     /** The note this class's global-write case writes under, told apart from the read fixture's. */
     static final String WRITTEN_ENDORSEMENT_NOTE = ENDORSEMENT_NOTE + " (global write)";
     /** The note this class's global routine write writes under. */
@@ -137,6 +139,8 @@ class TenantDivinedRoutingExecutionTest {
                     + " name varchar(20) not null, last_update timestamp not null default now())");
                 tenant.execute("create table store (store_id int primary key, address_id int,"
                     + " last_update timestamp not null default now())");
+                tenant.execute("create table film_endorsement (endorsement_id serial primary key,"
+                    + " endorsed_film int not null, note varchar(255))");
                 TenantSessionFixture.installSessionObjects(tenant);
             }
         }
@@ -149,6 +153,8 @@ class TenantDivinedRoutingExecutionTest {
             t1.execute("insert into film_scene (film_id, scene_no) values (1, 1)");
             t1.execute("insert into language (language_id, name) values (1, 'tenant_1')");
             t1.execute("insert into store (store_id) values (1), (2)");
+            t1.execute("insert into film_endorsement (endorsed_film, note) values (1, ?)",
+                OWN_DATABASE_ENDORSEMENT_NOTE);
         }
         try (var t2 = DSL.using(SakilaDatabase.tenantUrl("tenant_2"), jdbcUser, jdbcPassword)) {
             t2.execute("insert into film values (2, 'Tenant Two Film')");
@@ -345,6 +351,21 @@ class TenantDivinedRoutingExecutionTest {
         assertThat(TENANT_2_OPENED.get())
             .as("nothing in the operation touches the other tenant's database")
             .isZero();
+    }
+
+    @Test
+    void childOverATenantsTableAndAGlobalOne_readsBothInTheTenantsDatabase() {
+        var result = execute("{ films(filmId: 1) { following { __typename"
+            + " ... on Inventory { inventoryId } ... on FilmEndorsement { note } } } }");
+        assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
+        var films = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("films");
+        assertThat((List<Map<String, Object>>) films.get(0).get("following"))
+            .as("tenant 1's two inventory rows and the endorsement its own database holds, not the"
+                + " default source's")
+            .extracting(row -> row.get("__typename") + ":" + row.getOrDefault("note", ""))
+            .containsExactlyInAnyOrder("Inventory:", "Inventory:", "FilmEndorsement:" + OWN_DATABASE_ENDORSEMENT_NOTE);
+        assertThat(TENANT_2_OPENED.get()).isZero();
+        assertThat(DEFAULT_OPENED.get()).isZero();
     }
 
     @Test

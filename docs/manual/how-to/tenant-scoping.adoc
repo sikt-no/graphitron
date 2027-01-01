@@ -56,6 +56,8 @@ Connections are taken lazily, when a field first needs one, and Graphitron holds
 
 Every read and write of a global table runs on the key with no tenant, so on the pool your source picks for it, whatever tenant the request otherwise reaches: root fields over global tables, `@splitQuery` fields over global tables (also below a tenant row), `node`, `nodes` and `_entities` for global types, writes to global tables, and `@service` fields that are handed no connection, return no tenant-scoped table's rows, and name no tenant or name one only through values that may all be left out. If your global tables are present in every tenant database, your source may serve that key from one of them; there is no other way to name a tenant for global reads.
 
+A field read on a tenant's connection reads every table its statement names in that tenant's database, global ones among them: a union over a tenant's table and a global one under a tenant's row, say, is read on the row's tenant, so that database serves the global table too.
+
 A `@splitQuery` field over a global table, along a path through a tenant's table, needs both databases in one statement and is refused (xref:../reference/defects.adoc#tenant-read-across-scopes[`TENANT_READ_ACROSS_SCOPES`]). Return the tenant's rows on the path as a type of their own, and read the global table from there with `@splitQuery`.
 
 Routing is divined from the operation: a non-null argument bound to the tenant column routes the statement and hands the tenant down its subtree; global tables read the key with no tenant (above). A tenant-scoped field that nothing routes is a build error, never a silent read of the wrong database.
