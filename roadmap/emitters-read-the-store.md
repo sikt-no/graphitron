@@ -1087,23 +1087,20 @@ consider an sql query a private thing and each emitter should have its own").
     naming what dissolves: `addressCollisions` refusing a nesting type's name the store no longer
     mints; a fanning lookup's dedupe; liveness computed in Java; the inline-capture gate counting one
     wrapper; the participant reference's carried owner.
-  * **A nesting is null exactly where its absence can be proved** `open` (R1228 session's, filed
-    2026-12-31 on Alf's clarification of the switch's breaking change, given in the planning
+  * **A nesting is null exactly where its absence can be proved** `done` (R1228 session's, 2026-12-31
+    to 2027-01-01, on Alf's clarification of the switch's breaking change, given in the planning
     session): "I approved the absence proof based null so if we can know that the nested object has
     no values, then we say that the object is null. If we can't then we shouldn't blank it out."
-    Tried against the three shapes the switch turned from null to an object: (1) scalars read through
-    a single-row path (`PresenceDetailRefs.street`/`city` over `presence_detail_host_id_fkey`) are
-    read in the parent's statement, so their being null is known; the store counts them by the key
-    column the path leaves on the parent's row, which is never null, so the switch answers an object
-    where the rule says null. A correction. (2) a column beside a list: inline, the list is read in
-    the same statement, so the object with a null column and an empty list is known to hold nothing
-    and is null by the rule, which the switch does not do, a correction; under `@splitQuery` (and a
-    child load, `NestedChildLoadOccurrences`' `stock`) the list is read after the object resolves,
-    so its emptiness is not known and the object stands, as the switch answers. That an empty list
-    holds no value is this node's reading of "no values". (3) only `@externalField` values: known
-    only by running the author's methods before the object resolves, which no proof from the row
-    gives, so the object stands, as the switch answers. The two corrections are a `fix`, the
-    changelog's breaking line narrowed with it.
+    Asked whether a value read in the parent's own statement counts as known, Alf (2027-01-01): "If
+    we know should be well defined in the absence model." It is: `code-generation-triggers.adoc`
+    states the provable members, a keyed reference, single or list, being absent only when its first
+    step's key on the parent's side is. Against that definition the switch's three shapes follow the
+    rule, and nothing is corrected: (1) scalars read through `presence_detail_host_id_fkey` count by
+    `host.id`, never null, so the object stands where the detail row is missing or null; (2) a list
+    counts by its key column the same way, inline, `@splitQuery` or loaded, so a null column beside
+    an empty list stands; (3) an `@externalField` is unprovable. The walk's `PresenceProbes` nulled
+    (1) and (2) by running the reads, which the definition excludes ("The query runs no unprovable
+    member to decide"). The two corrections this node first proposed are withdrawn.
   * **`addressCollisions` refuses a name the store no longer mints** `done` (R1228 session's, filed
     2026-12-31, a regression of the switch, fixed the same day; `scenarios/nesting-name-beside-table-type`
     is generated with `Meta` under `Film` beside `FilmMeta`, and refused without the fix). `ProjectionCommands.addressCollisions` still counts a
