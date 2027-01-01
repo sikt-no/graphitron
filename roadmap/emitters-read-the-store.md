@@ -925,7 +925,7 @@ consider an sql query a private thing and each emitter should have its own").
     key is the same row, the keys covering its primary key (`LOOKUP_KEY_NOT_IDENTIFYING` refuses the
     rest), so it is placed once per key, at the root, inline and in a child load, as the walk answered
     (`RepeatedTablePathExecutionTest`, inline and split); the stop-gap and its resting place are the
-    open node "A fanning lookup is a semi-join the store states". As filed: The rule above accepts a list whose keys alone cover the target's primary key, even
+    node "A keyed read's path is a filter" (`done` 2027-01-01). As filed: The rule above accepts a list whose keys alone cover the target's primary key, even
     where the path fans out and can reach the same target row twice for one parent, as
     `Language -> film -> film_actor -> actor` keyed by `actor_id`. The load then meets two rows in one
     slot and fails the field with an invariant throw at run time, a failure rather than a wrong answer,
@@ -1085,7 +1085,7 @@ consider an sql query a private thing and each emitter should have its own").
     fact documents now pin the source the store keeps at a connection's node level over a routine's
     rows (R1299, absorbed). Raised by the principles architect before handover and filed below, each
     naming what dissolves: `addressCollisions` refusing a nesting type's name the store no longer
-    mints; a fanning lookup's dedupe; liveness computed in Java; the inline-capture gate counting one
+    mints; a fanning lookup's dedupe (done 2027-01-01); liveness computed in Java; the inline-capture gate counting one
     wrapper; the participant reference's carried owner.
   * **A nesting is null exactly where its absence can be proved** `done` (R1228 session's, 2026-12-31
     to 2027-01-01, on Alf's clarification of the switch's breaking change, given in the planning
@@ -1110,18 +1110,29 @@ consider an sql query a private thing and each emitter should have its own").
     commit") it is fixed next, as a `fix`: the nesting arm goes, the recursion that finds pivots under
     a nesting stays. Its resting place is a store defect over the case-folded names of the units
     `ProjectionQuery` states.
-  * **A fanning lookup is a semi-join the store states** `open` (R1228 session's, filed 2026-12-31,
-    the architect's). `LookupKeyset.scatter` places a row met again at its slot once, so the database
-    still returns a row per route and the safety throw cannot tell a fan-out from a duplicated key
-    match. The store should state at occurrence grain that a lookup's path fans out, each emitter
-    rendering it as `EXISTS`; then the dedupe goes and the throw stands alone. Ruled (Alf,
-    2026-12-31, asked whether the fact model's "a `DISTINCT` that hides a fan-out" binds the SQL we
-    emit): "Dedupe is a sign of a wrong query, we shouldn't allow it unless forced to by performance
-    or complexity reasons." The scatter dedupe is therefore a known wrong query, not a resting place;
-    the session proposes the page passage that states the rule for emitted SQL. Proposed shape, to be
-    checked against the emitters: a keyed lookup reads its path as an `EXISTS` filter on the target
-    the keys identify, uniformly, which is the same answer where the path does not fan out and needs
-    no new fact.
+  * **A keyed read's path is a filter** `done` (R1228 session's, filed 2026-12-31 as "A fanning
+    lookup is a semi-join the store states", the architect's; landed 2027-01-01).
+    `LookupKeyset.scatter` placed a row met again at its slot once, so the database still returned a
+    row per route and the safety throw could not tell a fan-out from a duplicated key match. Ruled
+    (Alf, 2026-12-31, asked whether the fact model's "a `DISTINCT` that hides a fan-out" binds the SQL
+    we emit): "Dedupe is a sign of a wrong query, we shouldn't allow it unless forced to by
+    performance or complexity reasons." The filed plan, a stored fact at occurrence grain that a
+    lookup's path fans out, was dropped at take-up: the architect found the `EXISTS` shape gives the
+    same answer where the path does not fan out, so it needs no fact. Alf (2027-01-01, "Yes") signed
+    off the page passage and took the fix next.
+    Landed: every `@lookupKey` read below the root reads the rows its keys identify from the table its
+    path lands on, the path between the parent and that table as a correlated `EXISTS`; inline list
+    and single (`ProjectionEmitter`) and split child load (`ChildLoadEmitter`, the parents' index
+    outside the `EXISTS`, the batch restriction inside it; `RootReadEmitter.Joined` carries the
+    interior and the last hop apart). The root has no path and is unchanged. The scatter's equal-row
+    skip is gone and its throw stands alone, naming `LOOKUP_KEY_NOT_IDENTIFYING`. A keyed single down a
+    fanning path now answers where it failed on the second row (pinned `Actor.coStarFilm` in
+    `scenarios/repeated-table-path`). `ReferencePathFanout` leaves `@lookupKey` occurrences out of its
+    findings (pinned `Film.creditsById` in `scenarios/field-path-fanout`), with a boundary bullet in
+    the manual's `@reference` page. `emitter-conventions.adoc` gains "One row per answer, no dedupe"
+    and its single-child line states `limit(2)`. The signed passage's first two sentences were
+    narrowed to rows the answer holds once, with a closing sentence keeping a plain list's declared
+    fan-out, so it does not contradict the manual's "Duplicate rows through a junction"; Alf was told.
   * **A unit's liveness is a stored relation** `open` (R1228 session's, filed 2026-12-31, the
     architect's). `ProjectionEmitter.emitEvery` computes liveness by a fixed point in Java, parsing
     coordinates, and `PlanCompileGraph` renders every unit to learn the same set. A derived relation
