@@ -17,8 +17,6 @@ import graphql.schema.GraphQLUnionType;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.ParameterizedTypeName;
 import no.sikt.graphitron.plan.GeneratedUnits;
-import no.sikt.graphitron.model.lint.LintFix;
-import no.sikt.graphitron.model.lint.LintRule;
 import com.palantir.javapoet.TypeName;
 import no.sikt.graphitron.model.jooq.JooqCatalog;
 import no.sikt.graphitron.rewrite.generators.util.NodeIdEncoderClassGenerator;
@@ -67,7 +65,6 @@ import static no.sikt.graphitron.rewrite.BuildContext.ARG_KEY_COLUMNS;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_MATCHES;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_NAME;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_ON;
-import static no.sikt.graphitron.rewrite.BuildContext.ARG_RECORD;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_SCALAR;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_SQL_STATE;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_TYPE_ID;
@@ -78,7 +75,6 @@ import static no.sikt.graphitron.rewrite.BuildContext.DIR_ERROR;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_FIELD;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_MUTATION;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_NODE;
-import static no.sikt.graphitron.rewrite.BuildContext.DIR_RECORD;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_REFERENCE;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_SCALAR_TYPE;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_TABLE;
@@ -86,7 +82,6 @@ import static no.sikt.graphitron.rewrite.BuildContext.argString;
 import static no.sikt.graphitron.rewrite.BuildContext.argStringList;
 import static no.sikt.graphitron.rewrite.BuildContext.asMap;
 import static no.sikt.graphitron.rewrite.BuildContext.locationOf;
-import no.sikt.graphitron.model.diagnostics.BuildWarning;
 import no.sikt.graphitron.model.schema.DirectiveSupportTypes;
 import no.sikt.graphitron.model.grammar.NodeDeclaration;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
@@ -199,9 +194,6 @@ class TypeBuilder {
         // detects the payload's errors-shaped field through the ErrorIndex, which the root-producer
         // pass predates. See RecordBindingResolver.groundIndexDependentBindings.
         bindings.groundIndexDependentBindings();
-        // Emit the directive-ignored warning in a dedicated pass over getAllTypesAsList so the
-        // warning order is stable (SDL order) and independent of walk order. It reads only the
-        // reflection-binding fixed point and SDL directives, never the registry.
         // The grounding passes probe the structural payload scan (and through it lookAheadVerdict)
         // while the binding fold is still forming; verdicts computed then predate the fixed point
         // and must not stick. Opening the memo for writes here, rather than clearing it, is what
@@ -579,106 +571,6 @@ class TypeBuilder {
             index.put(typeName, Map.copyOf(owners));
         });
         return Map.copyOf(index);
-    }
-
-    /**
-     * Emits the directive-ignored warning for a reachable SDL type carrying {@code @record}.
-     * Called once per type from the dedicated pass in {@link #prepareForWalk}; the reflection
-     * bindings are a fixed point by then. Three message variants selected by context:
-     *
-     * <ul>
-     *   <li><b>Shadowed by @table</b>: the type also carries {@code @table}, so the binding comes
-     *     from {@code @table}-driven reflection. Takes precedence over Matches / Disagrees.</li>
-     *   <li><b>Matches</b>: the directive's {@code className} equals the reflected class, or the
-     *     directive carries no {@code className} (equivalent to no {@code @record} at all, since
-     *     {@code className} is the only field that ever participated in binding).</li>
-     *   <li><b>Disagrees</b>: the directive's {@code className} differs from the reflected class.
-     *     Reflection's class is used; the directive's claim is informational only.</li>
-     * </ul>
-     *
-     */
-    private void emitDirectiveIgnoredWarning(graphql.schema.GraphQLNamedType named) {
-        if (!(named instanceof graphql.schema.GraphQLDirectiveContainer container)) return;
-        if (!container.hasAppliedDirective(DIR_RECORD)) return;
-        String name = named.getName();
-
-        boolean isInput = named instanceof GraphQLInputObjectType;
-        boolean reachable = isInput
-            ? bindings.resolveInput(name).isPresent()
-            : bindings.resolveResult(name).isPresent();
-        if (!reachable) return;
-
-        String declaredClassName = readRecordClassName(container);
-        SourceLocation loc = named instanceof GraphQLObjectType obj
-            ? locationOf(obj)
-            : named instanceof GraphQLInputObjectType inp
-                ? locationOf(inp)
-                : null;
-
-        // Safe deletion fix for the ignored directive: offered only for the bare @record form, since
-        // graphql-java gives no end location to span @record(record: {...}).
-        var recordFix = LintFix.deleteBareAppliedDirective(
-            container.getAppliedDirective(DIR_RECORD), "Remove the redundant @record");
-
-        // Shadowed by @table. A @table + @record combination is not a hard conflict
-        // (@record never claims a classification, so the authored-claim conflict detection
-        // ignores it), so OBJECT carriers reach this site;
-        // @table wins and @record is ignored. The arm is OBJECT-only because @table on an input
-        // contributes nothing to binding: it shadows nothing there, so an input carrying both
-        // falls through to the Matches / Disagrees arms on the reflected class alone.
-        if (!isInput && container.hasAppliedDirective(DIR_TABLE)) {
-            String message = "Type '" + name + "' carries both @table and "
-                + formatRecordRef(declaredClassName)
-                + ". Graphitron derives the backing class from @table; "
-                + "the @record directive is ignored. Remove it.";
-            ctx.addWarning(new BuildWarning.LintFinding(
-                message, loc, LintRule.REDUNDANT_RECORD_DIRECTIVE, recordFix));
-            return;
-        }
-
-        Class<?> reflectedClass = isInput
-            ? bindings.resolveInput(name).orElse(null)
-            : bindings.resolveResult(name).orElse(null);
-        if (reflectedClass == null) return;
-
-        boolean matches = declaredClassName == null
-            || declaredClassName.equals(reflectedClass.getName());
-        if (matches) {
-            String message = "Type '" + name + "' carries "
-                + formatRecordRef(declaredClassName)
-                + ". Graphitron derives the same backing class from the producing field's "
-                + "reflected return type. The directive is redundant; remove it.";
-            ctx.addWarning(new BuildWarning.LintFinding(
-                message, loc, LintRule.REDUNDANT_RECORD_DIRECTIVE, recordFix));
-        } else {
-            String message = "Type '" + name + "' carries "
-                + formatRecordRef(declaredClassName)
-                + ". Graphitron derives a different backing class (" + reflectedClass.getName()
-                + ") from the producing field's reflected return type and uses that; "
-                + "the directive is ignored. Remove it.";
-            ctx.addWarning(new BuildWarning.LintFinding(
-                message, loc, LintRule.REDUNDANT_RECORD_DIRECTIVE, recordFix));
-        }
-    }
-
-    /**
-     * Reads the {@code className} field on a {@code @record} directive value, or {@code null}
-     * when the directive carries no className (no-argument form,
-     * {@code @record(record: null)}, or {@code @record(record: {className: null})}).
-     */
-    private static String readRecordClassName(graphql.schema.GraphQLDirectiveContainer container) {
-        var dir = container.getAppliedDirective(DIR_RECORD);
-        if (dir == null) return null;
-        var recordArg = dir.getArgument(ARG_RECORD);
-        if (recordArg == null || recordArg.getValue() == null) return null;
-        Map<String, Object> ref = asMap(recordArg.getValue());
-        return Optional.ofNullable(ref.get(ARG_CLASS_NAME)).map(Object::toString).orElse(null);
-    }
-
-    private static String formatRecordRef(String className) {
-        return className == null
-            ? "@record (no className)"
-            : "@record(record: { className: \"" + className + "\" })";
     }
 
     private List<String> implementorNames(String interfaceName) {
@@ -1282,7 +1174,7 @@ class TypeBuilder {
      * Constructs the appropriate {@link ResultType} sub-type from the resolved backing class;
      * {@link RecordBindingResolver} reflection is the only source. Reached only for a type with a
      * resolved producer binding (gated in {@link #classifyType}); the deprecated {@code @record}
-     * directive is surfaced by {@link #emitDirectiveIgnoredWarning} rather than consulted here.
+     * directive is never read.
      */
     private GraphitronType buildResultType(String name, SourceLocation location) {
         Class<?> cls = bindings.resolveResult(name).orElseThrow(() -> new IllegalStateException(
@@ -1385,12 +1277,8 @@ class TypeBuilder {
         SourceLocation location = locationOf(inputType);
         // @table on an input is deprecated and inert: an input carrying it gets the same verdict
         // it would get without it. The name: argument is never read, so the directive cannot
-        // decide a backing class, a write target, or a nesting boundary. The deprecation is
-        // announced per usage by
-        // {@code GraphitronSchemaBuilder.emitTableOnInputDeprecationWarnings}, which runs
-        // post-classification because the per-verb replacement wording needs the classified field
-        // registry; emitting from here would make warning multiplicity a function of
-        // {@link #lookAheadVerdict} memo timing.
+        // decide a backing class, a write target, or a nesting boundary. The store's
+        // table-on-input-ignored lint rule reports it.
         // The input is not itself a modeled relation, so it has no table to decide here; its
         // fields resolve against the consuming field's return table at each call site
         // (FieldBuilder.classifyArgument's plain-input path via InputFieldResolver, or the

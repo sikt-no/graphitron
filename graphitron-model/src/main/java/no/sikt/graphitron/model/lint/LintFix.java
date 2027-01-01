@@ -1,11 +1,8 @@
 package no.sikt.graphitron.model.lint;
 
-import graphql.language.Directive;
 import graphql.language.SourceLocation;
-import graphql.schema.GraphQLAppliedDirective;
 
 import java.util.List;
-import java.util.Optional;
 
 /**
  * An optional, user-accepted suggested fix carried on a
@@ -57,8 +54,8 @@ public record LintFix(String description, List<Edit> edits) {
 
     /**
      * A safe token deletion: remove the {@code tokenLength} characters starting at {@code start}
-     * (a zero-width replacement). Used for the classifier safe-deletion advisories (a redundant
-     * {@code @record} / {@code @splitQuery}). The token itself is removed exactly; any surrounding
+     * (a zero-width replacement). Used for a directive nothing reads, such as a
+     * redundant {@code @record} or {@code @splitQuery}. The token itself is removed exactly; any surrounding
      * whitespace is left intact (a lone extra space is valid SDL), so no source text is needed to
      * compute the range.
      */
@@ -77,25 +74,5 @@ public record LintFix(String description, List<Edit> edits) {
 
     private static SourceLocation endOnSameLine(SourceLocation start, int tokenLength) {
         return new SourceLocation(start.getLine(), start.getColumn() + tokenLength);
-    }
-
-    /**
-     * A safe deletion fix for a redundant applied directive whose value graphitron ignores anyway
-     * (the classifier advisories {@code redundant-record-directive} and the redundant
-     * {@code @splitQuery} ones). The fix is offered only for the bare form (no
-     * arguments): graphql-java records a node's start location but no end, so the span of
-     * {@code @record(record: {...})} cannot be derived, whereas a bare {@code @record} /
-     * {@code @splitQuery} is exactly {@code '@' + name}. Returns empty when the directive is absent,
-     * carries arguments, or has no retained source location (a programmatically built schema).
-     */
-    public static Optional<LintFix> deleteBareAppliedDirective(
-        GraphQLAppliedDirective applied, String description
-    ) {
-        if (applied == null) return Optional.empty();
-        Directive definition = applied.getDefinition();
-        if (definition == null || !definition.getArguments().isEmpty()) return Optional.empty();
-        SourceLocation at = definition.getSourceLocation();
-        if (at == null) return Optional.empty();
-        return Optional.of(deleteToken(description, at, 1 + applied.getName().length()));
     }
 }

@@ -16,7 +16,6 @@ import com.palantir.javapoet.ClassName;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.model.jooq.JooqCatalog;
 import no.sikt.graphitron.model.lint.LintFix;
-import no.sikt.graphitron.model.lint.LintRule;
 import no.sikt.graphitron.rewrite.model.AliasOwner;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.ChildField.ColumnBackedField;
@@ -106,7 +105,6 @@ import static no.sikt.graphitron.rewrite.BuildContext.ARG_ARGMAPPING;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_METHOD;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_NAME;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_TYPE_NAME;
-import static no.sikt.graphitron.rewrite.BuildContext.DIR_AS_CONNECTION;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_EXTERNAL_FIELD;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_FIELD;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_LOOKUP_KEY;
@@ -120,7 +118,6 @@ import static no.sikt.graphitron.rewrite.BuildContext.ARG_VOCABULARY;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_ORDER_BY;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_REFERENCE;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_SERVICE;
-import static no.sikt.graphitron.rewrite.BuildContext.DIR_SPLIT_QUERY;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_ROUTINE;
 import static no.sikt.graphitron.rewrite.BuildContext.argString;
 import static no.sikt.graphitron.rewrite.BuildContext.asMap;
@@ -128,8 +125,6 @@ import static no.sikt.graphitron.rewrite.BuildContext.baseTypeName;
 import static no.sikt.graphitron.rewrite.BuildContext.candidateHint;
 import static no.sikt.graphitron.rewrite.BuildContext.locationOf;
 import no.sikt.graphitron.model.grammar.ArgMappingSigil;
-import no.sikt.graphitron.model.grammar.FieldSourceSigilGrammar;
-import no.sikt.graphitron.model.diagnostics.BuildWarning;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 
 /**
@@ -235,105 +230,32 @@ class FieldBuilder {
     }
 
     /**
-     * Per-field summary of every {@code @nodeId}-decorated leaf reachable from a table-bound
-     * field's argument set. Pre-resolved once by {@link #buildNodeIdArgPlan} so the
-     * lookup-promotion gate, the {@code @asConnection} rejection, and {@link #classifyArgument}
-     * read the same classification rather than each calling
-     * {@link NodeIdLeafResolver#resolve} fresh on the same leaf.
-     *
-     * <p>Two-slot carrier with asymmetric reach: {@code byArgName} is generation-bound (read by
-     * {@link #classifyArgument} to produce {@link no.sikt.graphitron.rewrite.model.ArgumentRef}
-     * variants whose decode strategy and key columns flow into emitter code);
-     * {@code firstRequiredSameTableHit} is hygiene-only (consumed exactly once by the
-     * {@code @asConnection} advisory at {@link #resolveTableFieldComponents} and never reaches
-     * a generator).
-     *
-     * @param byArgName                  resolved outcome keyed by top-level argument name; covers
-     *                                   every top-level argument carrying {@code @nodeId} (any
-     *                                   arity, any arm). Non-{@code @nodeId} args are absent.
-     * @param firstRequiredSameTableHit  non-{@code null} iff at least one same-table
-     *                                   {@code @nodeId} leaf is reached through an entirely
-     *                                   non-null path (outer arg + every nested input-field
-     *                                   wrapper). Hygiene-only: read solely by the
-     *                                   {@code @asConnection} advisory at
-     *                                   {@link #resolveTableFieldComponents}, where its presence
-     *                                   adds a {@link BuildWarning} on the always-bounded shape
-     *                                   and classification continues normally. {@code null}
-     *                                   otherwise — including the "all hits are optional" case.
+     * The resolution of every top-level {@code @nodeId} argument of a table-bound field, keyed by
+     * argument name, whatever its arity and arm. Pre-resolved once by {@link #buildNodeIdArgPlan} so
+     * the lookup-promotion gate and {@link #classifyArgument} read the same classification rather
+     * than each calling {@link NodeIdLeafResolver#resolve} fresh on the same leaf; the decode
+     * strategy and key columns of the {@link no.sikt.graphitron.rewrite.model.ArgumentRef} variants
+     * come from here. An argument without {@code @nodeId} is absent.
      */
-    record NodeIdArgPlan(
-            Map<String, NodeIdLeafResolver.Resolved> byArgName,
-            SameTableHit firstRequiredSameTableHit) {
+    record NodeIdArgPlan(Map<String, NodeIdLeafResolver.Resolved> byArgName) {
 
-        /** Empty plan for non-table-bound fields and fields with no {@code @nodeId} leaves. */
-        static final NodeIdArgPlan EMPTY = new NodeIdArgPlan(Map.of(), null);
-
-        /**
-         * Carries enough context to build the {@code @asConnection} + required-same-table
-         * advisory warn message: the leaf identifier the author wrote, the typeName that
-         * resolved to the field's own backing table, and the containing table itself. The
-         * "first" in {@link NodeIdArgPlan#firstRequiredSameTableHit} is walk-order context
-         * for the message — the semantic claim is {@code ∃ required same-table @nodeId leaf}
-         * across the whole arg set, so the warn fires whether the required leaf is declared
-         * first or last in the SDL.
-         */
-        record SameTableHit(String leafName, String refTypeName, String containingTableName) {}
+        /** Empty plan for non-table-bound fields and fields with no {@code @nodeId} argument. */
+        static final NodeIdArgPlan EMPTY = new NodeIdArgPlan(Map.of());
     }
 
-    /**
-     * Walks {@code fieldDef}'s argument set once: every {@code @nodeId}-decorated top-level
-     * argument resolves into {@code byArgName}; the first required same-table hit in walk order
-     * (top-level args before nested input types) seeds
-     * {@link NodeIdArgPlan#firstRequiredSameTableHit} for the advisory message. Which hit is
-     * "first" only affects the message text; any required hit anywhere in the arg set sets it,
-     * regardless of SDL ordering.
-     *
-     * <p>Required-ness is conjunctive across the path: a leaf is required iff every wrapper
-     * from the field's argument-root down to the {@code ID}/{@code [ID]} carrier is non-null.
-     * Cycle protection on nested input types is scoped (add on entry, remove on return) so
-     * sibling subtrees that share an input-type subgraph are each visited independently.
-     */
+    /** Resolves every top-level {@code @nodeId} argument of {@code fieldDef} against {@code containingTable}. */
     private NodeIdArgPlan buildNodeIdArgPlan(GraphQLFieldDefinition fieldDef, TableRef containingTable) {
         var resolver = ctx.nodeIdLeafResolver();
         var byArgName = new java.util.LinkedHashMap<String, NodeIdLeafResolver.Resolved>();
-        var firstRequiredHit = new NodeIdArgPlan.SameTableHit[]{null};
-        boolean anyHit = false;
         for (var arg : fieldDef.getArguments()) {
-            boolean argRequired = arg.getType() instanceof GraphQLNonNull;
-            if (arg.hasAppliedDirective(DIR_NODE_ID)) {
-                var unwrapped = GraphQLTypeUtil.unwrapAll(arg.getType());
-                if (unwrapped instanceof GraphQLNamedType named && "ID".equals(named.getName())) {
-                    var resolved = resolver.resolve(arg, arg.getName(), containingTable,
-                        leafOverride(arg));
-                    byArgName.put(arg.getName(), resolved);
-                    if (resolved instanceof NodeIdLeafResolver.Resolved.SameTable st) {
-                        anyHit = true;
-                        if (argRequired && firstRequiredHit[0] == null) {
-                            firstRequiredHit[0] = new NodeIdArgPlan.SameTableHit(
-                                arg.getName(), st.refTypeName(), containingTable.tableName());
-                        }
-                    }
-                }
-            }
-            var argType = GraphQLTypeUtil.unwrapAll(arg.getType());
-            if (argType instanceof GraphQLInputObjectType iot) {
-                boolean[] sawNested = {false};
-                walkInputTypeForSameTableNodeId(
-                    resolver, iot, containingTable, argRequired,
-                    new java.util.LinkedHashSet<>(),
-                    hit -> {
-                        sawNested[0] = true;
-                        if (hit.required() && firstRequiredHit[0] == null) {
-                            firstRequiredHit[0] = hit.hit();
-                        }
-                    });
-                if (sawNested[0]) anyHit = true;
+            if (arg.hasAppliedDirective(DIR_NODE_ID)
+                    && GraphQLTypeUtil.unwrapAll(arg.getType()) instanceof GraphQLNamedType named
+                    && "ID".equals(named.getName())) {
+                byArgName.put(arg.getName(),
+                    resolver.resolve(arg, arg.getName(), containingTable, leafOverride(arg)));
             }
         }
-        if (byArgName.isEmpty() && !anyHit) {
-            return NodeIdArgPlan.EMPTY;
-        }
-        return new NodeIdArgPlan(Map.copyOf(byArgName), firstRequiredHit[0]);
+        return byArgName.isEmpty() ? NodeIdArgPlan.EMPTY : new NodeIdArgPlan(Map.copyOf(byArgName));
     }
 
     /**
@@ -345,54 +267,6 @@ class FieldBuilder {
     private boolean leafOverride(graphql.schema.GraphQLDirectiveContainer leaf) {
         var cond = ctx.readConditionDirective(leaf);
         return cond != null && cond.override();
-    }
-
-    private record SameTableHitWithRequired(NodeIdArgPlan.SameTableHit hit, boolean required) {}
-
-    private void walkInputTypeForSameTableNodeId(
-            NodeIdLeafResolver resolver, GraphQLInputObjectType iot, TableRef containingTable,
-            boolean pathRequiredSoFar, java.util.LinkedHashSet<String> visited,
-            java.util.function.Consumer<SameTableHitWithRequired> hits) {
-        if (!visited.add(iot.getName())) return;
-        try {
-            for (var inputField : iot.getFieldDefinitions()) {
-                boolean fieldRequired = inputField.getType() instanceof GraphQLNonNull;
-                boolean pathRequired = pathRequiredSoFar && fieldRequired;
-                if (inputField.hasAppliedDirective(DIR_NODE_ID)) {
-                    var unwrapped = GraphQLTypeUtil.unwrapAll(inputField.getType());
-                    if (unwrapped instanceof GraphQLNamedType named && "ID".equals(named.getName())) {
-                        var resolved = resolver.resolve(inputField, inputField.getName(),
-                            containingTable, leafOverride(inputField));
-                        if (resolved instanceof NodeIdLeafResolver.Resolved.SameTable st) {
-                            hits.accept(new SameTableHitWithRequired(
-                                new NodeIdArgPlan.SameTableHit(
-                                    inputField.getName(), st.refTypeName(), containingTable.tableName()),
-                                pathRequired));
-                        }
-                    }
-                }
-                var nestedType = GraphQLTypeUtil.unwrapAll(inputField.getType());
-                if (nestedType instanceof GraphQLInputObjectType nestedIot) {
-                    walkInputTypeForSameTableNodeId(
-                        resolver, nestedIot, containingTable, pathRequired, visited, hits);
-                }
-            }
-        } finally {
-            visited.remove(iot.getName());
-        }
-    }
-
-    private static String formatAsConnectionSameTableWarning(
-            NodeIdArgPlan.SameTableHit hit, String fieldName) {
-        return "field '" + fieldName + "': @nodeId(typeName: '" + hit.refTypeName()
-            + "') on '" + hit.leafName() + "' (required) resolves to '" + hit.containingTableName()
-            + "', the field's own backing table. A required same-table @nodeId leaf"
-            + " bounds the result to the input id list, so every page of @asConnection"
-            + " would equal the input set. The connection still ships (WHERE pk IN ...)"
-            + " but adds no value over a plain list. To silence this warning, make '"
-            + hit.leafName() + "' nullable (the filter is applied when ids are supplied,"
-            + " omitted otherwise), drop @asConnection from '" + fieldName
-            + "', or use a filter argument that resolves to a different table via FK.";
     }
 
     /**
@@ -423,30 +297,6 @@ class FieldBuilder {
             Set<NodeIdDecodeCoordinate> spentInputs) {
         var refs = classifyArguments(parentTypeName, fieldDef, table, returnTypeName, plan, spentInputs);
         return projectForFilter(refs, parentTypeName, fieldDef, table, returnTypeName);
-    }
-
-    /**
-     * Emits the {@code @asConnection} + required-same-table-{@code @nodeId} hygiene advisory.
-     *
-     * <p>@asConnection + a required same-table @nodeId leaf is hygiene-flagged but allowed:
-     * the result is always bounded by the mandatory input id list, so the connection's
-     * page equals the input set. Production schemas legitimately compose this shape (the
-     * wire format is {@code WHERE pk IN (decoded_ids)} with seek pagination on top, which is
-     * what consumers expect); the warn surfaces the redundancy without blocking the
-     * build. Optional same-table @nodeId leaves are silent — caller-omitted drops the
-     * PK-IN filter and paginates the full table; caller-supplied narrows to a bounded
-     * set and paginates within it. Required-ness is conjunctive across the path: the
-     * warn fires iff the outer arg and every nested input wrapper down to the leaf
-     * are all non-null. ∃-required across all hits, not first-hit-wins.
-     */
-    private void warnAsConnectionSameTable(GraphQLFieldDefinition fieldDef, NodeIdArgPlan plan) {
-        if (fieldDef.hasAppliedDirective(DIR_AS_CONNECTION)
-                && plan.firstRequiredSameTableHit() != null) {
-            ctx.addWarning(BuildWarning.LintFinding.of(
-                formatAsConnectionSameTableWarning(plan.firstRequiredSameTableHit(), fieldDef.getName()),
-                locationOf(fieldDef),
-                LintRule.ASCONNECTION_SAME_TABLE_PK_IN));
-        }
     }
 
     /**
@@ -2859,22 +2709,6 @@ class FieldBuilder {
     }
 
     /**
-     * {@code @field(name: "$errors")} on an errors-shaped field once selected a transport; whether
-     * a field is an outcome's errors field now follows from its parent, so the sigil is inert. It still
-     * parses, so a schema carrying it keeps building, and this warning says it can go.
-     */
-    private void warnIfErrorsSigil(GraphQLFieldDefinition fieldDef, String parentTypeName) {
-        if (argString(fieldDef, DIR_FIELD, ARG_NAME).filter(FieldSourceSigilGrammar.ERRORS::equals).isPresent()) {
-            ctx.addWarning(new BuildWarning.NoRule(
-                parentTypeName + "." + fieldDef.getName() + ": @field(name: \""
-                + FieldSourceSigilGrammar.ERRORS + "\") is no longer needed: an errors field "
-                + "reads its errors from the payload its producer returns. Remove the directive.",
-                locationOf(fieldDef)));
-        }
-    }
-
-
-    /**
      * Structural detection of a carrier payload's error channel: the {@link ErrorChannel.Mapped}
      * binding of its errors-shaped field (via {@link BuildContext#detectErrorsFieldShape}), or empty
      * when the payload has none. A directiveless structural carrier has no developer payload class,
@@ -3410,27 +3244,6 @@ class FieldBuilder {
         return new ChildField.BatchedTableField(parentTypeName, name, location, tb, resolvedJoinPath, tfc.filters(), tfc.orderBy(), tfc.pagination(),
             SourceShape.Record, resolved.sourceKey(), resolved.lift(), resolved.loaderRegistration(),
             tfc.lookup(), resolvedParentCorrelation);
-    }
-
-    /**
-     * The shared emit for the arms where {@code @splitQuery} names a delivery the arm already
-     * has: a located {@link BuildWarning.LintFinding} under the caller's rule, carrying the
-     * delete fix. Each arm supplies its own rule and its own reason, the two facts that differ;
-     * the finding's shape and the computability of the fix do not.
-     *
-     * <p>The gate is the gathered marker relation's {@code @splitQuery} half, the same read the
-     * other diagnostic-feeding half-readers make; the applied directive is then reached only to
-     * build the fix, whose presence the row entails (a row exists exactly when a marker is
-     * applied). The fix is always computable: {@code @splitQuery} takes no arguments, so removing
-     * the token never touches an SDL reference.
-     */
-    private void warnIfSplitQueryRedundant(GraphQLFieldDefinition fieldDef, String parentTypeName,
-            String name, SourceLocation location, LintRule rule, String reason) {
-        if (!ctx.facts.delivery().splitQuery(fieldDef)) return;
-        var fix = LintFix.deleteBareAppliedDirective(
-            fieldDef.getAppliedDirective(DIR_SPLIT_QUERY), "Remove the redundant @splitQuery");
-        ctx.addWarning(new BuildWarning.LintFinding(
-            parentTypeName + "." + name + ": " + reason, location, rule, fix));
     }
 
     /**

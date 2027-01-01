@@ -28,7 +28,6 @@ import no.sikt.graphitron.model.schema.DeclaredDirectives;
 import no.sikt.graphitron.model.schema.OneOfDirectiveSdl;
 import no.sikt.graphitron.model.schema.SchemaAssembly;
 import no.sikt.graphitron.rewrite.model.DomainReturnType;
-import no.sikt.graphitron.rewrite.model.MutationField;
 import no.sikt.graphitron.rewrite.model.EntityResolution;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
@@ -37,7 +36,6 @@ import no.sikt.graphitron.rewrite.model.GraphitronType.ConnectionType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.EdgeType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.PageInfoType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.UnclassifiedType;
-import no.sikt.graphitron.rewrite.model.DmlKind;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.rewrite.schema.federation.EntityResolutionBuilder;
 import no.sikt.graphitron.model.schema.federation.FederationSpec;
@@ -54,7 +52,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static no.sikt.graphitron.rewrite.BuildContext.*;
-import no.sikt.graphitron.model.diagnostics.BuildWarning;
 import no.sikt.graphitron.model.jooq.JooqCatalog;
 import no.sikt.graphitron.model.diagnostics.RejectionKind;
 import no.sikt.graphitron.model.config.RunContext;
@@ -1083,94 +1080,6 @@ public class GraphitronSchemaBuilder {
         var unwrapped = graphql.schema.GraphQLTypeUtil.unwrapAll(fieldDef.getType());
         if (!(unwrapped instanceof graphql.schema.GraphQLObjectType obj)) return null;
         return obj.getName();
-    }
-
-    /**
-     * The actionable tier of the {@code @table}-on-input deprecation signal. Walks every
-     * {@code INPUT_OBJECT} that declares {@code @table} (read off {@code ctx.schema} applied
-     * directives) and emits a non-fatal
-     * {@link BuildWarning.NoRule} advisory per usage. No input is carved out: DELETE, INSERT, and
-     * UPDATE all have field-relative write-target paths, so the warning fires on every
-     * author-written {@code @table} input and names the per-verb replacement explicitly.
-     *
-     * <p>The message states that the directive <em>had no effect</em>, not only that it is
-     * deprecated. Accept-and-ignore is behaviour-preserving against the schema but not against the
-     * author's intent in one case: an input whose {@code @table} named a different table than the
-     * consuming field resolves. Nothing else catches that, so the message is the whole mitigation
-     * and has to say the directive was ignored alongside the replacement clause.
-     *
-     * <p>Runs post-classification rather than from {@link TypeBuilder#buildInputType}: the
-     * per-verb wording needs the classified field registry to know who consumes the input, and
-     * {@code buildInputType} is reached through a memoizing look-ahead, so emitting there would
-     * make warning multiplicity a function of memo timing.
-     *
-     * <p>The plain {@link BuildWarning.NoRule} arm (not {@link BuildWarning.LintFinding}) is
-     * deliberate: this is a deprecation announcement, not a lint-engine finding. The live
-     * precedent for {@code NoRule} is the federation compound-key advisory in
-     * {@link EntityResolutionBuilder}. It carries no fix: {@code NoRule} has no fix field, and
-     * {@link no.sikt.graphitron.model.lint.LintFix#deleteBareAppliedDirective} gates on the
-     * directive definition declaring no arguments, which {@code @table} does not satisfy.
-     * The advisory still reaches the LSP as a warning squiggle, which projects every located
-     * {@link BuildWarning} regardless of arm.
-     */
-    private static void emitTableOnInputDeprecationWarnings(BuildContext ctx) {
-        Map<String, DmlKind> consumingVerbs = dmlConsumedInputTypes(ctx);
-        for (var type : ctx.schema.getAllTypesAsList()) {
-            if (!(type instanceof GraphQLInputObjectType input)) continue;
-            if (!input.hasAppliedDirective(DIR_TABLE)) continue;
-            String replacement = switch (consumingVerbs.get(input.getName())) {
-                case DELETE -> " For the consuming `@mutation(typeName: DELETE)` field, set the write "
-                    + "target with `@mutation(table: \"…\")` on the field, not with `@table` on the "
-                    + "input type.";
-                case INSERT, UPDATE, UPSERT -> " For the consuming `@mutation(typeName: "
-                    + consumingVerbs.get(input.getName()) + ")` field, the write target is derived "
-                    + "from the field's return type (a `@table` return, or a payload's "
-                    + "`@table`-element data field); for an encoded-ID / scalar return, name it with "
-                    + "`@mutation(table: \"…\")` on the field.";
-                case null -> " This input's fields resolve against each consuming field's table, so "
-                    + "filters and lookup args need no directive.";
-            };
-            ctx.addWarning(new BuildWarning.NoRule(
-                "`@table` on input type '" + input.getName() + "' was ignored: an input's backing "
-                + "table is derived from each consuming field, and the directive's `name:` argument "
-                + "is never read. It is deprecated and will be rejected in a future release; remove "
-                + "it now." + replacement,
-                locationOf(input)));
-        }
-    }
-
-    /**
-     * The SDL input type each DML {@code @mutation} field consumes, mapped to the verb consuming it.
-     * Drives the per-verb replacement clause on the {@code @table}-on-input deprecation warning; the
-     * map selects wording only, it suppresses nothing. An input consumed by more than one verb keeps
-     * the first, which is arbitrary but harmless: every arm points at the same field-relative
-     * mechanism.
-     *
-     * <p>An INSERT, an UPDATE or a DELETE, which the store owns whole, is read off its
-     * {@code @mutation} directive and its one input-object argument.
-     * {@link MutationField.MutationRoutineWriteField} is deliberately absent: a routine write names
-     * no input table, so an input consumed only by one falls through to the filter wording, which is
-     * correct for it.
-     */
-    private static Map<String, DmlKind> dmlConsumedInputTypes(BuildContext ctx) {
-        Map<String, DmlKind> consumed = new LinkedHashMap<>();
-        var mutation = ctx.schema.getMutationType();
-        if (mutation != null) {
-            for (var fieldDef : mutation.getFieldDefinitions()) {
-                if (!(MutationInputResolver.parseDmlKind(fieldDef)
-                        instanceof MutationInputResolver.DmlKindResult.Kind(var kind))
-                        || (kind != DmlKind.INSERT && kind != DmlKind.UPDATE && kind != DmlKind.DELETE)) {
-                    continue;
-                }
-                for (var argument : fieldDef.getArguments()) {
-                    if (graphql.schema.GraphQLTypeUtil.unwrapAll(argument.getType())
-                            instanceof GraphQLInputObjectType input) {
-                        consumed.putIfAbsent(input.getName(), kind);
-                    }
-                }
-            }
-        }
-        return consumed;
     }
 
     /**
