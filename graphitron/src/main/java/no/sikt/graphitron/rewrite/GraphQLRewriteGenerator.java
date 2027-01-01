@@ -415,25 +415,12 @@ public class GraphQLRewriteGenerator {
             ? java.util.Set.<String>of()
             : no.sikt.graphitron.emit.DiscriminatedPageQuery.pageOnlyParticipants(store,
                 no.sikt.graphitron.emit.RootQuery.read(store), childLoads.coordinates());
-        // So is what the walk defers at such a participant's fields for the joined re-projection, a
-        // route no occurrence of its interfaces takes.
-        var pageOnlyFields = new java.util.HashSet<String>();
-        if (!pageOnly.isEmpty()) {
-            for (var type : schema.types().values()) {
-                if (type instanceof no.sikt.graphitron.rewrite.model.GraphitronType.TableInterfaceType) {
-                    schema.joinedTableReprojectionOf(type.name()).deferrals().stream()
-                        .filter(deferral -> pageOnly.contains(deferral.typeName()))
-                        .forEach(deferral -> pageOnlyFields.add(deferral.typeName() + "." + deferral.fieldName()));
-                }
-            }
-        }
         // A child connection the store loads is the store's too, at every occurrence of its field.
         var walkErrors = new GraphitronSchemaValidator(coordinate -> services.owns(coordinate)
                 || childLoadAt(childLoads, coordinate)).validate(schema).stream()
             .filter(error -> !storeOwned.contains(error.coordinate()))
             .filter(error -> error.coordinate() == null || !silenced.contains(error.coordinate()))
             .filter(error -> error.coordinate() == null || !pageOnly.contains(error.coordinate()))
-            .filter(error -> error.coordinate() == null || !pageOnlyFields.contains(error.coordinate()))
             .toList();
         var fused = new ArrayList<>(walkErrors);
         fused.addAll(storeFacts.violations());

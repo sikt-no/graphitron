@@ -251,8 +251,7 @@ public record GraphitronSchema(
     /**
      * The nesting/pivot reach fold ({@link NestingReach}): every type reached as a nesting or
      * pivot projection from a table-backed root, with its one representative wiring. A pure
-     * whole-schema fold over this schema's own components (no stored index, the
-     * {@link #joinedTableReprojectionOf} precedent); its three consumers (the type-unit
+     * whole-schema fold over this schema's own components (no stored index); its three consumers (the type-unit
      * producer's fetchers membership, the fetcher generator's per-row nested build, the
      * registrations emitter's nested bodies) read one representative order by construction.
      */
@@ -276,17 +275,5 @@ public record GraphitronSchema(
             }
         });
         return java.util.Collections.unmodifiableSortedMap(byName);
-    }
-
-    /**
-     * The joined-table participants' field-residence split for a single-table discriminated
-     * interface: the read surface of the {@link JoinedTableReprojection} fold, one formula for
-     * the launcher producer and the legacy interface-reprojection call sites alike.
-     * {@link JoinedTableReprojection#EMPTY} when {@code typeName} does not name a
-     * {@link GraphitronType.TableInterfaceType} here. A pure per-type fold over this schema's
-     * own components, so it needs no stored index; the validator drains its deferrals.
-     */
-    public JoinedTableReprojection joinedTableReprojectionOf(String typeName) {
-        return JoinedTableReprojection.of(this, typeName);
     }
 }
