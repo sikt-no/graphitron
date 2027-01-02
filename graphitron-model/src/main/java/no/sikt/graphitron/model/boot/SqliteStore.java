@@ -52,8 +52,8 @@ public final class SqliteStore {
             s.execute("PRAGMA journal_mode=WAL");
             s.execute("PRAGMA synchronous=OFF");
             s.execute("PRAGMA temp_store=MEMORY");
-            s.execute("PRAGMA cache_size=-65536");
-            s.execute("PRAGMA mmap_size=268435456");
+            s.execute("PRAGMA cache_size=-" + Integer.getInteger("graphitron.sqlite.cacheKb", 2048));
+            s.execute("PRAGMA mmap_size=" + Long.getLong("graphitron.sqlite.mmap", 0L));
             s.execute("PRAGMA busy_timeout=1");
             s.execute("PRAGMA foreign_keys=ON");
             if (reader) {
@@ -269,6 +269,9 @@ public final class SqliteStore {
             try (var insert = connection.prepareStatement("INSERT INTO sqlite_stat1 (tbl, idx, stat) VALUES (?, ?, ?)")) {
                 for (String line : new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).split("\n")) {
                     String[] cells = line.split("\t", -1);
+                    if (!cells[1].isEmpty()) {
+                        cells[2] = manyGraphs(s, cells[0], cells[1], cells[2]);
+                    }
                     insert.setString(1, cells[0]);
                     insert.setString(2, cells[1].isEmpty() ? null : cells[1]);
                     insert.setString(3, cells[2]);
@@ -279,6 +282,39 @@ public final class SqliteStore {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /** How many graphs the statistics say a store holds. */
+    private static final int GRAPHS = Integer.getInteger("graphitron.sqlite.graphs", 100);
+
+    /**
+     * {@code stat}, counted in a store of one graph, as a store of many would count it. Counted as
+     * they stand, one graph holds every row of a table, so the planner reads the whole table where a
+     * statement names its graph, and each graph added makes every such statement dearer.
+     */
+    private static String manyGraphs(Statement s, String table, String index, String stat) throws SQLException {
+        boolean partitioned;
+        try (var rows = s.executeQuery("SELECT COUNT(*) FROM pragma_table_xinfo('" + table + "') WHERE UPPER(name) = 'GRAPH_NAME'")) {
+            partitioned = rows.next() && rows.getInt(1) > 0;
+        }
+        if (!partitioned) {
+            return stat;
+        }
+        var columns = new java.util.ArrayList<String>();
+        try (var rows = s.executeQuery("SELECT name FROM pragma_index_info('" + index + "') ORDER BY seqno")) {
+            while (rows.next()) {
+                columns.add(rows.getString(1));
+            }
+        }
+        String[] counts = stat.split(" ");
+        for (int i = 0; i < counts.length && Character.isDigit(counts[i].charAt(0)); i++) {
+            // The table's rows, then those sharing the first column, the first two, and so on.
+            if (i > 0 && "GRAPH_NAME".equalsIgnoreCase(columns.get(i - 1))) {
+                break;
+            }
+            counts[i] = String.valueOf(Long.parseLong(counts[i]) * GRAPHS);
+        }
+        return String.join(" ", counts);
     }
 
     // ---- temporary stores ---------------------------------------------------------------------

@@ -84,7 +84,8 @@ SELECT r.graph_name,
                    AND m.method_name = s.method_name AND m.descriptor = s.method_descriptor
                   -- The table whose record class a service's element is, where one is.
                   LEFT JOIN (SELECT gs.graph_name, st.source_name, st.table_schema, st.table_name, st.record_class_fqn
-                               FROM store_graph_source gs JOIN sql_table st ON st.source_name = gs.source_name) et
+                               FROM store_graph_source gs JOIN sql_table st ON st.source_name = gs.source_name
+                              WHERE gs.graph_name = ?1) et
                     ON et.graph_name = p.graph_name AND et.record_class_fqn = m.result_element_class
                   -- The table a write writes and how many of its rows it answers.
                   LEFT JOIN graphitron_occurrence_producer_write pw

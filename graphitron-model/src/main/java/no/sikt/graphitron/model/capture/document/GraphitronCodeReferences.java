@@ -97,7 +97,7 @@ final class GraphitronCodeReferences {
             // The application anchored: where it was written names its directive and ordinal.
             .join(app).on(app.GRAPH_NAME.eq(da.GRAPH_NAME), app.SOURCE_NAME.eq(da.SOURCE_NAME),
                 app.SOURCE_LINE.eq(da.SOURCE_LINE), app.SOURCE_COLUMN.eq(da.SOURCE_COLUMN))
-            .leftJoin(ef).on(ef.GRAPH_NAME.eq(el.GRAPH_NAME), ef.COORDINATE.eq(el.COORDINATE))
+            .leftJoin(ef).on(ef.GRAPH_NAME.eq(graph), ef.COORDINATE.eq(el.COORDINATE))
             .where(r.GRAPH_NAME.eq(graph))
             // A method a fields element of an ordering names is refused, SORT_KEY_METHOD, so it is no
             // reference anything resolves.
