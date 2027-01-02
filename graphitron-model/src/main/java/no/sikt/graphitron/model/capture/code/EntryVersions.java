@@ -19,7 +19,6 @@ import static no.sikt.graphitron.model.Tables.CODE_CLASS;
 import static no.sikt.graphitron.model.Tables.CODE_CLASS_DECLARED_SUPERTYPE;
 import static no.sikt.graphitron.model.Tables.CODE_ENTRY_VERSION;
 import static no.sikt.graphitron.model.Tables.CODE_READ_SLOT;
-import static org.jooq.impl.DSL.any;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.val;
 
@@ -86,11 +85,11 @@ final class EntryVersions {
         }
         var v = CODE_ENTRY_VERSION;
         String name = nameOf(relation);
-        var bound = val(sources.toArray(String[]::new));
+        String[] bound = sources.toArray(String[]::new);
         // The held ones first, so an entry the insert below adds is not moved twice.
         dsl.update(v).set(v.VERSION, v.VERSION.plus(inline(1L)))
             .where(v.RELATION_NAME.eq(name))
-            .and(v.SOURCE_NAME.eq(any(bound)))
+            .and(no.sikt.graphitron.model.boot.SqliteStore.among(v.SOURCE_NAME, bound))
             .execute();
         var rows = sources.stream().collect(Rows.toRowList(
             source -> val(source, v.SOURCE_NAME),

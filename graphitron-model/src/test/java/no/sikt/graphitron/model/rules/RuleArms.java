@@ -38,8 +38,7 @@ public final class RuleArms implements RuleObserver {
     private static final Pattern UNION = Pattern.compile("(?i)(?<![\\w$])UNION(?![\\w$])");
 
     /** Creates the table a session's answers go to; without a key, so no session's cache is emptied. */
-    private static final String ANSWER = "create local temporary table if not exists rule_arm_answer"
-        + " (yielded integer) not persistent transactional";
+    private static final String ANSWER = "create temporary table if not exists rule_arm_answer (yielded integer)";
 
     /** One arm: its text cut at its parameters, and what asking it has shown. */
     private static final class Arm {

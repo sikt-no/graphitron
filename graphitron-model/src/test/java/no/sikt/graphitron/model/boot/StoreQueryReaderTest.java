@@ -47,7 +47,6 @@ class StoreQueryReaderTest {
     void open() {
         var store = STORE.handle();
         held = names();
-        store.dsl().execute("SET LOCK_TIMEOUT 200");
         reader = store.queryReader(new ReadBudget.Bounded(500));
     }
 

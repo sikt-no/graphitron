@@ -15,7 +15,6 @@ import static no.sikt.graphitron.model.Tables.CODE_READ_SLOT;
 import static no.sikt.graphitron.model.Tables.CODE_READ_SLOT_NAME;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
-import static org.jooq.impl.DSL.any;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.val;
 
@@ -65,14 +64,14 @@ public final class SlotNames {
         RuleText.fill(dsl, n, KEY, COLUMNS, "code", "slot-names",
             Collections.nCopies(moved.size(), "code_read_slot_name_rule"),
             moved.stream().map(source -> new Object[] {source}).toList());
-        Field<String[]> sources = val(moved.toArray(String[]::new));
-        RuleText.prune(dsl, n, KEY, n.SOURCE_NAME.eq(any(sources)));
+        String[] sources = moved.toArray(String[]::new);
+        RuleText.prune(dsl, n, KEY, no.sikt.graphitron.model.boot.SqliteStore.among(n.SOURCE_NAME, sources));
         RuleText.merge(dsl, n, KEY, KEY, COLUMNS);
-        dsl.deleteFrom(r).where(r.SOURCE_NAME.eq(any(sources))).execute();
+        dsl.deleteFrom(r).where(no.sikt.graphitron.model.boot.SqliteStore.among(r.SOURCE_NAME, sources)).execute();
         dsl.insertInto(r, r.SOURCE_NAME, r.SLOT_VERSION)
             .select(select(s.SOURCE_NAME, v.VERSION).from(s)
                 .leftJoin(v).on(slots)
-                .where(s.SOURCE_NAME.eq(any(sources))))
+                .where(no.sikt.graphitron.model.boot.SqliteStore.among(s.SOURCE_NAME, sources)))
             .execute();
     }
 }

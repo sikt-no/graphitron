@@ -24,7 +24,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
-import static org.jooq.impl.DSL.listAgg;
 import static org.jooq.impl.DSL.min;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
@@ -198,7 +197,8 @@ public final class NodeIdEncoderQuery {
         var f = GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID;
         var k = GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID_COLUMN;
         var c = SQL_COLUMN;
-        var shape = listAgg(c.BINDING_TYPE, " ").withinGroupOrderBy(k.POSITION).as("shape");
+        var shape = org.jooq.impl.DSL.field("group_concat({0}, ' ' order by {1})", String.class, c.BINDING_TYPE, k.POSITION)
+            .as("shape");
         var perBinding = select(f.TYPE_ID, shape)
             .from(f)
             .join(k).on(k.GRAPH_NAME.eq(f.GRAPH_NAME), k.COORDINATE.eq(f.COORDINATE), k.BOUND.eq(f.BOUND))
@@ -214,7 +214,8 @@ public final class NodeIdEncoderQuery {
         var cc = GRAPHITRON_CONSTRUCT_COMPONENT;
         var ti = GRAPHITRON_CONSTRUCTED_ID_TYPE_ID;
         var builtTypeId = ti.TYPE_ID.as("type_id");
-        var builtShape = listAgg(cc.JAVA_TYPE, " ").withinGroupOrderBy(sl.POSITION).as("shape");
+        var builtShape = org.jooq.impl.DSL.field("group_concat({0}, ' ' order by {1})", String.class, cc.JAVA_TYPE, sl.POSITION)
+            .as("shape");
         var perBuilt = select(builtTypeId, builtShape)
             .from(ti)
             .join(fd).on(fd.GRAPH_NAME.eq(ti.GRAPH_NAME), fd.COORDINATE.eq(ti.COORDINATE))

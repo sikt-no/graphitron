@@ -66,6 +66,6 @@ class DirectiveAnchorKeyTest {
             .as("the row's own key is free and its directive stands, so only the reference into the"
                 + " element anchor can refuse it")
             .isInstanceOf(IntegrityConstraintViolationException.class)
-            .hasMessageContaining("Referential integrity");
+            .hasMessageContaining("FOREIGN KEY constraint failed");
     }
 }

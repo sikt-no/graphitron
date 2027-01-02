@@ -226,6 +226,8 @@ public final class ViewReferences {
     public static List<Reference> readBy(DSLContext dsl, Query query) {
         List<Visit> visits = new ArrayList<>();
         List<Visit> terms = new ArrayList<>();
+        Set<String> relations = relationsHeld(dsl);
+        relations.removeAll(ctesDeclaredBy(dsl, query));
         Map<QueryPart, Set<String>> boundAt = new IdentityHashMap<>();
         Map<QueryPart, Set<String>> qualifiersAt = new IdentityHashMap<>();
         Set<String> recursiveCtes = new HashSet<>();
@@ -234,7 +236,7 @@ public final class ViewReferences {
             QueryPart part = context.queryPart();
             List<QueryPart> ancestors = ancestorsOf(context.queryParts());
             if (part instanceof Table<?> visited && !qualifiesAField(ancestors)) {
-                visitTable(visited, ancestors, visits, terms, boundAt, recursiveCtes);
+                visitTable(visited, ancestors, relations, visits, terms, boundAt, recursiveCtes);
             } else if (part instanceof TableField<?, ?> visited) {
                 Table<?> qualifier = visited.getTable();
                 if (qualifier != null) {
@@ -304,13 +306,16 @@ public final class ViewReferences {
 
     private record Reach(Set<String> views, Set<String> tables) {}
 
+    private static final java.util.regex.Pattern CREATE = java.util.regex.Pattern.compile(
+        "(?is)^\\s*CREATE\\s+(?:TEMP\\w*\\s+)?VIEW\\s+\\S+\\s*(?:\\([^)]*\\))?\\s+AS\\s");
+
     private static Reach walk(DSLContext dsl, Collection<String> relations) {
         Map<String, String> kinds = new HashMap<>();
-        dsl.select(field(name("TABLE_NAME"), String.class), field(name("TABLE_TYPE"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "TABLES")))
-            .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
+        dsl.select(field(name("name"), String.class), field(name("type"), String.class))
+            .from(table(name("sqlite_schema")))
+            .where(field(name("type"), String.class).in("table", "view"))
             .fetch()
-            .forEach(row -> kinds.put(row.value1().toLowerCase(Locale.ROOT), row.value2()));
+            .forEach(row -> kinds.put(row.value1().toLowerCase(Locale.ROOT), row.value2().toUpperCase(Locale.ROOT)));
         Set<String> views = new TreeSet<>();
         Set<String> tables = new TreeSet<>();
         var frontier = new ArrayDeque<String>();
@@ -361,7 +366,7 @@ public final class ViewReferences {
      * {@link Visit}, while an unqualified one is an alias or a common table expression name, which
      * binds into its query level and can mark an enclosing expression recursive by naming it.
      */
-    private static void visitTable(Table<?> visited, List<QueryPart> ancestors,
+    private static void visitTable(Table<?> visited, List<QueryPart> ancestors, Set<String> relations,
             List<Visit> visits, List<Visit> terms,
             Map<QueryPart, Set<String>> boundAt, Set<String> recursiveCtes) {
         if (visited instanceof QOM.JoinTable<?, ?>) {
@@ -374,6 +379,11 @@ public final class ViewReferences {
 
         if (qualified.parts().length == 2 && "PUBLIC".equals(qualified.first())) {
             visits.add(new Visit(qualified.last().toLowerCase(Locale.ROOT), true, ancestors));
+            return;
+        }
+        if (qualified.parts().length == 1 && relations.contains(unqualified)
+                && !(visited instanceof QOM.TableAlias<?>) && !(visited instanceof CommonTableExpression<?>)) {
+            visits.add(new Visit(unqualified.toLowerCase(Locale.ROOT), true, ancestors));
             return;
         }
         if (qualified.parts().length == 1) {
@@ -562,18 +572,46 @@ public final class ViewReferences {
         return name.last().toUpperCase(Locale.ROOT);
     }
 
-    /** The stored definition of one view, as the catalog keeps it after H2's normalization. */
+    /** The tables and views the store holds, which is what tells a relation from an alias or an expression. */
+    private static Set<String> relationsHeld(DSLContext dsl) {
+        var held = new HashSet<String>();
+        try {
+            dsl.select(field(name("name"), String.class)).from(table(name("sqlite_schema")))
+                .where(field(name("type"), String.class).in("table", "view"))
+                .fetch().forEach(row -> held.add(row.value1().toUpperCase(Locale.ROOT)));
+        } catch (org.jooq.exception.DetachedException e) {
+            // A statement walked without a store names its relations schema-qualified.
+        }
+        return held;
+    }
+
+    /** The names {@code query}'s common table expressions take, wherever in it they sit. */
+    private static Set<String> ctesDeclaredBy(DSLContext dsl, Query query) {
+        var declared = new HashSet<String>();
+        DSL.using(new DefaultConfiguration().set(dsl.dialect()).set(VisitListener.onVisitStart(context -> {
+            if (context.queryPart() instanceof CommonTableExpression<?> expression) {
+                declared.add(normalize(expression.getUnqualifiedName()));
+            }
+        }))).render(query);
+        return declared;
+    }
+
+    /** The definition of one view, as it was written. */
     private static String definitionOf(DSLContext dsl, String viewName) {
-        String definition = dsl.select(field(name("VIEW_DEFINITION"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "VIEWS")))
-            .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
-            .and(field(name("TABLE_NAME"), String.class).eq(viewName.toUpperCase(Locale.ROOT)))
+        String definition = dsl.select(field(name("sql"), String.class))
+            .from(table(name("sqlite_schema")))
+            .where(field(name("type"), String.class).eq("view"))
+            .and(DSL.upper(field(name("name"), String.class)).eq(viewName.toUpperCase(Locale.ROOT)))
             .fetchOne(0, String.class);
         if (definition == null) {
             throw new IllegalStateException("the catalog holds no stored definition for view "
                 + viewName + ", which a definition walk reached");
         }
-        return definition;
+        var create = CREATE.matcher(definition);
+        if (!create.find()) {
+            throw new IllegalStateException("not a view: " + definition);
+        }
+        return definition.substring(create.end());
     }
 
     /**

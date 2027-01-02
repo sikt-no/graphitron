@@ -54,7 +54,7 @@ class CaptureCommitsAsItGoesTest {
             store.dsl().update(p).set(p.LAST_COMPLETED, LocalDateTime.now().plusHours(1)).execute();
 
             Files.writeString(file(), SDL + "type Actor { name: String }\n");
-            store.dsl().execute("DROP TABLE graphitron_type_backing CASCADE");
+            store.dsl().execute("DROP TABLE graphitron_type_backing");
             assertThatThrownBy(() -> read(store.dsl(), graph, corpus))
                 .as("the graphitron gatherer writes the dropped relation, so the reading stops there");
 

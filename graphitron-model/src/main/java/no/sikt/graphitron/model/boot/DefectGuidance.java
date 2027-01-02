@@ -182,9 +182,6 @@ public final class DefectGuidance {
                 + ": " + String.join(", ", missing) + "; write <CODE>.adoc saying what reaches the"
                 + " defect, why the rule holds and what to write instead");
         }
-        try (var statement = connection.createStatement()) {
-            statement.execute("ALTER TABLE graphitron_defect_type ALTER COLUMN guidance SET NOT NULL");
-        }
     }
 
     private static String expand(String fragment) {

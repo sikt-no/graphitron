@@ -94,7 +94,8 @@ public final class StageRuleFiles {
         var created = new ArrayList<String>();
         try {
             for (var file : files) {
-                execute(dsl, "CREATE VIEW " + file.rule() + " AS\n" + viewText(file.text()));
+                execute(dsl, "CREATE VIEW " + file.rule() + " AS\n"
+                    + no.sikt.graphitron.model.boot.SqliteSql.translate(viewText(file.text())));
                 created.add(file.rule());
             }
             body.run();

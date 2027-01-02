@@ -1,7 +1,6 @@
 package no.sikt.graphitron.model.boot;
 
 import no.sikt.graphitron.model.sink.Progress;
-import org.h2.jdbc.JdbcException;
 import org.jooq.DSLContext;
 import org.jooq.exception.DataAccessException;
 
@@ -141,7 +140,7 @@ public final class StoreQueryReader implements AutoCloseable {
 
     /** The database's message without the statement, which the caller wrote and has. */
     private static String messageOf(SQLException failure) {
-        return failure instanceof JdbcException jdbc ? jdbc.getOriginalMessage() : failure.getMessage();
+        return failure.getMessage();
     }
 
     /** Releases the connection. The database itself is the store's to close, never a reader's. */

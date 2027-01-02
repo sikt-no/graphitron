@@ -1,17 +1,13 @@
 package no.sikt.graphitron.model.boot;
 
-import org.h2.jdbc.JdbcException;
 import org.jooq.DSLContext;
-import org.jooq.SQLDialect;
 import org.jooq.exception.DataAccessException;
 import org.jooq.impl.DSL;
-import org.jooq.impl.DefaultConfiguration;
+import org.jooq.impl.DefaultExecuteListenerProvider;
 
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.function.Function;
 
 /**
@@ -23,20 +19,12 @@ import java.util.function.Function;
 final class ReadSession implements AutoCloseable {
 
     /**
-     * H2's snapshot level, set per session before any transaction begins. Repeatable read would
-     * hold the rows a read already touched; snapshot holds the whole database as of the
-     * transaction's start, which is what an answer assembled from several relations needs.
-     */
-    private static final String ISOLATION =
-        "SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL SNAPSHOT";
-
-    /**
      * H2's vendor code for a statement the database cancelled, which is what an expired
      * {@code QUERY_TIMEOUT} raises. Keyed on the code rather than on the exception type because a
      * <em>lock</em> timeout is the same {@link java.sql.SQLTimeoutException} with a different code
      * (50200), wants the opposite remedy, and belongs to the write path.
      */
-    private static final int STATEMENT_CANCELLED = 57014;
+    private static final int STATEMENT_CANCELLED = 9;
 
     private final Connection connection;
     private final DSLContext dsl;
@@ -44,19 +32,19 @@ final class ReadSession implements AutoCloseable {
 
     ReadSession(Connection connection, ReadBudget budget) {
         this.connection = connection;
-        this.dsl = DSL.using(StatementObserver.observed(
-            new DefaultConfiguration().set(connection).set(SQLDialect.H2)));
         this.budget = Objects.requireNonNull(budget, "budget");
-        Optional<String> command = budget.sessionCommand();
-        try (Statement statement = connection.createStatement()) {
-            statement.execute(ISOLATION);
-            if (command.isPresent()) {
-                statement.execute(command.get());
+        // A read transaction on a store in write-ahead mode is a snapshot from its first read on.
+        var configuration = SqliteStore.configuration(connection);
+        try {
+            if (budget instanceof ReadBudget.Bounded bounded) {
+                configuration = configuration.deriveAppending(new DefaultExecuteListenerProvider(
+                    SqliteStore.budget(connection, bounded.millis())));
             }
         } catch (SQLException e) {
             throw new IllegalStateException(
                 "the store reader could not prepare its session: " + e.getMessage(), e);
         }
+        this.dsl = DSL.using(StatementObserver.observed(configuration));
     }
 
     /** The budget every statement on this session is held to. */
@@ -121,11 +109,6 @@ final class ReadSession implements AutoCloseable {
      * being the point rather than naming SQL specifically.
      */
     private static String statementOf(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof JdbcException jdbc && jdbc.getSQL() != null) {
-                return jdbc.getSQL();
-            }
-        }
         return String.valueOf(failure.getMessage());
     }
 
