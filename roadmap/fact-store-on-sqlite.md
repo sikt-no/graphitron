@@ -24,7 +24,7 @@ Several builds and sessions at once are how we work, and they compete for four t
 
 ## What was measured on today's trunk, 2027-01-02
 
-The spike, which runs the store on SQLite through a layer that translates our SQL as it is read, was moved to trunk at `492eda3df`: `spike/sqlite-fact-store` (`8cb5cdec1`, not for trunk). H2 is 2.6.260 on the same code. Four cores, 16 GB.
+The spike, which runs the store on SQLite through a layer that translates our SQL as it is read, was moved to trunk at `492eda3df`: `spike/sqlite-fact-store` (`8cb5cdec1`, and `192b66dff` with the mended `UPPER` below; not for trunk). H2 is 2.6.260 on the same code. Four cores, 16 GB.
 
 *Two runs at once,* each its own checkout, the time until both are done and the memory the two took from the machine:
 
@@ -42,10 +42,27 @@ The spike, which runs the store on SQLite through a layer that translates our SQ
 | `sakila-example`'s thirteen generations, as Maven runs them | 4:54 and 4:23, 431 and 371 s | 1:59 and 1:58, 187 and 186 s |
 | First capture of 40 units in a process | 13.3 and 14.0 s, 34 s | 8.5 and 8.6 s, 21 s |
 | The same again, warm | 4.0 to 5.0 s, 7 to 11 s | 1.9 to 2.3 s, 3 to 5 s |
+| Garbage of a warm capture | 2,350 MB | 313 MB |
 
 The heap is what the poms allow, 6 GB and 4 GB, except SQLite two at once, which had 1 GB and 2 GB. H2's `graphitron-model` run does not fit in 3 GB.
 
-**The facts are the same.** Every claim of the fact documents holds, 990 tests, and `sakila-example`'s 2,415 generated files are byte for byte those of the H2 build. `graphitron`'s 3,358 tests pass but one, a list of system properties read, which the spike adds to. An outbox test failed once of four runs, when two runs shared one PostgreSQL database; it was not looked into. Of `graphitron-model`'s 1,798, 135 fail: those read are about H2's wording, plans, system tables and console, or what the spike leaves out. The tests of the other modules were not run again.
+**The facts are the same.** Every claim of the fact documents holds, 990 tests, and `sakila-example`'s 2,415 generated files are byte for byte those of the H2 build. `graphitron`'s 3,358 tests pass but one, a list of system properties read, which the spike adds to. An outbox test failed once of four runs, when two runs shared one PostgreSQL database; it was not looked into. Of `graphitron-model`'s 1,798, 135 fail, listed below. The tests of the other modules were not run again.
+
+**Row by row,** every table of the store read out of both engines after the same captures: 400 of the fact documents, 1,503,926 rows in 549 tables, and a schema of 40 units captured three times, 57,000 rows. Timings, the store's stamp, dates, and the paths of the two checkouts are left out. Three rows differed, and it was a fault no test found: SQLite's own `UPPER` and `LOWER` fold ASCII alone, so `SPRÅK` came out `SPRåK`. The DDL folds on 33 lines and the rules in 35 files. With functions of ours in their place no row differs, and a round takes no longer. The dates left out hid the fault in `JavaSourceFactsTest` below.
+
+**The 135 tests that fail,** by cause:
+
+| Tests | Cause |
+|---|---|
+| 93 | Ask H2 itself: `store.query` in H2's SQL (`StoreQueryReaderTest`, 50), the console (18), `RelationLookupTest` (11), settings, statistics, cached statements and system tables (14) |
+| 10 | Assert H2's wording, `MERGE` where the spike says `UPDATE` (R1304) |
+| 8 | Read plans, `CaptureGraphReadsTest`'s known finding among them |
+| 5 | Gates that read a rule as a view (R1314) |
+| **14** | **The store's lifetime:** `PersistentStoreTest` 7, `StoreReaperTest` 3, `GraphitronModelStoreTest` 3, `FactGraphsTest` 1. The spike has neither the lock of question 2 nor a reaper that knows its files |
+| **2** | **`JavaSourceFactsTest`: unchanged files are hashed again.** The driver reads a timestamp back to the millisecond, H2 to the microsecond, so a file read just after the session began counts as read before it |
+| **3** | `WarmStartRefreshTest`: what a warm capture analyses and writes. Not looked into |
+
+The last three rows are behaviour and not wording; each is to hold after the switch.
 
 **It does not slow as the store fills.** 480 documents in one store, one thread: each 120 took 54 to 55 s after the first. `RulePlanGateTest`'s question, whether a capture's statement reads another graph's rows, was carried over (`CaptureGraphReadsTest` on the branch). It reads the searches off `EXPLAIN QUERY PLAN` and the whole reads off `EXPLAIN`'s program, the plan naming a table by its alias alone. It finds about twenty tables read whole where H2's plans do not, each likely mended by naming the graph by parameter; together all that grows cost 1.6 s over those 120 documents, so they are left.
 
@@ -136,6 +153,16 @@ The first is met: 43% less memory and half the time for `graphitron`, and for `g
 
 **3. Make trunk ready while it still runs H2:** the tests of R1304, the console, cache, statistics and plan tests it leaves alone because H2 is their subject, and every place above that asks H2 a question only H2 can answer, behind one that the store answers. Each is a change worth having if the switch is called off.
 
+**What the switch must settle,** found by a review of the spike on 2027-01-02:
+
+- **Statistics.** The planner needs them, one rule taking 310 s without, and the spike ships them as a file of 1,231 lines. A line for an index that is gone is skipped in silence, and an index with no line goes unnoticed. The switch brings the command that writes the file anew, and a test that fails when the file and the schema's indexes disagree.
+- **Types.** SQLite takes any value in any column unless the table is `STRICT`, and a `STRICT` table knows neither `VARCHAR` nor `BOOLEAN`. Recommended: `STRICT` throughout, and a check that a boolean is 0 or 1. Its cost is not measured.
+- **Time.** Timestamps read back whole, by reading the text and not through the driver's conversion.
+- **Letters.** `UPPER` and `LOWER` of our own on every connection, and a test with a letter outside ASCII. A tool that opens the file without them folds ASCII alone.
+- **A machine that stops.** The spike sets `synchronous=OFF`, which can leave a damaged file after a power cut, though not after a killed process. `NORMAL` cost nothing that could be measured, 766 to 825 ms a round against 771 to 842. Recommended: `NORMAL`, and `PRAGMA quick_check` when a kept store is opened, 70 ms at 40 units, a store that fails it made anew.
+- **Waiting.** `busy_timeout` is 1 ms in the spike. What it should be follows from whether a second process is let in.
+- **Memory outside the heap.** `-Xmx` does not bound it: a test fork of three stores took 3.9 GB with a heap of 1 GB. Kept statements are some of it and worth their place: over 160 documents 5,000, 1,000 and 300 of them took 822, 653 and 584 MB, and 76, 159 and 157 s. Nothing bounds it yet; `PRAGMA hard_heap_limit` is there to be tried. What holds the rest is not known.
+
 **4. Switch** the DDL, the rules, the connections, code generation and the gates in one change, with H2 gone from the build. No translator and no second engine is kept: two dialects would mean testing every rule twice.
 
 **5. Say so to consumers:** the native library and where it is unpacked, and the store directory's new files.
@@ -190,9 +217,11 @@ It follows that a second session need not fall back to a store in memory, as it 
 | 400 units, a round | 4.9 to 5.4 s | 5.2 to 5.6 s |
 | 400 units, bytes written | 1.3 MB | 17 MB |
 
-Staging is not where the time is. At 40 units, emptying, pruning, comparing and merging are 23% of it, and running the rules, with what they fill, 68%. A mark replaces a temporary row by a stored one, rewritten each round. It would also say that every relation changed, where `WriteTimes.takeChanged` now tells which did, and R857 needs that to skip rules whose inputs stood still, which is where the 68% can go. And two rows of one key from a rule fail in a stage table, where an upsert keeps the last in silence. A first capture, a `generate`'s, inserts most rules directly and is not touched by either.
+Staging is not where the time is. At 40 units, emptying, pruning, comparing and merging are 23% of it, and running the rules, with what they fill, 68%. A mark replaces a temporary row by a stored one, rewritten each round. The rows left are the same either way, 57,000 compared one by one. The mark is written on every row, unchanged or not, since that is what a sweep needs. It would also say that every relation changed, where `WriteTimes.takeChanged` now tells which did, and R857 needs that to skip rules whose inputs stood still, which is where the 68% can go. And two rows of one key from a rule fail in a stage table, where an upsert keeps the last in silence. A first capture, a `generate`'s, inserts most rules directly and is not touched by either.
 
 Two things SQLite does allow here: a deferred foreign key, so a supertype need not be written before its subtypes, which H2 refuses; and one sweep that is slow for a reason of its own, `graphitron_fetcher`'s, 0.5 s of the 4.0 at 400 units, its `EXISTS` naming no graph and so finding no key.
+
+An unchanged round still writes about 0.5 MB, and none of it is facts: the log holds pages of `store_graph_write_stage`, `store_graph_write`, `store_graph_capture_position` and `store_graph_progress`, the store's own timings and progress.
 
 **The store's file,** in MB, one schema captured again and again in one open store:
 
