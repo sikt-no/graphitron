@@ -132,9 +132,10 @@ by three readers and spot-checked, not run. Four pieces free walk code and are t
 some 150 units have flipped, so it goes in one step and frees some 3200 lines. (2) The three child
 shapes the walk still loads, a path ending in a routine's rows, a pivot, and a child routed by a
 column of its parent's row: the last readers of the launchers, `BatchedRowsFragments`,
-`RootLauncherRenderer` and most of `LauncherCommands`, some 3300 lines. (3) "The walk's root read
-arm retires": no root in the examples reaches it, and what is left is its not-yet arms becoming
-throws and the arm deleted. (4) "Each group of gaps gets its stored defect", some 150 refusal sites
+`RootLauncherRenderer` and most of `LauncherCommands`, some 3300 lines (done 2027-01-02: all three
+are the store's loads and those readers are deleted). (3) "The walk's root read arm retires": no
+root in the examples reaches it, and what is left is its not-yet arms becoming throws and the arm
+deleted (done 2027-01-01). (4) "Each group of gaps gets its stored defect", some 150 refusal sites
 in some 25 groups: the gate on the classifier, `FieldBuilder`, `BuildContext`, `TypeBuilder`,
 `GraphitronSchemaBuilder`, `GraphitronSchemaValidator` and `TenantBindingIndex`, some 16000 lines
 that do not shrink by degrees and go whole with "The generator builds no schema". Off that path,
@@ -1914,11 +1915,21 @@ consider an sql query a private thing and each emitter should have its own").
       `buildTableInterfaceFieldFetcher` with `buildJoinPathCondition` goes once its last reader has;
       a single inline discriminated child flips with every single child in one commit (AJ). A
       `feat`: one statement per parent becomes a load.
-    * **A child routed by a column on its parent row is loaded.** `open`. The tail of R1274's
-      landing 7i, ruling AP: then the children `TENANT_SLOT` holds back, a landing of its own (AP):
-      the tenant slot names the parent column the tenant is read from, the load groups its parents
-      by that column's value and runs once per tenant present, and `TENANT_SLOT` goes, with the
-      walk's tenant-slot child reads.
+    * **A child routed by a column on its parent row is loaded.** `done` (2027-01-02). The tail of
+      R1274's landing 7i, ruling AP. The store half landed with "A path whose first hop lands on a
+      key is loaded by the store" (2026-12-30): `TENANT_SLOT`, its rule, enum value and CHECK value
+      are gone, `ConnectionQuery` reads the `PARENT_ROW` slot's place in the parent's key and
+      `FrameConnections.childRouted` renders the load per tenant present
+      (`FrameEmitter.Connection.ParentRowRouted`), executed by `TenantDivinedRoutingExecutionTest`.
+      The walk's tenant-slot child reads had no caller left and are deleted: `TenantDslEmitter`
+      whole, the connection key `TypeFetcherEmissionContext` held for its
+      `readsHandedDownKey` and the `connectionKeyShape` parameter `TypeFetcherGenerator.generate`
+      threaded through for it; the owned-connections class name is now read off
+      `ConnectionRuntimeClassGenerator.ownedConnectionsClass`, the class that renders it.
+      `TenantBinding.ParentRowBound` stays, the tenant fold still deciding refusals with it, and
+      goes with `TenantBindingIndex` under "The generator builds no schema". Not covered by this
+      node and still refused: a nesting-type field routed by its parent's row,
+      `TENANT_FAN_OUT_NESTED_UNSUPPORTED` (Alf, 2026-11-15), which no node owns yet.
     * **"No key" is no row.** `in progress` (the R1274 session, 2026-12-31). A producer taking keys
       off its parent's value is a row of `graphitron_occurrence_source_key_subject`, the supertype,
       with its basis (selected, handed, member, service) and the table its keys would be a key of;
@@ -3473,6 +3484,10 @@ Recorded as each node lands.
   `GraphQLRewriteGenerator.capturedFrom`, `ParticipantRef.TableBacked`, the discriminated leaves'
   `knownDiscriminatorValues`, `FieldBuilder.knownDiscriminatorValues` and
   `GraphitronSchemaValidator.validateParticipants`.
+* With the walk's tenant-slot child reads: `TenantDslEmitter` (`resolve`, `resolveByName`,
+  `dslExpression`, `parentRowBinding`, `parentRowRead`, `TenantDslEmitter.readsHandedDownKey`, not
+  the generated runtime's method of that name, `singleTenantDeclaration`, `noTenantMessage`), `TypeFetcherEmissionContext.connectionKeyShape`
+  and the `connectionKeyShape` parameter of `TypeFetcherGenerator.generate`.
 
 * _lookup_ for a re-read of a handed record or a payload's keys: a lift.
 * _load_ for restarting a child's query from its parents' keys: that is a lift; the load is the

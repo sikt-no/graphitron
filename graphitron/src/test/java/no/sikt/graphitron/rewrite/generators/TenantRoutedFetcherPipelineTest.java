@@ -16,8 +16,7 @@ import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Pipeline coverage for the tenant-routed {@code DSLContext} emission
- * ({@link TenantDslEmitter}): with a configured tenant column, each fetcher acquires per its
+ * Pipeline coverage for the tenant-routed {@code DSLContext} emission: with a configured tenant column, each fetcher acquires per its
  * {@link no.sikt.graphitron.rewrite.model.TenantBinding} arm through the generated
  * {@code OwnedConnections} carrier, and without one the emission keeps the exact
  * pre-tenant {@code graphitronContext(env).getDslContext(env)} form.
@@ -209,22 +208,5 @@ class TenantRoutedFetcherPipelineTest {
         var single = TestSchemaHelper.buildSchema(FILM_STOCK);
         assertThat(nestedLaunchers(single, "FilmStock").carrierDsl())
             .isEqualTo(no.sikt.graphitron.command.CarrierDsl.ENV_ACQUIRED);
-    }
-
-    /**
-     * Under configured scopes a routing site never falls back to the default source: a coordinate
-     * the fold assigned no binding is a generator bug, named, rather than a silent read on the
-     * fixed default source.
-     */
-    @Test
-    void aRoutingSiteForACoordinateTheFoldMissedFailsNamingIt() {
-        var schema = multiTenant(FILM_STOCK);
-        var ctx = new TypeFetcherEmissionContext("FilmStock", schema);
-
-        org.assertj.core.api.Assertions.assertThatThrownBy(
-                () -> TenantDslEmitter.resolveByName(ctx, "unassigned", DEFAULT_OUTPUT_PACKAGE))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("'FilmStock.unassigned'")
-            .hasMessageContaining("assigned it no binding");
     }
 }

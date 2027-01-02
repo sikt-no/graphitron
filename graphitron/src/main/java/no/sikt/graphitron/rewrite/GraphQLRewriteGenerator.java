@@ -689,7 +689,6 @@ public class GraphQLRewriteGenerator {
             services,
             childLoads,
             sessionUnits,
-            connectionKeyShape,
             constructs,
             nestingFetchers,
             heldReads);

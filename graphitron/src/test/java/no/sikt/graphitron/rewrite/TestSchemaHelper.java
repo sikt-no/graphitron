@@ -479,7 +479,7 @@ public final class TestSchemaHelper {
             backed.childLoads(), backed.projectionSessions().stream()
                 .map(new no.sikt.graphitron.plan.GeneratedUnits(ctx.outputPackage())::typeClass)
                 .collect(java.util.stream.Collectors.toUnmodifiableSet()),
-            no.sikt.graphitron.emit.ConnectionKeyShape.none(), backed.constructs(), backed.nestingFetchers(),
+            backed.constructs(), backed.nestingFetchers(),
             backed.heldReads());
     }
 

@@ -42,6 +42,5 @@
 1 graphitron-sakila-service/src/main/java/no/sikt/graphitron/rewrite/test/services/FilmCarrierWithErrorsService.java
 1 graphitron/src/main/java/no/sikt/graphitron/rewrite/ClassAccessorResolver.java
 1 graphitron/src/main/java/no/sikt/graphitron/rewrite/InputBeanResolver.java
-1 graphitron/src/main/java/no/sikt/graphitron/rewrite/generators/TenantDslEmitter.java
 1 graphitron/src/test/java/no/sikt/graphitron/rewrite/TenantBindingClassificationTest.java
 1 graphitron/src/test/java/no/sikt/graphitron/rewrite/generators/TenantRoutedFetcherPipelineTest.java

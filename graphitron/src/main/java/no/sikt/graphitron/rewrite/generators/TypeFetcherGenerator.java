@@ -92,10 +92,7 @@ public class TypeFetcherGenerator {
      * {@link no.sikt.graphitron.emit.ChildLoadQuery.Loads#none()}. {@code sessionUnits} is the projection
      * units of the types the store states read the session
      * ({@link no.sikt.graphitron.emit.ProjectionSessionQuery}), to which a launcher hands the statement's
-     * {@code dsl}; a caller with no store passes none. {@code connectionKeyShape} is the build's
-     * connection key, which the walk's untenanted acquisition reads for one question,
-     * {@link TenantDslEmitter#readsHandedDownKey}; a caller with no store passes
-     * {@link no.sikt.graphitron.emit.ConnectionKeyShape#none()}.
+     * {@code dsl}; a caller with no store passes none.
      */
     public static List<TypeSpec> generate(GraphitronSchema schema, graphql.schema.GraphQLSchema assembled,
             String outputPackage,
@@ -110,7 +107,6 @@ public class TypeFetcherGenerator {
             no.sikt.graphitron.emit.ServiceEmission services,
             no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads,
             java.util.Set<no.sikt.graphitron.command.UnitRef> sessionUnits,
-            no.sikt.graphitron.emit.ConnectionKeyShape connectionKeyShape,
             no.sikt.graphitron.emit.ConstructEmission constructs,
             no.sikt.graphitron.emit.NestingFetchers nestingFetchers,
             no.sikt.graphitron.emit.HeldReadQuery.Rows heldReads) {
@@ -137,7 +133,7 @@ public class TypeFetcherGenerator {
                 result.add(generateForType(schema, row.typeName(), assembled, outputPackage,
                     launchers, routineWrites, rootFrames,
                     errorChannels, outboxes, recordAccessors, services, childLoads, sessionUnits,
-                    connectionKeyShape, constructs, nestingFetchers, heldReads));
+                    constructs, nestingFetchers, heldReads));
             } else if (reach.wiringFor(row.typeName()) == null
                     && ownership.storeFields().containsKey(row.typeName())) {
                 // A type the classified model renders no class for, whose fields the store renders one
@@ -173,7 +169,6 @@ public class TypeFetcherGenerator {
                     services,
                     childLoads,
                     sessionUnits,
-                    connectionKeyShape,
                     constructs,
                     nestingFetchers, heldReads));
             }
@@ -228,7 +223,6 @@ public class TypeFetcherGenerator {
             no.sikt.graphitron.emit.ServiceEmission services,
             no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads,
             java.util.Set<no.sikt.graphitron.command.UnitRef> sessionUnits,
-            no.sikt.graphitron.emit.ConnectionKeyShape connectionKeyShape,
             no.sikt.graphitron.emit.ConstructEmission constructs,
             no.sikt.graphitron.emit.NestingFetchers nestingFetchers,
             no.sikt.graphitron.emit.HeldReadQuery.Rows heldReads) {
@@ -246,7 +240,7 @@ public class TypeFetcherGenerator {
         GraphitronType.ResultType resultType = type instanceof GraphitronType.ResultType rt ? rt : null;
         return generateTypeSpec(typeName, parentTable, resultType, fields, assembled, outputPackage, schema,
             launchers, routineWrites, rootFrames, errorChannels, outboxes, recordAccessors,
-            services, childLoads, sessionUnits, connectionKeyShape, constructs, nestingFetchers, heldReads);
+            services, childLoads, sessionUnits, constructs, nestingFetchers, heldReads);
     }
 
     // Fetcher-specific constants (cross-generator constants come from GeneratorUtils via static import)
@@ -454,7 +448,7 @@ public class TypeFetcherGenerator {
         return generateTypeSpec(typeName, parentTable, resultType, fields, assembled, outputPackage,
             graphitronSchema, launchers, routineWrites, no.sikt.graphitron.emit.RootFrame.Rows.empty(),
             errorChannels, outboxes, recordAccessors, services, no.sikt.graphitron.emit.ChildLoadQuery.Loads.none(),
-            java.util.Set.of(), no.sikt.graphitron.emit.ConnectionKeyShape.none(), no.sikt.graphitron.emit.ConstructEmission.none(),
+            java.util.Set.of(), no.sikt.graphitron.emit.ConstructEmission.none(),
             no.sikt.graphitron.emit.NestingFetchers.none(), no.sikt.graphitron.emit.HeldReadQuery.Rows.none());
     }
 
@@ -478,7 +472,6 @@ public class TypeFetcherGenerator {
             no.sikt.graphitron.emit.ServiceEmission services,
             no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads,
             java.util.Set<no.sikt.graphitron.command.UnitRef> sessionUnits,
-            no.sikt.graphitron.emit.ConnectionKeyShape connectionKeyShape,
             no.sikt.graphitron.emit.ConstructEmission constructs,
             no.sikt.graphitron.emit.NestingFetchers nestingFetchers,
             no.sikt.graphitron.emit.HeldReadQuery.Rows heldReads) {
@@ -506,8 +499,6 @@ public class TypeFetcherGenerator {
         ctx.setNestingFetchers(nestingFetchers);
         ctx.setHeldReads(heldReads);
         ctx.setConnections(launchers.connections());
-        // The walk reads the connection key for one question only, TenantDslEmitter.readsHandedDownKey.
-        ctx.setConnectionKeyShape(connectionKeyShape);
 
         // When this type is a flipped Outcome payload (it owns a WrapperArm errors field), its
         // children receive a non-null Outcome as env.getSource(). DataLoader-backed data fields
@@ -1362,12 +1353,12 @@ public class TypeFetcherGenerator {
      */
     private static no.sikt.graphitron.emit.FrameConnections.Routing routing(String outputPackage) {
         return new no.sikt.graphitron.emit.FrameConnections.Routing(
-            TenantDslEmitter.ownedConnectionsClass(outputPackage),
+            no.sikt.graphitron.rewrite.generators.util.ConnectionRuntimeClassGenerator.ownedConnectionsClass(outputPackage),
             no.sikt.graphitron.emit.ConnectionKeyShape.className(outputPackage),
             ClassName.get(outputPackage + ".schema",
                 no.sikt.graphitron.rewrite.generators.schema.GraphitronClientExceptionClassGenerator.CLASS_NAME),
             no.sikt.graphitron.render.NodeIdEncoderRef.of(outputPackage),
-            TenantDslEmitter.ownedConnectionsClass(outputPackage).nestedClass(
+            no.sikt.graphitron.rewrite.generators.util.ConnectionRuntimeClassGenerator.ownedConnectionsClass(outputPackage).nestedClass(
                 no.sikt.graphitron.rewrite.generators.util.ConnectionRuntimeClassGenerator.VOUCHED_SET_CLASS_NAME),
             ClassName.get(outputPackage + ".util",
                 no.sikt.graphitron.rewrite.generators.util.EntityFetcherDispatchClassGenerator.CLASS_NAME),
@@ -1405,7 +1396,7 @@ public class TypeFetcherGenerator {
             ? java.util.Optional.<no.sikt.graphitron.emit.ServiceEmission.Outbox>empty()
             : java.util.Optional.of(new no.sikt.graphitron.emit.ServiceEmission.Outbox(serviceOutbox,
                 outboxRuntime(outputPackage), outputPackage, no.sikt.graphitron.emit.OwnedScope.provider(outputPackage),
-                TenantDslEmitter.ownedConnectionsClass(outputPackage)));
+                no.sikt.graphitron.rewrite.generators.util.ConnectionRuntimeClassGenerator.ownedConnectionsClass(outputPackage)));
         var emitted = ctx.services().emit(field.qualifiedName(), field.name(), storeRuntime(ctx, outputPackage),
             outbox);
         if (emitted.isEmpty()) {
@@ -1439,7 +1430,7 @@ public class TypeFetcherGenerator {
     /** What the fills of a call in this type's fetchers class read through, a service's or a getter's. */
     private static no.sikt.graphitron.emit.FillEmitter.Runtime fillRuntime(TypeFetcherEmissionContext ctx,
                                                                            String outputPackage) {
-        var ownedConnections = TenantDslEmitter.ownedConnectionsClass(outputPackage);
+        var ownedConnections = no.sikt.graphitron.rewrite.generators.util.ConnectionRuntimeClassGenerator.ownedConnectionsClass(outputPackage);
         return new no.sikt.graphitron.emit.FillEmitter.Runtime(
             key -> CodeBlock.of("$L.getContextArgument(env, $S)", ctx.graphitronContextCall(), key),
             coordinate -> CodeBlock.of("$T.sessionHandle(dsl, $S)", ownedConnections, coordinate),
@@ -1454,7 +1445,7 @@ public class TypeFetcherGenerator {
     private static no.sikt.graphitron.emit.ServiceEmission.Runtime storeRuntime(TypeFetcherEmissionContext ctx,
                                                                                 String outputPackage) {
         var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
-        var ownedConnections = TenantDslEmitter.ownedConnectionsClass(outputPackage);
+        var ownedConnections = no.sikt.graphitron.rewrite.generators.util.ConnectionRuntimeClassGenerator.ownedConnectionsClass(outputPackage);
         var frame = frameRuntime(ctx, units);
         var fill = fillRuntime(ctx, outputPackage);
         var validation = new no.sikt.graphitron.emit.ValidationEmitter.Runtime(className(units.outcome()),
@@ -1537,7 +1528,7 @@ public class TypeFetcherGenerator {
                     .forEach(ctx::addCompanionMethod);
                 ctx.requestOutboxJsonValue();
                 return no.sikt.graphitron.emit.OutboxEmitter.registration(row,
-                    TenantDslEmitter.ownedConnectionsClass(outputPackage));
+                    no.sikt.graphitron.rewrite.generators.util.ConnectionRuntimeClassGenerator.ownedConnectionsClass(outputPackage));
             })
             .orElse(CodeBlock.of(""));
     }
@@ -1553,7 +1544,7 @@ public class TypeFetcherGenerator {
             ErrorRouterClassGenerator.routerClass(outputPackage)
                 .nestedClass(ErrorRouterClassGenerator.OUTBOX_EMIT_EXCEPTION),
             (member, coordinate) -> CodeBlock.of("$T.$L(tx, $S)",
-                TenantDslEmitter.ownedConnectionsClass(outputPackage),
+                no.sikt.graphitron.rewrite.generators.util.ConnectionRuntimeClassGenerator.ownedConnectionsClass(outputPackage),
                 no.sikt.graphitron.command.SessionAccessors.memberMethod(member), coordinate),
             new no.sikt.graphitron.emit.OutboxEmitter.ErrorReads() {
                 @Override
