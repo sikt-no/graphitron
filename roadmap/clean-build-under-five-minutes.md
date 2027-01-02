@@ -2039,6 +2039,7 @@ stored.
   capture into a warm store took the same time on both, and `sakila-example`'s generation 1:34
   against 1:42. It planned one rule at 310 s until statistics were shipped with the store, so
   planning would still need managing, and it has no counterpart to H2's file lock or console.
+  Its memory and garbage were measured on 2027-01-02, and R1313 now owns the question.
 * **Raising JUnit parallelism alone.** It is ruled out by the heap ceiling and the CPU floor; see B5.
 * **Dropping or sampling tests.** It is out of scope by the goal.
 
