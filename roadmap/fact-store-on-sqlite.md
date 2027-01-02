@@ -16,7 +16,7 @@ last-updated: 2027-01-02
 
 `graphitron:generate`, `graphitron:dev` and the tests read and write the *fact store*, the embedded database that holds what graphitron knows of a schema, its catalog and its classes, in less processor time and with a seventh of the garbage a capture makes today, so that several builds on one machine do not starve each other. The store runs on SQLite instead of H2, its content and every generated file the same.
 
-The change is taken only if the first step below shows it keeps that gain where the store holds many schemas at once, as the tests' stores do. If it does not, the item is discarded and its measurements stay in the changelog entry.
+The change is taken only if the first step below shows that gain on today's trunk, for a `generate` and for the tests, whose stores hold many schemas at once. If it does not, the item is discarded and its measurements stay in the changelog entry.
 
 ## Why
 
@@ -24,9 +24,9 @@ Several builds and sessions at once are how we work, and they compete for four t
 
 ## What was measured
 
-A spike in December 2026 ran the store on SQLite, through a layer that translates our SQL as it is read: `spike/sqlite-fact-store` (`d56d71895`, not for trunk), from trunk at `e2f46828d`. The figures are both on that code, on four cores.
+A spike in December 2026 ran the store on SQLite, through a layer that translates our SQL as it is read: `spike/sqlite-fact-store` (`b2e8d302e`, not for trunk), from trunk at `e2f46828d`. The figures are both on that code, on four cores, unless said.
 
-*One schema in a store,* as `generate` and `dev` have it. 40 units, captured four times in one JVM, 3 GB heap unless said:
+*One schema in a store,* as `generate` and `dev` have it. 40 units, captured four times in one JVM, 3 GB heap unless said. These are the first try's; the trimming left time and garbage as they were and brought the process to 477 MB:
 
 | | H2 | SQLite |
 |---|---|---|
@@ -42,28 +42,40 @@ A spike in December 2026 ran the store on SQLite, through a layer that translate
 
 *Every fact document in one store,* as the tests have it, though they keep three. One thread, 804 documents:
 
-| | Heap allowed | Process at its largest | Time | Pauses for garbage |
+| | Heap allowed | Process at its largest | Time |
+|---|---|---|---|
+| H2 | 5 GB | 5.4 GB | 7:49 |
+| H2 | 1.5 GB | 2.1 GB | 11:32 |
+| SQLite, first try | 5 GB | 2.7 GB | 12:10 |
+| SQLite, trimmed 2027-01-02 | 3 GB | not kept | 4:46 |
+
+The 4:46 was taken before the second of the two statements below was mended and with the larger page cache.
+
+*`graphitron-model`'s test suite,* four threads:
+
+| | Stores per catalog | Heap allowed | Process at its largest | Time |
 |---|---|---|---|---|
-| H2 | 5 GB | 5.4 GB | 7:49 | 12 s |
-| H2 | 2 GB | 2.6 GB | 9:31 | 31 s |
-| H2 | 1.5 GB | 2.1 GB | 11:32 | 113 s |
-| SQLite | 5 GB | 2.7 GB | 12:10 | 3 s |
-| SQLite | 512 MB | 2.1 GB | not kept | not kept |
+| H2, trunk at `36e6aa2f3`, 1,796 tests | 3 | 6 GB | 7.3 GB | 11:00 |
+| H2, the same | 1 | 3 GB | out of heap after 457 tests | |
+| H2, the spike's base, 1,493 tests, December | 3 | 6 GB | not kept | 6:38 |
+| SQLite, 1,493 tests | 3 | 1 GB | 3.6 GB | 5:23 and 5:28 |
+| SQLite, 1,493 tests | 1 | 1 GB | 3.1 GB | 6:28 |
 
-Runs shared the machine two or three at a time, so the times are rough; the memory is not.
+The SQLite runs have 94 failing tests, some of which may stop early; the 805 facts all hold in each.
 
-`graphitron-model`'s own test suite, run once each in December with four threads and its usual stores, took 6:38 on H2 and 4:04 on SQLite, but 94 tests failed there and may have stopped early. The one-thread run above is the other way round. Nobody has explained the difference; fewer graphs in each store is the first guess.
+**What the trimming was.** The first try slowed as the store filled: the last third of the documents took 1.8 times as long as the first. Every part now takes 33 to 36 s. Three things were wrong, all ours:
 
-So the gain is real for one schema, and for the tests it is unproven:
+- **The planner's statistics described a store of one graph.** All 683 indexes led by the graph's name said that one graph holds every row, so SQLite read whole tables. The statistics are now scaled to a store of a hundred graphs. A store of one is no slower for it.
+- **Two statements built a result for every graph,** a view or a joined subquery on the right of a `LEFT JOIN`, matched to the graph through another table. H2 carries the graph's name into it and SQLite does not. Each now names its graph by parameter, which changes no answer.
+- **64 MB of page cache and 256 MB of mapped file per connection** gained nothing. They are gone.
 
-- **SQLite slows as the store fills.** The last third of the documents took 1.8 times as long as the first, where H2's took less, and the whole took as much processor time as H2's. The spike found one cause and did not look for more: a view over every graph is computed whole where H2 narrows it to the one asked for.
-- **SQLite's memory is outside the heap.** With 512 MB of heap the process still held 2.1 GB. `-Xmx` does not bound it. The spike allowed each connection 5,000 prepared statements, a 64 MB page cache and 256 MB of mapped file, and measured none of the three apart.
+**What is left.** The memory outside the heap is mostly statements kept prepared: 28 KB each, in up to 122 connections to 50 stores, and about 2 MB for each connection besides. How many to keep is ours to choose: 500 instead of 5,000 took twice the time. Of a capture's time 44% is now SQLite's and about 40% jOOQ's Java, 8.5% of the whole being `DefaultExecuteContext.type` reading each statement's text to tell its kind.
 
 ## What the spike showed beyond that
 
 - **The facts are the same.** All 805 fact documents held, `graphitron`'s and `sakila-example`'s tests passed, and no generated file differed.
-- **It needs planner statistics, and only the right ones.** Without them one defect rule took 310 s on `sakila-example`. With statistics shipped as a resource it took 0.1 s. `ANALYZE` after each capture cost more than it gave, since it makes SQLite prepare every statement again.
-- **94 of `graphitron-model`'s 1,493 tests failed,** 5 in `graphitron-lsp`, 4 in the plugin and a few in `graphitron-mcp`. Those read were about H2's wording, plans, system tables or console, or about what the spike left out. None was a wrong fact. R1304 is about the first kind.
+- **It needs planner statistics, and the right ones.** Without them one defect rule took 310 s on `sakila-example`. With statistics shipped as a resource it took 0.1 s. `ANALYZE` after each capture cost more than it gave, since it makes SQLite prepare every statement again.
+- **94 of `graphitron-model`'s 1,493 tests failed,** 5 in `graphitron-lsp`, 4 in the plugin and a few in `graphitron-mcp`. Those read were about H2's wording, plans, system tables or console, or about what the spike left out. None was a wrong fact. R1304 is about the first kind. After the trimming only `graphitron-model`'s tests were run again, the same 94 failing, and `sakila-example` was generated and compiled, its 2,303 files as many as before but not compared.
 - **The driver is native code.** `sqlite-jdbc` is 12.4 MB against H2's 2.7, with libraries for Linux (musl too), macOS, Windows and FreeBSD, unpacked to a temporary directory when loaded. SQLite translated to pure Java was 15 to 25 times slower in a small test.
 - **jOOQ has traps on SQLite.** `listAgg`'s separator is rendered as a second sort key, without an error, in 3.20.11 and 3.21.10. A column with no declared type is typed by its first row, and text below a null there was read as null. Microseconds are stored and read back as milliseconds.
 
@@ -82,10 +94,10 @@ PostgreSQL was tried the same way and was slower: 9.6 s against 3.5 to 3.9 for t
 
 ## The plan
 
-**1. Find out whether the gain holds for a full store, on the spike's branch.** Nothing here goes to trunk. First bring the branch to today's trunk, then:
+**1. Find out whether the gain holds on today's trunk, on the spike's branch.** Nothing here goes to trunk. First bring the branch to today's trunk, then:
 
-- Find what makes a capture slower as the store fills, by timing each rule in a store of 100 and of 800 graphs, and fix it in the rule or the statistics.
-- Measure the memory outside the heap with the three limits set apart, and choose them.
+- Carry `RulePlanGateTest.noCaptureStatementReadsAnotherGraphsRows` over to SQLite's `EXPLAIN QUERY PLAN`, and mend what it finds. It is the rule both statements above broke.
+- Choose how many prepared statements a connection keeps.
 - Measure `graphitron-model`'s and `graphitron`'s whole test suites, alone and two at a time, on both engines, and H2 as tightened by R1131.
 
 *The change goes on* if, with the same facts out and against H2 as R1131 has then left it:
