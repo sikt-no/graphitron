@@ -175,10 +175,35 @@ It follows that a second session need not fall back to a store in memory, as it 
 | Store an index for every join | 3,908 ms without a key | 1.9 ms, SQLite builds one for the query | Stands, no longer a cliff |
 | Name an equality to every table it holds for | 614 ms named once | 2.0 ms | The reason goes |
 | `ANALYZE` commits, so it cannot run in a capture | so it did | rolls back with the rest | Goes. Statistics still matter: see the first try |
-| Stage and merge, never mark every row | 391 ms and 33 MB, against 332 ms and 0.9 MB | 26 ms and 0.5 MB, against 117 ms and nothing | **Ask again.** Marking is the faster here; the rule stands on what it says of the file, and on no mark to read by |
+| Stage and merge, never mark every row | marking writes 33 MB more file for 100,000 unchanged rows | no faster on real captures, and three to thirteen times as much written (below) | **Stands** |
 | `LOCAL` on a temporary table | rows shared otherwise | always the connection's own | Goes |
 | No materialized views | broken in H2 | SQLite has none | Stands |
 | A cascade wins over `SET NULL` on one row | yes | yes | Stands |
+
+**Mark and sweep was tried on the real captures** (Alf asked, 2027-01-02), since staging came of H2 writing marks badly. In a throwaway copy of `RuleText`, its one-relation case, 266 of the 951 fills of a round, wrote each rule straight into its relation with a mark and swept what lacked it. An unchanged schema, read again:
+
+| | Staged, as today | Those 266 marked |
+|---|---|---|
+| 40 units, all statements | 535 ms | 553 ms |
+| 40 units, bytes written | 0.5 MB | 1.4 to 2.6 MB |
+| 400 units, all statements | 4.0 s | 4.2 s |
+| 400 units, a round | 4.9 to 5.4 s | 5.2 to 5.6 s |
+| 400 units, bytes written | 1.3 MB | 17 MB |
+
+Staging is not where the time is. At 40 units, emptying, pruning, comparing and merging are 23% of it, and running the rules, with what they fill, 68%. A mark replaces a temporary row by a stored one, rewritten each round. It would also say that every relation changed, where `WriteTimes.takeChanged` now tells which did, and R857 needs that to skip rules whose inputs stood still, which is where the 68% can go. And two rows of one key from a rule fail in a stage table, where an upsert keeps the last in silence. A first capture, a `generate`'s, inserts most rules directly and is not touched by either.
+
+Two things SQLite does allow here: a deferred foreign key, so a supertype need not be written before its subtypes, which H2 refuses; and one sweep that is slow for a reason of its own, `graphitron_fetcher`'s, 0.5 s of the 4.0 at 400 units, its `EXISTS` naming no graph and so finding no key.
+
+**The store's file,** in MB, one schema captured again and again in one open store:
+
+| | H2, 40 units | SQLite | H2, 120 units | SQLite |
+|---|---|---|---|---|
+| Empty | 2.6 | 12.4 | 2.6 | 12.4 |
+| After one capture | 39 | 22 and a log of 6 | 110 | 42 and a log of 16 |
+| After twelve | 113 | 23 and 6 | 355 | 42 and 16 |
+| Closed | 4.8, compacted | 23 | 11, compacted | 42 |
+
+SQLite's file stands still while in use, where H2's grows with every round, and is four to five times H2's once closed. It is that large empty because each of 585 tables and 1,248 indexes takes a page of 4 KB at least. `VACUUM` and smaller pages gain next to nothing. Compressed it is about a seventh.
 
 On the store's own rules: preparing all 566 once takes 1,181 ms on H2 and 290 ms on SQLite, the slowest 63 ms and 13 ms. The 71 rules joining seven tables or more take 12 ms each on H2 and 1.7 on SQLite.
 
