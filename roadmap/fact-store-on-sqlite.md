@@ -117,7 +117,7 @@ PostgreSQL was tried the same way and was slower: 9.6 s against 3.5 to 3.9 for t
 - **Reading while a capture writes.** `ReadSession` reads in one snapshot, H2's `SNAPSHOT` isolation, beside the capture's commits. SQLite has this for a file in its write-ahead mode; for a store in memory the spike used a temporary file instead.
 - **Upkeep:** the statistics `GraphPartition` sets, and `SHUTDOWN COMPACT` on close.
 - **The catalog.** SQLite has no comments, users, grants or `INFORMATION_SCHEMA`. The DDL has about 4,600 comments, which become the javadoc of the generated jOOQ classes and the published schema reference, and gates hold them to `meta_relation`. jOOQ's classes are generated through H2, in the spike too.
-- **One process per store file.** H2's file lock is what says that another process holds a store, and what the reaper of old stores asks. SQLite lets several processes in.
+- **One process per store file.** H2's file lock is what says that another process holds a store, and what the reaper of old stores asks. SQLite lets several processes in, and answers the same question another way (below).
 - **What reads H2 itself:** the store console, the reader's own user and its statement timeout, `store.query`, `ViewReferences` over H2's stored view text and what is built on it (`StageRuleFiles.withViews`, `RelationLookup`), and the plan gates, which read H2's `EXPLAIN`.
 - **The architecture's own rules.** `docs/architecture/explanation/fact-model.adoc` rests some rules on H2's planner: at most six tables in a join block, and partly those on views, `WITH` and unions. Others stand without it: grain, keys, ownership, anchoring into a table.
 
@@ -132,7 +132,7 @@ PostgreSQL was tried the same way and was slower: 9.6 s against 3.5 to 3.9 for t
 
 The first is met: 43% less memory and half the time for `graphitron`, and for `graphitron-model` H2 does not finish. So is the second for a `generate`, with 50 to 57% less processor time; a round's capture takes about half. R1131 is still at work, so what H2 costs is measured again when it is done.
 
-**2. Settle the questions below,** and put the answers into this plan, which is then reviewed again. The rules resting on H2 are measured again on SQLite first, so that question 3 is put with figures. Steps 3 to 5 are the outline it will fill in.
+**2. Settle the questions.** Done on 2027-01-02, with the rules measured again; what is proposed for each rule is still to be signed off. Steps 3 to 5 are the outline to be filled in, and the plan is then reviewed again.
 
 **3. Make trunk ready while it still runs H2:** the tests of R1304, the console, cache, statistics and plan tests it leaves alone because H2 is their subject, and every place above that asks H2 a question only H2 can answer, behind one that the store answers. Each is a change worth having if the switch is called off.
 
@@ -140,11 +140,49 @@ The first is met: 43% less memory and half the time for `graphitron`, and for `g
 
 **5. Say so to consumers:** the native library and where it is unpacked, and the store directory's new files.
 
-## To be decided by Alf and Filip
+## The three questions, answered
 
-1. **Is a native library acceptable in the Maven plugin and the language server?** The root pom gives "Pure JVM, no native libraries" as a reason for H2. `graphitron-lsp` already ships tree-sitter natives. Recommended: yes, if step 1 shows the gain.
-2. **How does a process say it holds a store?** Recommended: a lock file of our own beside the store, so that what the reaper and a second session ask keeps its answer.
-3. **Which of the store's rules stand, change or go?** Step 2 brings a list of every rule in `fact-model.adoc` and `modeling-discipline.adoc` that gives H2 as its reason, each measured again. Recommended: no rule changes before that list.
+**1. A native library is acceptable in the Maven plugin** (Alf, 2027-01-02), once the port in pure Java was tried. It was, and it does not serve. `sqlite4j` 3.54.1.1 is SQLite compiled to WebAssembly and on to Java bytecode, with the same JDBC driver around it; the spike ran on it with its package names changed. Captures of 5 units in one JVM:
+
+| | H2 | sqlite-jdbc | sqlite4j |
+|---|---|---|---|
+| First | 32.9 s | 9.3 s | 58.2 s |
+| Third | 7.1 s | 1.2 s | 9.2 s |
+| Process at its largest | 571 MB | 452 MB | 753 MB |
+
+It has no write-ahead mode, and it does not write to the file: the database lives in memory inside Java, and reaches the disk only when copied there by `backup to`. Two processes each see their own. So a store kept from one `graphitron:dev` to the next would be a copy we made ourselves. The driver is the same code, so changing to it later is a change of package names, should it grow faster.
+
+**2. SQLite says itself that a process holds a store** (Alf asked, 2027-01-02), so no lock file of ours is needed. In the write-ahead mode every open connection holds a lock the operating system gives back when the process dies, and leaving that mode needs the store alone: `PRAGMA journal_mode=DELETE` answers `SQLITE_BUSY` while anybody has it open. Tried with two processes: an idle holder is seen, a finished and a killed one are not, and asking takes about 3 ms. Our own connections count as holders, which is what the reaper wants.
+
+It follows that a second session need not fall back to a store in memory, as it must on H2: it read and wrote the held store in the trial. Recommended: keep one process a store in the switch, by asking this at the open, and take sharing as an item of its own, since two captures at once sweep the same rows. Not tried: two processes that open at the same instant.
+
+**3. Any of the store's rules may change, on measurement** (Alf, 2027-01-02). What follows is each rule of `fact-model.adoc` that gives H2 as a reason, measured on both engines on 2027-01-02: made-up tables of 20,000 rows and ten graphs, medians. Times are H2's, then SQLite's.
+
+| Rule | H2 | SQLite | Proposed |
+|---|---|---|---|
+| At most six tables in a join | prepare 0.46 ms at six, 3.3 at seven | 0.06 at six, 0.09 at seven, 0.37 at twelve; no step | The reason goes. Keep a bound only if wide rules are harder to read |
+| A union at most one deep, little nesting | 163 KB kept for 32 arms; 265 KB at eight levels | 28 KB; 3 KB | The reason goes |
+| No view reads a view | 0.1 ms to prepare six layers, which may leave work for the run | 93 ms at six layers, refused at seven: at most 64 tables in a join | **Stands, more strongly** |
+| No common table expression | costs as a view named as often, 60 ms | the same by default, 13 ms; 9 ms with `MATERIALIZED` | Stands on its own ground, a shared set being a fact to store |
+| A filtering table goes into `EXISTS` | 26 ms, the join 15 | 3.2 ms, the join 3.1 | Goes as a rule of cost; either form |
+| A recursion needs a guard | `UNION` stopped on a cycle in 2.6.260 | stopped | Goes where `UNION` is used. The page is out of date for H2 too |
+| A window or aggregate view is not read per row | 3,240 ms for 200 rows, 43 joined | 31 ms, 4 joined | Stands, as advice |
+| An anti-join against a costly view needs it stored | 591 ms | 1 ms | The reason goes |
+| No join on an expression | no difference here: 549 and 568 ms | 2.4 and 2.3 ms | The reason goes; the page's case was not rebuilt |
+| A recursive step names no view | 22 ms | 7 ms | Stands, as advice |
+| Repeat timings only with reuse turned off | needed | SQLite keeps no results | Goes |
+| `EXPLAIN` without running misleads | so the page says | the plan is fixed when prepared | Goes |
+| Store an index for every join | 3,908 ms without a key | 1.9 ms, SQLite builds one for the query | Stands, no longer a cliff |
+| Name an equality to every table it holds for | 614 ms named once | 2.0 ms | The reason goes |
+| `ANALYZE` commits, so it cannot run in a capture | so it did | rolls back with the rest | Goes. Statistics still matter: see the first try |
+| Stage and merge, never mark every row | 391 ms and 33 MB, against 332 ms and 0.9 MB | 26 ms and 0.5 MB, against 117 ms and nothing | **Ask again.** Marking is the faster here; the rule stands on what it says of the file, and on no mark to read by |
+| `LOCAL` on a temporary table | rows shared otherwise | always the connection's own | Goes |
+| No materialized views | broken in H2 | SQLite has none | Stands |
+| A cascade wins over `SET NULL` on one row | yes | yes | Stands |
+
+On the store's own rules: preparing all 566 once takes 1,181 ms on H2 and 290 ms on SQLite, the slowest 63 ms and 13 ms. The 71 rules joining seven tables or more take 12 ms each on H2 and 1.7 on SQLite.
+
+What does not rest on the engine is untouched: grain, keys, ownership, anchoring into a table, a shared fact stored by its owner. The pages change with the switch and not before, since H2 is what runs until then; each change is Alf's and Filip's to sign off.
 
 Where the comments live is already ruled (Alf, 2026-12-02): they move into the model's own relations, and a jOOQ generator of ours renders them. That is an open node of R876, and the switch waits for it.
 
