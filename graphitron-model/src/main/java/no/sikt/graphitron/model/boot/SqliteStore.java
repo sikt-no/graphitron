@@ -206,6 +206,9 @@ public final class SqliteStore {
     }
 
     private static void functions(Connection connection) throws SQLException {
+        // SQLite's own fold ASCII alone, and a name here may hold any letter.
+        function(connection, "upper", 1, a -> a.text(0).toUpperCase(Locale.ROOT));
+        function(connection, "lower", 1, a -> a.text(0).toLowerCase(Locale.ROOT));
         function(connection, "regexp_like", 2, a -> matcher(a.text(1), a.text(0)).find() ? 1 : 0);
         function(connection, "regexp_replace", 3, a -> matcher(a.text(1), a.text(0)).replaceAll(a.text(2)));
         function(connection, "regexp_substr", 4, a -> {
