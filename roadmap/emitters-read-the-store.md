@@ -1929,7 +1929,8 @@ consider an sql query a private thing and each emitter should have its own").
       `TenantBinding.ParentRowBound` stays, the tenant fold still deciding refusals with it, and
       goes with `TenantBindingIndex` under "The generator builds no schema". Not covered by this
       node and still refused: a nesting-type field routed by its parent's row,
-      `TENANT_FAN_OUT_NESTED_UNSUPPORTED` (Alf, 2026-11-15), which no node owns yet.
+      `TENANT_FAN_OUT_NESTED_UNSUPPORTED` (Alf, 2026-11-15), filed as R1312
+      (`nesting-field-routed-by-parent-row-tenant`).
     * **"No key" is no row.** `in progress` (the R1274 session, 2026-12-31). A producer taking keys
       off its parent's value is a row of `graphitron_occurrence_source_key_subject`, the supertype,
       with its basis (selected, handed, member, service) and the table its keys would be a key of;
