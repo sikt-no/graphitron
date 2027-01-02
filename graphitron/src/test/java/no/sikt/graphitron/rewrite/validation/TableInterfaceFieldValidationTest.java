@@ -23,12 +23,12 @@ class TableInterfaceFieldValidationTest {
     enum Case implements ValidatorCase {
 
         SINGLE_CARDINALITY("single cardinality — implemented, no errors expected",
-            new TableInterfaceField("Film", "status", null, new ReturnTypeRef.TableBoundReturnType("Film", TestFixtures.tableRef("film", "FILM", "Film", List.of()), new FieldWrapper.Single(true)), TestFixtures.discriminatorCol("FILM_TYPE"), List.of(), List.of(), List.of(), List.of(), new OrderBySpec.None(), null),
+            new TableInterfaceField("Film", "status", null, new ReturnTypeRef.TableBoundReturnType("Film", TestFixtures.tableRef("film", "FILM", "Film", List.of()), new FieldWrapper.Single(true)), List.of(), List.of(), new OrderBySpec.None(), null),
             List.of()),
 
         // The store's load folds the field's condition method, so a filter is no refusal here.
         FILTERED("carries a filter, which the load folds: no errors expected",
-            new TableInterfaceField("Film", "status", null, new ReturnTypeRef.TableBoundReturnType("Film", TestFixtures.tableRef("film", "FILM", "Film", List.of()), new FieldWrapper.Single(true)), TestFixtures.discriminatorCol("FILM_TYPE"), List.of(), List.of(), List.of(),
+            new TableInterfaceField("Film", "status", null, new ReturnTypeRef.TableBoundReturnType("Film", TestFixtures.tableRef("film", "FILM", "Film", List.of()), new FieldWrapper.Single(true)), List.of(),
                 List.of(new no.sikt.graphitron.rewrite.model.ConditionFilter(
                     "com.example.Conditions", "statusCondition", List.of())),
                 new OrderBySpec.None(), null),

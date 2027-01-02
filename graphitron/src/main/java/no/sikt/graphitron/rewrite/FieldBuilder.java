@@ -585,7 +585,6 @@ class FieldBuilder {
             var tfc = (TableFieldComponents.Ok) components;
             var joinPathError = validateSingleHopFkJoin(referencePath.elements(), name);
             if (joinPathError != null) return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(joinPathError));
-            var knownValues = knownDiscriminatorValues(tableInterfaceType);
             var interfaceReturnType = new ReturnTypeRef.TableBoundReturnType(
                 elementTypeName, tableInterfaceType.table(), wrapper);
             // @splitQuery names what this arm does anyway: the discriminated re-projection is
@@ -613,8 +612,6 @@ class FieldBuilder {
                     interfaceCorrelation, interfaceReturnType);
                 return new no.sikt.graphitron.rewrite.model.ChildField.BatchedTableInterfaceField(
                     parentTypeName, name, location, interfaceReturnType,
-                    tableInterfaceType.discriminatorColumn(), knownValues,
-                    tableInterfaceType.participants(),
                     referencePath.elements(), tfc.filters(), tfc.orderBy(), tfc.pagination(),
                     interfaceSplitSource.sourceKey(),
                     interfaceSplitSource.lift(),
@@ -622,7 +619,6 @@ class FieldBuilder {
                     interfaceCorrelation);
             }
             return new TableInterfaceField(parentTypeName, name, location, interfaceReturnType,
-                tableInterfaceType.discriminatorColumn(), knownValues, tableInterfaceType.participants(),
                 referencePath.elements(), tfc.filters(), tfc.orderBy(), tfc.pagination());
         }
 
@@ -3106,10 +3102,8 @@ class FieldBuilder {
                 buildNodeIdArgPlan(fieldDef, tableInterfaceType.table()));
             if (components instanceof TableFieldComponents.Rejected rj) return new UnclassifiedField(parentTypeName, name, location, rj.rejection());
             var tfc = (TableFieldComponents.Ok) components;
-            var knownValues = knownDiscriminatorValues(tableInterfaceType);
             return new QueryField.QueryTableInterfaceField(parentTypeName, name, location,
                 new ReturnTypeRef.TableBoundReturnType(elementTypeName, tableInterfaceType.table(), wrapper),
-                tableInterfaceType.discriminatorColumn(), knownValues, tableInterfaceType.participants(),
                 tfc.filters(), tfc.orderBy(), tfc.pagination());
         }
         // A root over no one table is the store's whole. Over participants on tables of their own the store
@@ -4255,14 +4249,6 @@ class FieldBuilder {
         throw new IllegalStateException("parseExternalRef reached for @" + directiveName
             + "; its hosts are @service and @externalField, and the @condition parse goes through"
             + " BuildContext.readConditionDirective");
-    }
-
-    /** Collects the non-null discriminator values from the interface's {@link ParticipantRef.TableBound} participants. */
-    private static List<String> knownDiscriminatorValues(GraphitronType.TableInterfaceType tit) {
-        return tit.participants().stream()
-            .filter(p -> p instanceof ParticipantRef.TableBound tb && tb.discriminatorValue() != null)
-            .map(p -> ((ParticipantRef.TableBound) p).discriminatorValue())
-            .toList();
     }
 
     /**

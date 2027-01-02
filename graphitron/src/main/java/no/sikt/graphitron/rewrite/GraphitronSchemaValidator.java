@@ -374,26 +374,18 @@ public class GraphitronSchemaValidator {
     }
     private void validateResultType(no.sikt.graphitron.rewrite.model.GraphitronType.ResultType type, List<ValidationError> errors) {}
     private void validateRootType(no.sikt.graphitron.rewrite.model.GraphitronType.RootType type, List<ValidationError> errors) {}
-    private void validateTableInterfaceType(no.sikt.graphitron.rewrite.model.GraphitronType.TableInterfaceType type, List<ValidationError> errors) {
-        validateParticipants(type.name(), type.participants(), errors);
-    }
+    private void validateTableInterfaceType(no.sikt.graphitron.rewrite.model.GraphitronType.TableInterfaceType type, List<ValidationError> errors) {}
     private void validateInterfaceType(no.sikt.graphitron.rewrite.model.GraphitronType.InterfaceType type, List<ValidationError> errors) {
-        validateParticipants(type.name(), type.participants(), errors);
         // PK-presence and PK-arity constraints are scoped to fields that read over the
         // participants, which the store states. Interfaces dispatched via other paths, notably
         // the Node interface's QueryNodeFetcher, bypass those constraints.
     }
     private void validateUnionType(no.sikt.graphitron.rewrite.model.GraphitronType.UnionType type, List<ValidationError> errors) {
-        validateParticipants(type.name(), type.participants(), errors);
         // Same scoping as validateInterfaceType.
     }
 
     private void validateInputType(no.sikt.graphitron.rewrite.model.GraphitronType.InputType type, Map<String, GraphitronType> types, List<ValidationError> errors) {
         // Type-existence of field types is already guaranteed by graphql-java schema validation.
-    }
-
-    private void validateParticipants(String typeName, java.util.List<no.sikt.graphitron.rewrite.model.ParticipantRef> participants, List<ValidationError> errors) {
-        // Unbound participants are caught by the builder (UnclassifiedType). Nothing to validate here.
     }
 
     // --- Field validators ---

@@ -5,7 +5,6 @@ import graphql.language.SourceLocation;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import no.sikt.graphitron.model.jooq.ColumnRef;
 
 /**
  * A field on the {@code Query} type. Read-only. All create a new scope or enter service scope.
@@ -86,9 +85,6 @@ public sealed interface QueryField extends RootField
         String name,
         SourceLocation location,
         ReturnTypeRef.TableBoundReturnType returnType,
-        ColumnRef discriminatorColumn,
-        List<String> knownDiscriminatorValues,
-        List<ParticipantRef> participants,
         List<WhereFilter> filters,
         OrderBySpec orderBy,
         PaginationSpec pagination

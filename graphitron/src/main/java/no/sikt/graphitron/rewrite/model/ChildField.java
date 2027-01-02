@@ -515,9 +515,6 @@ public sealed interface ChildField extends OutputField
         String name,
         SourceLocation location,
         ReturnTypeRef.TableBoundReturnType returnType,
-        ColumnRef discriminatorColumn,
-        List<String> knownDiscriminatorValues,
-        List<ParticipantRef> participants,
         List<JoinStep> joinPath,
         List<WhereFilter> filters,
         OrderBySpec orderBy,
@@ -564,9 +561,6 @@ public sealed interface ChildField extends OutputField
         String name,
         SourceLocation location,
         ReturnTypeRef.TableBoundReturnType returnType,
-        ColumnRef discriminatorColumn,
-        List<String> knownDiscriminatorValues,
-        List<ParticipantRef> participants,
         List<JoinStep> joinPath,
         List<WhereFilter> filters,
         OrderBySpec orderBy,
@@ -577,8 +571,6 @@ public sealed interface ChildField extends OutputField
         ParentCorrelation parentCorrelation
     ) implements TableTargetField, BatchKeyField {
         public BatchedTableInterfaceField {
-            knownDiscriminatorValues = List.copyOf(knownDiscriminatorValues);
-            participants = List.copyOf(participants);
             java.util.Objects.requireNonNull(lift, "lift");
             java.util.Objects.requireNonNull(loaderRegistration, "loaderRegistration");
             KeyLift.checkResidueAgreement(lift, sourceKey, "BatchedTableInterfaceField");

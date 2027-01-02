@@ -2012,6 +2012,14 @@ consider an sql query a private thing and each emitter should have its own").
       `scenarios/discriminated-root-order`'s `toldSubjects` over `Person` and `AppAccount` never took
       the joined branch (a union has no interface table) and reads as before; the test tier and the
       execution tier pass with routing from the store.
+      The next landing (2027-01-02) dropped what the walk's discriminated leaves still carried
+      for no reader: `discriminatorColumn`, `knownDiscriminatorValues` and `participants` on
+      `ChildField.TableInterfaceField`, `ChildField.BatchedTableInterfaceField` and
+      `QueryField.QueryTableInterfaceField`, with `FieldBuilder.knownDiscriminatorValues`, and the
+      no-op `GraphitronSchemaValidator.validateParticipants`. The type-level participant lists stay:
+      `TableInterfaceType`'s feeds the cross-table index and the alias namespace, and
+      `InterfaceType`'s and `UnionType`'s are built by `TypeBuilder.buildParticipantList`, the pass
+      that refuses a non-table member, and are left to whoever retires that pass.
   * **L5. A multi-table page is a narrow `UNION ALL`, then its participants' lookups** `done` (audit 2026-12-30: `ParticipantsPage.root` renders it), on
     "A root over several tables is rendered from its own query" and the participant decision in "The
     projection units are rendered from the store". An interface or union whose members live on tables of
@@ -3454,7 +3462,9 @@ Recorded as each node lands.
   `TypeBuilder.resolveJoinedTableParticipant` and its diagnostic wording "has no base-resident field
   carrying @reference to name the base->detail join", `DiscriminatedPageQuery.pageOnlyParticipants`,
   `DiscriminatedPageQuery.joinedRoutes` (widened into `discriminatorRoutes`), the page-only filter in
-  `GraphQLRewriteGenerator.capturedFrom`, and `ParticipantRef.TableBacked`.
+  `GraphQLRewriteGenerator.capturedFrom`, `ParticipantRef.TableBacked`, the discriminated leaves'
+  `knownDiscriminatorValues`, `FieldBuilder.knownDiscriminatorValues` and
+  `GraphitronSchemaValidator.validateParticipants`.
 
 * _lookup_ for a re-read of a handed record or a payload's keys: a lift.
 * _load_ for restarting a child's query from its parents' keys: that is a lift; the load is the
