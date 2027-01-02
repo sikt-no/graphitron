@@ -16,15 +16,44 @@ last-updated: 2027-01-02
 
 `graphitron:generate`, `graphitron:dev` and the tests read and write the *fact store*, the embedded database that holds what graphitron knows of a schema, its catalog and its classes, in less processor time and with a seventh of the garbage a capture makes today, so that several builds on one machine do not starve each other. The store runs on SQLite instead of H2, its content and every generated file the same.
 
-The change is taken only if the first step below shows that gain on today's trunk, for a `generate` and for the tests, whose stores hold many schemas at once. If it does not, the item is discarded and its measurements stay in the changelog entry.
+The first step below asked whether the gain holds on today's trunk, for a `generate` and for the tests, whose stores hold many schemas at once. It does, one figure still owed: a whole `graphitron:dev` round.
 
 ## Why
 
 Several builds and sessions at once are how we work, and they compete for four to eight cores and for memory. H2 is written in Java: planning and running a statement leaves garbage on the heap. On trunk, a capture of a schema of 40 units leaves about 2,300 MB, of which 37% is H2 planning statements and 35% is H2 running them, while the store it builds is under 90 MB of live heap.
 
-## What was measured
+## What was measured on today's trunk, 2027-01-02
 
-A spike in December 2026 ran the store on SQLite, through a layer that translates our SQL as it is read: `spike/sqlite-fact-store` (`b2e8d302e`, not for trunk), from trunk at `e2f46828d`. The figures are both on that code, on four cores, unless said.
+The spike, which runs the store on SQLite through a layer that translates our SQL as it is read, was moved to trunk at `492eda3df`: `spike/sqlite-fact-store` (`8cb5cdec1`, not for trunk). H2 is 2.6.260 on the same code. Four cores, 16 GB.
+
+*Two runs at once,* each its own checkout, the time until both are done and the memory the two took from the machine:
+
+| | H2 | SQLite |
+|---|---|---|
+| `graphitron-model`'s tests | both killed after 3:17, out of memory at 12.7 GB | 8:43, 8.6 GB |
+| `graphitron`'s tests | 10:08, 8.2 GB | 4:50, 4.7 GB |
+
+*One run,* the time, the processor time and the test process at its largest:
+
+| | H2 | SQLite |
+|---|---|---|
+| `graphitron-model`'s tests | 10:41 and 11:37, 39 min, 7.0 GB | 5:39 and 6:11, 16 min, 4.2 and 5.2 GB |
+| `graphitron`'s tests | 5:34 and 5:43, 17 min, 4.2 and 4.5 GB | 2:28 and 2:52, 8 min, 2.7 and 2.9 GB |
+| `sakila-example`'s thirteen generations, as Maven runs them | 4:54 and 4:23, 431 and 371 s | 1:59 and 1:58, 187 and 186 s |
+| First capture of 40 units in a process | 13.3 and 14.0 s, 34 s | 8.5 and 8.6 s, 21 s |
+| The same again, warm | 4.0 to 5.0 s, 7 to 11 s | 1.9 to 2.3 s, 3 to 5 s |
+
+The heap is what the poms allow, 6 GB and 4 GB, except SQLite two at once, which had 1 GB and 2 GB. H2's `graphitron-model` run does not fit in 3 GB.
+
+**The facts are the same.** Every claim of the fact documents holds, 990 tests, and `sakila-example`'s 2,415 generated files are byte for byte those of the H2 build. `graphitron`'s 3,358 tests pass but one, a list of system properties read, which the spike adds to. An outbox test failed once of four runs, when two runs shared one PostgreSQL database; it was not looked into. Of `graphitron-model`'s 1,798, 135 fail: those read are about H2's wording, plans, system tables and console, or what the spike leaves out. The tests of the other modules were not run again.
+
+**It does not slow as the store fills.** 480 documents in one store, one thread: each 120 took 54 to 55 s after the first. `RulePlanGateTest`'s question, whether a capture's statement reads another graph's rows, was carried over (`CaptureGraphReadsTest` on the branch). It reads the searches off `EXPLAIN QUERY PLAN` and the whole reads off `EXPLAIN`'s program, the plan naming a table by its alias alone. It finds about twenty tables read whole where H2's plans do not, each likely mended by naming the graph by parameter; together all that grows cost 1.6 s over those 120 documents, so they are left.
+
+**jOOQ's parser serves.** `ViewReferences` and `ViewComplexityTest` parse with jOOQ and not with H2, and it reads all 20 views and 566 rules in SQLite's spelling. What depended on H2 was `ViewReferences` knowing a relation by the schema H2 writes before it. Looking the name up among the store's relations instead gives the same relations for all 586 (R1314).
+
+## What was measured before
+
+A spike in December 2026 ran the store on SQLite: `b2e8d302e`, from trunk at `e2f46828d`. The figures are both on that code, on four cores, unless said.
 
 *One schema in a store,* as `generate` and `dev` have it. 40 units, captured four times in one JVM, 3 GB heap unless said. These are the first try's; the trimming left time and garbage as they were and brought the process to 477 MB:
 
@@ -94,18 +123,14 @@ PostgreSQL was tried the same way and was slower: 9.6 s against 3.5 to 3.9 for t
 
 ## The plan
 
-**1. Find out whether the gain holds on today's trunk, on the spike's branch.** Nothing here goes to trunk. First bring the branch to today's trunk, then:
-
-- Carry `RulePlanGateTest.noCaptureStatementReadsAnotherGraphsRows` over to SQLite's `EXPLAIN QUERY PLAN`, and mend what it finds. It is the rule both statements above broke.
-- Choose how many prepared statements a connection keeps.
-- Measure `graphitron-model`'s and `graphitron`'s whole test suites, alone and two at a time, on both engines, and H2 as tightened by R1131.
+**1. Find out whether the gain holds on today's trunk, on the spike's branch.** Done but for two things: a `graphitron:dev` round measured whole rather than as its capture, and how many prepared statements a connection keeps, which is still 5,000. Nothing here goes to trunk.
 
 *The change goes on* if, with the same facts out and against H2 as R1131 has then left it:
 
 - two runs at once of the tests that pass on both engines take at least a quarter less memory together, and no more time;
 - a `generate`, and a `graphitron:dev` round on a schema of 40 units, take at least a quarter less processor time.
 
-Otherwise it stops here.
+The first is met: 43% less memory and half the time for `graphitron`, and for `graphitron-model` H2 does not finish. So is the second for a `generate`, with 50 to 57% less processor time; a round's capture takes about half. R1131 is still at work, so what H2 costs is measured again when it is done.
 
 **2. Settle the questions below,** and put the answers into this plan, which is then reviewed again. The rules resting on H2 are measured again on SQLite first, so that question 3 is put with figures. Steps 3 to 5 are the outline it will fill in.
 
@@ -128,7 +153,7 @@ Where the comments live is already ruled (Alf, 2026-12-02): they move into the m
 - *Step 1* is measured as above and recorded here, with the branch's commit.
 - *The facts are the same:* every fact document's claims hold unchanged, and `sakila-example`'s generated sources are byte for byte those of the H2 build.
 - *The store's lifetime:* `PersistentStoreTest`, `StoreReaperTest` and the two-process cases pass with their assertions as they are.
-- *The gain is kept:* the capture of 40 units and the two builds at once are measured again on the finished change.
+- *The gain is kept:* the capture of 40 units and two test runs at once are measured again on the finished change.
 
 ## Other solutions we've considered
 
